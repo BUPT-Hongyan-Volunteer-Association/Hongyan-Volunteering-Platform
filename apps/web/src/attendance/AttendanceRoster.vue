@@ -4,7 +4,7 @@ import { listActivityParticipants } from '@hongyan/contracts';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
-const props = defineProps<{ activityId: string; forNotice?: boolean }>();
+const props = defineProps<{ activityId: string; forNotice?: boolean; forIncident?: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
 const studentIds = defineModel<string[]>({ required: true });
 const selected = computed(() => new Set(studentIds.value));
@@ -14,7 +14,7 @@ const selectionNotice = ref('');
 const { data: result, error, refresh } = usePageRead(query, async (signal) =>
   (await listActivityParticipants({
     path: { id: props.activityId },
-    query: { page: query.value.page, page_size: 8, q: query.value.q || undefined },
+    query: { page: query.value.page, page_size: 8, q: query.value.q || undefined, purpose: props.forIncident ? 'incident' : undefined },
     signal, cache: 'no-store', throwOnError: true,
   })).data.data, () => emit('denied'));
 defineExpose({ refresh });
@@ -32,6 +32,10 @@ function find() {
   }
   query.value = { q, page: 1 };
 }
+function changePage(page: number) {
+  if (props.forIncident) studentIds.value = [];
+  query.value = { ...query.value, page };
+}
 function toggle(ids: string[], event: Event) {
   selectionNotice.value = '';
   const checked = (event.target as HTMLInputElement).checked;
@@ -48,23 +52,23 @@ function toggle(ids: string[], event: Event) {
   <div class="page-actions roster-search">
     <input
       type="search"
-      aria-label="搜索报名人员"
+      :aria-label="forIncident ? '搜索本活动人员' : '搜索报名人员'"
       placeholder="姓名或学号"
       v-model="search"
       @keydown.enter.prevent="find"
     />
     <button type="button" @click="find">搜索</button>
   </div>
-  <div class="page-actions">
+  <div v-if="!forIncident" class="page-actions">
     <span role="status" class="state-chip neutral">已选 {{ studentIds.length }} 人</span>
     <button v-if="studentIds.length" class="quiet" type="button" @click="studentIds = []">清空选择</button>
   </div>
   <p v-if="selectionNotice" role="status">{{ selectionNotice }}</p>
   <p v-if="error" role="alert">{{ error }} <button type="button" @click="refresh()">重读名单</button></p>
-  <p v-else-if="!result" role="status">正在读取报名名单…</p>
-  <p v-else-if="!result.total" role="status">未找到报名人员</p>
+  <p v-else-if="!result" role="status">正在读取人员名单…</p>
+  <p v-else-if="!result.total" role="status">{{ forIncident ? '没有匹配的本活动人员' : '未找到报名人员' }}</p>
   <div v-if="items.length" class="choices">
-    <label class="select-page">
+    <label v-if="!forIncident" class="select-page">
       <input
         type="checkbox"
         :checked="allSelected"
@@ -75,12 +79,13 @@ function toggle(ids: string[], event: Event) {
       选择本页
     </label>
     <label v-for="row in items" :key="row.student_id">
-      <input type="checkbox" :disabled="!canSelect(row) && !selected.has(row.student_id)" :checked="selected.has(row.student_id)" @change="toggle([row.student_id], $event)" />
+      <input v-if="forIncident" type="radio" name="incident-student" :checked="selected.has(row.student_id)" @change="studentIds = [row.student_id]" />
+      <input v-else type="checkbox" :disabled="!canSelect(row) && !selected.has(row.student_id)" :checked="selected.has(row.student_id)" @change="toggle([row.student_id], $event)" />
       <span>{{ row.student_name }} <small>{{ row.student_no }}</small></span>
     </label>
   </div>
   <Pager v-if="result && result.total > result.page_size" :page="query.page" :size="result.page_size"
-    :total="result.total" @change="query = { ...query, page: $event }" />
+    :total="result.total" @change="changePage" />
 </template>
 
 <style scoped>

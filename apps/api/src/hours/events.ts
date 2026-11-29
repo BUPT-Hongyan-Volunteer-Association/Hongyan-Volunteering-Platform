@@ -1,6 +1,8 @@
 import { json, type Tx } from '../database.js';
 import type { NotificationEvent } from '../generated/prisma/client.js';
 
+export const organizerFeedbackTypes = ['hours', 'missing_hours'];
+
 type HourEventType = 'hours_result' | 'appeal_result' | 'hours_feedback';
 type Recipient = { student_id: string; activity_id: string; revision?: number };
 
@@ -34,10 +36,14 @@ export async function hourPublication(tx: Tx, event: NotificationEvent, publishe
       typeof payload.title !== 'string' || !payload.title.trim() ||
       typeof payload.body !== 'string' || !payload.body.trim()) return null;
   const allowed = event.event_type !== 'hours_feedback' || !!await tx.student.findFirst({
-    where: { id: payload.student_id, account: { active: true,
+    where: { id: payload.student_id, account: {
+      active: true,
       roles: { some: { role: 'organizer', OR: [{ expires_at: null }, { expires_at: { gt: new Date() } }] } },
-      members: { some: { activity_id: event.activity_id! } } },
-    },
+      members: { some: {
+        activity_id: event.activity_id!,
+        activity: { hour_appeals: { some: { id: event.resource_id, target_type: { in: organizerFeedbackTypes } } } },
+      } },
+    } },
     select: { id: true },
   });
   return {

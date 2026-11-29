@@ -561,6 +561,7 @@ model Incident {
   submitted_by      String    @db.Uuid
   reviewed_by       String?   @db.Uuid
   review_reason     String?
+  student_summary   String?
   revoked_at        DateTime? @db.Timestamptz(3)
   created_at        DateTime  @default(now()) @db.Timestamptz(3)
   updated_at        DateTime  @updatedAt @db.Timestamptz(3)

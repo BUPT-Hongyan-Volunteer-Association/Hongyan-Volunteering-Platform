@@ -2298,6 +2298,42 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       assert.equal(await supplemented.count(), 2);
       await fits(owner);
     });
+    await t.test('无时长的现场补登人员可独立上报，响应丢失后重试只返回原编号', async () => {
+      await owner.goto(web + '/managed');
+      await link(owner, demoActivities.open.title).click();
+      await link(owner.getByRole('navigation', { name: '活动工作区' }), '现场人员记录').click();
+      await link(owner, '异常记录').click();
+      await button(owner, '上报待核实事实').click();
+      await owner.getByLabel('搜索本活动人员').fill('0000000003');
+      await button(owner, '搜索').click();
+      await owner.getByRole('radio', { name: /0000000003/ }).check();
+      await owner.getByLabel('发生时间（北京时间）').fill(new Date(Date.now() - 86400_000).toISOString().slice(0, 16));
+      const facts = '合成验收：现场补登人员的表单回执丢失';
+      await owner.getByLabel('事实说明').fill(facts);
+      await fits(owner);
+
+      const endpoint = '/api/v1/organizer/activities/' + first.id + '/incidents';
+      let id, originalKey;
+      await owner.route('**' + endpoint, async route => {
+        const response = await route.fetch();
+        assert.equal(response.status(), 201);
+        id = (await response.json()).data.id;
+        originalKey = route.request().headers()['idempotency-key'];
+        await route.abort('failed');
+      }, { times: 1 });
+      await button(owner, '提交上报').click();
+      await visible(owner.getByRole('alert'));
+      assert.equal(await owner.getByLabel('事实说明').inputValue(), facts);
+      const replay = owner.waitForResponse(response =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === endpoint);
+      await button(owner, '提交上报').click();
+      const response = await replay;
+      assert.ok(originalKey);
+      assert.equal(response.request().headers()['idempotency-key'], originalKey);
+      assert.equal((await response.json()).data.id, id);
+      await visible(owner.getByRole('status').filter({ hasText: id }));
+      assert.equal(await db.incident.count({ where: { activity_id: first.id, facts } }), 1);
+    });
     await t.test('交接响应丢失后以原键重试，两个旧窗口分别看到实际接任人', async () => {
       const stale = await owner.context().newPage();
       stale.setDefaultTimeout(8000);

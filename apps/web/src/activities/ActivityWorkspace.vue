@@ -166,12 +166,10 @@ onUnmounted(() => {
         :is="Component"
         @denied="refresh"
         v-bind="
-          route.name === 'activity-hour-incidents'
-            ? {}
-            : route.name === 'activity-edit'
-              ? { writesPaused: verifying || !!error, snapshot: detail, onLoaded: showDetail }
-              : { writesPaused: verifying || !!error,
-                  ...(route.name === 'activity-hour-corrections' && { accountId: profile.account_id }) }
+          route.name === 'activity-edit'
+            ? { writesPaused: verifying || !!error, snapshot: detail, onLoaded: showDetail }
+            : { writesPaused: verifying || !!error,
+                ...(route.name === 'activity-hour-corrections' && { accountId: profile.account_id }) }
         "
         :key="route.name === 'hour-batch' ? base + '/' + route.params.item : base"
       />

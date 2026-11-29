@@ -6,7 +6,7 @@ import { type Tx } from '../database.js';
 import { studentId, type Actor } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import type { HourAppeal, Prisma } from '../generated/prisma/client.js';
-import { enqueueHourNotices } from './events.js';
+import { enqueueHourNotices, organizerFeedbackTypes } from './events.js';
 import { bindEvidence, evidenceFileView, withEvidenceFiles } from './evidence.js';
 import { approvedOrigin, approvedTitles } from './read-ledger.js';
 import { dateText } from './ledger-data.js';
@@ -105,12 +105,12 @@ export async function createAppeal(tx: Tx, input: AppealInput, actor: Actor, now
   await audit(tx, { actor_id: actor.account_id, action: 'submit', resource_type: 'hour_appeal', resource_id: row.id,
     after: { status: row.status, target_type: row.target_type, activity_id: row.activity_id, service_date: dateText(row.service_date),
       evidence_file_ids: evidence_files.map(file => file.id) } });
-  const recipients = await tx.student.findMany({
+  const recipients = organizerFeedbackTypes.includes(row.target_type) ? await tx.student.findMany({
     where: { id: { not: student_id }, account: { active: true,
       members: { some: { activity_id: row.activity_id } },
       roles: { some: { role: 'organizer', OR: [{ expires_at: null }, { expires_at: { gt: now } }] } },
     } }, select: { id: true },
-  });
+  }) : [];
   await enqueueHourNotices(tx, 'hours_feedback', row.id, actor.account_id, recipients.map(({ id }) => ({
     student_id: id, activity_id: row.activity_id, title: '有新的活动反馈',
     body: '该活动收到新的本人记录反馈，请进入活动工作区核实',
@@ -130,7 +130,7 @@ async function resolutionFor(tx: Tx, appeal: HourAppeal, input: AppealDecision) 
     if (!await tx.incident.findFirst({
       where: { id: appeal.target_id!, student_id: appeal.student_id, status: 'revoked' }, select: { id: true },
     })) invalid('resolution_action', '请先由老师正式撤销该异常');
-    return { ids: [], text: '本人现场异常已撤销' };
+    return { ids: [], text: '本人现场异常已撤销。' + input.reason.trim() };
   }
   const origin = batchId ? await tx.hourImportBatch.findFirst({ where: { id: batchId, status: 'approved' } })
     : groupId ? await tx.hourCorrectionGroup.findFirst({ where: { id: groupId, status: 'approved' } }) : null;

@@ -9,6 +9,7 @@ import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { denied, envelope, invalid, invisible } from '../http.js';
+import { organizerFeedbackTypes } from './events.js';
 import { appealActivity, appealActivityScope, appealInclude, appealViews, createAppeal, decideAppeal } from './appeals.js';
 
 type QueryValues = Record<string, string>;
@@ -45,7 +46,7 @@ export class HourAppealsController {
 
   @Get('organizer/activities/:id/appeals')
   activity(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest, @Query() query: QueryValues) {
-    return this.page(query, { activity_id: id, target_type: { in: ['hours', 'missing_hours'] } },
+    return this.page(query, { activity_id: id, target_type: { in: organizerFeedbackTypes } },
       false, { id, ...managedScope(req.actor) });
   }
 
