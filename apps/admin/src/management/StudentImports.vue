@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { fileHash } from '@hongyan/ui/files';
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
-import { noAccess, pageNumber } from '@hongyan/ui/usePageRead';
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { message, noAccess, pageNumber } from '@hongyan/ui/usePageRead';
 import { useRoute, useRouter } from 'vue-router';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
@@ -16,6 +16,7 @@ import {
   type FieldError,
   type StudentImport,
   type StudentImportRow,
+  type StudentImportRowPage,
 } from '@hongyan/contracts';
 import templateUrl from '../../../../packages/contracts/templates/学生建档导入模板_v1.5.xlsx?url';
 
@@ -39,11 +40,7 @@ const picker = ref<HTMLInputElement>();
 const chosenName = ref('');
 const dragging = ref(false);
 const batch = ref<StudentImport>();
-const rows = ref<StudentImportRow[]>([]);
-const rowTotal = ref(0);
-const rowPage = ref(1);
-const requestedRows = 100;
-const rowSize = ref(requestedRows);
+const rowPage = shallowRef<StudentImportRowPage>();
 const rowFailure = ref<{ page: number; message: string }>();
 let rowRequest = 0;
 const loading = ref(false);
@@ -84,13 +81,10 @@ const canCommit = computed(
     batch.value.id === batchId.value &&
     batch.value.status === 'ready' &&
     batch.value.error_count === 0 &&
-    rows.value.length > 0 &&
+    !!rowPage.value?.items.length &&
     !loading.value,
 );
 
-function message(reason: unknown) {
-  return reason instanceof Error ? reason.message : '操作失败，请重试';
-}
 function stopPolling() {
   if (pollTimer) {
     clearTimeout(pollTimer);
@@ -107,12 +101,23 @@ function display(
   }
   return row[field] || row.raw_values?.[field] || '—';
 }
-const showCollege = computed(() => rows.value.some(r => display(r, 'college') !== '—'));
+const showCollege = computed(() => rowPage.value?.items.some(r => display(r, 'college') !== '—'));
 function currentRoute(version: number) {
   return !disposed && version === routeVersion;
 }
 function stillCurrent(id: string, serial: number) {
   return !disposed && serial === loadSerial && batchId.value === id;
+}
+function readFailed(reason: unknown, page?: number) {
+  if (noAccess(reason)) {
+    batch.value = undefined;
+    rowPage.value = undefined;
+    writeFailure.value = undefined;
+  } else if (page !== undefined) {
+    rowFailure.value = { page, message: message(reason) };
+    return;
+  }
+  error.value = message(reason);
 }
 async function loadRows(page: number, serial = loadSerial) {
   const current = batch.value;
@@ -123,28 +128,17 @@ async function loadRows(page: number, serial = loadSerial) {
   try {
     const { data } = await getStudentImportRows({
       path: { id: current.id },
-      query: { page, page_size: requestedRows },
+      query: { page, page_size: 100 },
       throwOnError: true,
     });
     if (!isCurrent()) return;
-    rowPage.value = data.data.page;
-    rowSize.value = data.data.page_size;
-    rowTotal.value = data.data.total;
-    rows.value = data.data.items;
+    rowPage.value = data.data;
     if (route.query.row) {
       await nextTick();
       if (isCurrent()) document.getElementById('import-row-' + route.query.row)?.focus();
     }
   } catch (reason) {
-    if (!isCurrent()) return;
-    if (noAccess(reason)) {
-      batch.value = undefined;
-      rows.value = [];
-      writeFailure.value = undefined;
-      error.value = message(reason);
-    } else {
-      rowFailure.value = { page, message: message(reason) };
-    }
+    if (isCurrent()) readFailed(reason, page);
   }
 }
 async function loadBatch(id: string, { quiet = false } = {}) {
@@ -154,9 +148,7 @@ async function loadBatch(id: string, { quiet = false } = {}) {
   if (!quiet) {
     loading.value = !!id;
     batch.value = undefined;
-    rows.value = [];
-    rowTotal.value = 0;
-    rowPage.value = 1;
+    rowPage.value = undefined;
   }
   if (!id) return;
   try {
@@ -168,13 +160,7 @@ async function loadBatch(id: string, { quiet = false } = {}) {
     if (batch.value && data.status === 'validating') schedulePoll();
     else stopPolling();
   } catch (reason) {
-    if (!stillCurrent(id, serial)) return;
-    if (noAccess(reason)) {
-      batch.value = undefined;
-      rows.value = [];
-      writeFailure.value = undefined;
-    }
-    error.value = message(reason);
+    if (stillCurrent(id, serial)) readFailed(reason);
   } finally {
     if (stillCurrent(id, serial)) loading.value = false;
   }
@@ -233,8 +219,9 @@ async function uploadFile(source: File) {
     if (!currentRoute(version)) return;
     chosenName.value = '';
     notice.value = '文件已受理，正在校验…';
+    const page = rowPage.value?.page ?? requestedPage.value;
     const previous = batch.value && batch.value.status !== 'committed' ? {
-      id: batch.value.id, page: rowPage.value, row: route.query.row, filename: sourceName.value,
+      id: batch.value.id, page, row: page === requestedPage.value ? route.query.row : undefined, filename: sourceName.value,
     } : null;
     const target = { path: '/manage/imports/' + result.data.data.id, state: { importFilename: source.name, previousImport: previous } };
     if (batchId.value) await router.push(target);
@@ -404,7 +391,7 @@ watch(
     第 {{ rowFailure.page }} 页明细读取失败。{{ rowFailure.message }}
     <button type="button" @click="loadRows(rowFailure.page)">重试第 {{ rowFailure.page }} 页</button>
   </p>
-  <section v-if="batch && rows.length" class="batch-rows">
+  <section v-if="batch && rowPage?.items.length" class="batch-rows">
     <h2>逐行预览</h2>
     <div class="scroll-table">
       <table>
@@ -423,7 +410,7 @@ watch(
         </thead>
         <tbody>
           <tr
-            v-for="row in rows"
+            v-for="row in rowPage.items"
             :key="row.row_number"
             :id="'import-row-' + row.row_number"
             :data-row="row.row_number"
@@ -446,7 +433,7 @@ watch(
               <p v-if="confirmationIssues.has(row.row_number)">确认时发现：{{ confirmationIssues.get(row.row_number)?.message }}</p>
               <RouterLink v-if="canCorrect(row)" class="button compact" :to="{
                 path: '/manage/students/' + row.student_no + '/edit',
-                query: { batch: batch.id, row: row.row_number, page: rowPage },
+                query: { batch: batch.id, row: row.row_number, page: rowPage.page },
                 state: { importFilename: sourceName },
               }">修正资料</RouterLink>
               <span v-else-if="!row.errors?.length && !confirmationIssues.has(row.row_number)">—</span>
@@ -455,7 +442,7 @@ watch(
         </tbody>
       </table>
     </div>
-    <Pager v-if="rowTotal > rowSize" :page="rowPage" :size="rowSize" :total="rowTotal" @change="router.replace({ query: { ...route.query, page: $event, row: undefined } })" />
+    <Pager v-if="rowPage.total > rowPage.page_size" :page="rowPage.page" :size="rowPage.page_size" :total="rowPage.total" @change="router.replace({ query: { ...route.query, page: $event, row: undefined } })" />
   </section>
 </template>
 

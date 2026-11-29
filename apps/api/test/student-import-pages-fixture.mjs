@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { button, fits, link } from './page-environment.mjs';
+import { button, fits, link, settleRender } from './page-environment.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
 
 const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -75,13 +75,22 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await page.locator('tr[data-row="102"]').waitFor();
   assert.equal(await retryPage.count(), 0);
 
-  // 修正文件后重新上传，待确认批次可确认
-  await upload({
-    name: '修正名单.xlsx',
-    buffer: fixed,
-    mimeType,
-  });
-  await chip('待确认').waitFor();
+  // 从第 2 页重传时，第 1 页的迟到响应不能替换新批次的明细或改变返回页。
+  const previousPath = new URL(page.url()).pathname;
+  const slowRows = await holdResponse(page, url =>
+    url.pathname.endsWith('/' + previousPath.split('/').at(-1) + '/rows') && url.searchParams.get('page') === '1');
+  await button('上一页').click();
+  try {
+    await slowRows.received;
+    await upload({ name: '修正名单.xlsx', buffer: fixed, mimeType });
+    await chip('待确认').waitFor();
+    await page.locator('tr[data-row="2"]').waitFor();
+  } finally {
+    await slowRows.release();
+  }
+  await settleRender(page);
+  assert.equal(await page.locator('tr[data-row]').count(), 1);
+  assert.equal(await link(page, '查看重传前批次').getAttribute('href'), previousPath + '?page=2');
   await button('确认建档').click();
   await chip('已建档').waitFor();
   await page.getByText('已确认建档，可在学生档案中查到新学生').waitFor();
