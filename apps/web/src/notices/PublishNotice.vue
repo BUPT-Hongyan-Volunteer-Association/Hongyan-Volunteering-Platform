@@ -61,7 +61,7 @@ async function submit() {
       </label>
       <fieldset v-if="mode === 'selected'">
         <legend>选择接收人</legend>
-        <AttendanceRoster ref="roster" v-model="students" :activity-id="activityId" for-notice @denied="$emit('denied')" />
+        <AttendanceRoster ref="roster" v-model="students" :activity-id="activityId" purpose="notice" @denied="$emit('denied')" />
       </fieldset>
       <label class="ack-option"><input type="checkbox" v-model="requiresAck" />需要学生确认</label>
       <div class="page-actions">
