@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createApp } from '../dist/app.js';
 import { Database } from '../dist/database.js';
+import { validate } from '../dist/validation.js';
 import { prepareTestDatabase } from './prepare-test-database.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
 
@@ -702,6 +703,20 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal(stored.college, '信息与通信工程学院');
       const listed = (await teacher.request('/admin/students?q=0000001101')).data;
       assert.equal(listed.items[0].college, '信息与通信工程学院');
+
+      const newcomer = browser(base);
+      validate('login_result', (await newcomer.signIn('0000001101', '001101', 'fresh-password9')).data);
+      const complete = await newcomer.request('/me');
+      assert.equal(complete.status, 200);
+      assert.partialDeepStrictEqual(validate('profile', complete.data).student, {
+        student_no: '0000001101', name: '学院甲', grade: '2026', class_name: '0000001201', college: '信息与通信工程学院',
+      });
+
+      const sparse = await student.request('/me');
+      assert.equal(sparse.status, 200);
+      assert.equal(sparse.data.student.student_no, '0000000001');
+      for (const field of ['grade', 'class_name', 'college']) assert.equal(Object.hasOwn(sparse.data.student, field), false);
+      validate('profile', sparse.data);
 
       const conflict = await uploadImport(
         teacher,
