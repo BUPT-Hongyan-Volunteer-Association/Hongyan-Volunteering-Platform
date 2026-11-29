@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { studentId, type Actor, type SessionRequest } from './auth/session.guard.js';
 import { Database, json, stable, type Tx } from './database.js';
 import { BusinessError, denied, envelope, expired, invalid, invisible } from './http.js';
+import { publicActivityStatuses } from './activities/filters.js';
 import { includeView, managedScope, staff, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
 
 export type Reauthorize = () => Promise<Actor>;
@@ -119,7 +120,7 @@ export class Workflow {
         });
         if (!account) expired();
         const actor = { ...req.actor, roles: account.roles.map((r) => r.role) };
-        if (access === 'apply' && (studentId(actor) !== account.student?.id || !row?.published_revision))
+        if (access === 'apply' && (studentId(actor) !== account.student?.id || !row?.published_revision || !publicActivityStatuses.includes(row.status)))
           invisible();
         if (access === 'self' && studentId(actor) !== account.student?.id) invisible();
         if (access === 'deleteDraft' && (!actor.roles.includes('organizer') || row?.members[0]?.account_id !== account_id))

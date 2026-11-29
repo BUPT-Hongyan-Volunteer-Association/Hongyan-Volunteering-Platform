@@ -9,7 +9,7 @@ const tasks = [
     listHourBatchesForReview({ query: { status: 'pending_review', page_size: 1 }, signal, throwOnError: true }) },
   { ...nav.corrections, to: nav.corrections.to + '?group_status=pending_review', read: (signal: AbortSignal) =>
     listHourCorrectionGroups({ query: { status: 'pending_review', page_size: 1 }, signal, throwOnError: true }) },
-  { ...nav.incidents, read: (signal: AbortSignal) =>
+  { ...nav.incidents, to: nav.incidents.to + '?status=pending', read: (signal: AbortSignal) =>
     listIncidentsForReview({ query: { status: 'pending', page_size: 1 }, signal, throwOnError: true }) },
   { ...nav.appeals, to: nav.appeals.to + '?appeal_status=pending', read: (signal: AbortSignal) =>
     listAppeals({ query: { status: 'pending', page_size: 1 }, signal, throwOnError: true }) },

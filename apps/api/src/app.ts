@@ -21,6 +21,7 @@ import { BusinessError } from './http.js';
 import { ReviewController } from './activities/review.controller.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { GroupImageController } from './activities/group-image.js';
+import { HistoricalActivityController } from './activities/historical.controller.js';
 import { DraftController } from './activities/draft.controller.js';
 import { Workflow } from './workflow.js';
 import { Database } from './database.js';
@@ -31,6 +32,7 @@ import { AttendanceController } from './attendance/attendance.controller.js';
 import { AdminTeamController, ManagedController } from './activities/managed.controller.js';
 import { NoticeController } from './notices/notice.controller.js';
 import { NoticeWorker } from './notices/notice.worker.js';
+import { EvidenceController } from './hours/evidence.controller.js';
 import { HourBatchesController, HourUploadScope } from './hours/batches.controller.js';
 import { HourValidationWorker } from './hours/validation-worker.js';
 import { HourLedgerController } from './hours/ledger.controller.js';
@@ -97,6 +99,7 @@ class HttpErrorFilter implements ExceptionFilter {
     AdminTeamController,
     PublicController,
     DraftController,
+    HistoricalActivityController,
     TimelineController,
     GroupImageController,
     ReviewController,
@@ -104,6 +107,7 @@ class HttpErrorFilter implements ExceptionFilter {
     RecruitmentRequests,
     AttendanceController,
     NoticeController,
+    EvidenceController,
     HourBatchesController,
     HourLedgerController,
     HourCorrectionsController,

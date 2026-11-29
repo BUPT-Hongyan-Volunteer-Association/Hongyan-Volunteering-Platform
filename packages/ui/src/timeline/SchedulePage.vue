@@ -633,6 +633,7 @@ onUnmounted(() => {
               v-if="scope === 'public' || scope === 'mine'"
               :to="{
                 path: '/activities/' + selected.activity_id,
+                query: { scope: scope === 'mine' && selected.status === 'archived' ? 'mine' : undefined },
                 state: { scheduleReturn: route.fullPath },
               }"
               >查看真实获批详情<UiIcon name="Right"

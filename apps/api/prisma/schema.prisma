@@ -43,6 +43,7 @@ enum AttendanceStatus {
 }
 
 model Account {
+  evidence_files EvidenceFile[]
   id                   String           @id @default(uuid()) @db.Uuid
   username             String           @unique
   display_name         String
@@ -139,6 +140,7 @@ model LoginWindow {
 }
 
 model Activity {
+  evidence_files EvidenceFile[]
   hour_appeals HourAppeal[]
   hour_correction_groups HourCorrectionGroupActivity[]
   attendance   AttendanceRecord[]
@@ -413,6 +415,35 @@ model NotificationEvent {
   @@map("notification_event")
 }
 
+model EvidenceFile {
+  id             String   @id @default(uuid()) @db.Uuid
+  purpose        String
+  name           String
+  size           Int
+  content_type   String
+  contents       Bytes
+  created_at     DateTime @default(now()) @db.Timestamptz(3)
+  uploaded_by    String   @db.Uuid
+  activity_id    String   @db.Uuid
+  target_id      String?  @db.Uuid
+  source_file_id String?  @db.Uuid
+  batch_id       String?  @db.Uuid
+  appeal_id      String?  @db.Uuid
+  incident_id    String?  @db.Uuid
+  uploader       Account          @relation(fields: [uploaded_by], references: [id], onDelete: Restrict)
+  activity       Activity         @relation(fields: [activity_id], references: [id], onDelete: Restrict)
+  source         EvidenceFile?    @relation("EvidenceCopies", fields: [source_file_id], references: [id], onDelete: Restrict)
+  copies         EvidenceFile[]   @relation("EvidenceCopies")
+  batch          HourImportBatch? @relation(fields: [batch_id], references: [id], onDelete: Restrict)
+  appeal         HourAppeal?      @relation(fields: [appeal_id], references: [id], onDelete: Restrict)
+  incident       Incident?        @relation(fields: [incident_id], references: [id], onDelete: Restrict)
+
+  @@index([batch_id])
+  @@index([appeal_id])
+  @@index([incident_id])
+  @@map("evidence_file")
+}
+
 model HourImportFile {
   id           String   @id @default(uuid()) @db.Uuid
   activity_id  String   @db.Uuid
@@ -429,6 +460,7 @@ model HourImportFile {
 }
 
 model HourImportBatch {
+  evidence_files EvidenceFile[]
   id             String   @id @default(uuid()) @db.Uuid
   activity_id    String   @db.Uuid
   source_file_id String?  @db.Uuid
@@ -512,6 +544,9 @@ model HourLedgerLock {
 }
 
 model Incident {
+  student_visible_file_ids String[] @default([]) @db.Uuid
+  student_evidence_note    String?
+  evidence_files EvidenceFile[]
   id                String    @id @default(uuid()) @db.Uuid
   version           Int       @default(1)
   activity_id       String    @db.Uuid
@@ -526,6 +561,7 @@ model Incident {
   submitted_by      String    @db.Uuid
   reviewed_by       String?   @db.Uuid
   review_reason     String?
+  student_summary   String?
   revoked_at        DateTime? @db.Timestamptz(3)
   created_at        DateTime  @default(now()) @db.Timestamptz(3)
   updated_at        DateTime  @updatedAt @db.Timestamptz(3)
@@ -624,6 +660,7 @@ model HourCorrectionGroupActivity {
 }
 
 model HourAppeal {
+  evidence_files EvidenceFile[]
   id                     String    @id @default(uuid()) @db.Uuid
   version                Int       @default(1)
   student_id             String    @db.Uuid

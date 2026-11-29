@@ -45,7 +45,7 @@ export const router = createRouter({
         { path: 'hours', name: 'activity-hours', component: () => import('./hours/ActivityHours.vue'), meta: { area: 'hours' } },
         { path: 'corrections/:item?', name: 'activity-hour-corrections', component: () => import('@hongyan/ui/HourCorrectionGroups.vue'), meta: { area: 'hours' } },
         { path: 'appeals/:item?', name: 'activity-hour-appeals', component: () => import('@hongyan/ui/HourAppeals.vue'), props: { mode: 'organizer' }, meta: { area: 'hours' } },
-        { path: 'incidents', name: 'activity-hour-incidents', component: () => import('@hongyan/ui/HourIncidents.vue'), props: { mode: 'organizer' }, meta: { area: 'attendance' } },
+        { path: 'incidents', name: 'activity-hour-incidents', component: () => import('./attendance/ActivityIncidents.vue'), meta: { area: 'attendance' } },
       ],
     },
     {

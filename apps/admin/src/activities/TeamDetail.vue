@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { getManagedActivity, getActivityMembers, type ActivityMemberList } from '@hongyan/contracts';
 import { usePageRead } from '@hongyan/ui/usePageRead';
+import ActivityLifecycle from '@hongyan/ui/ActivityLifecycle.vue';
 import ActivityMemberListView from '@hongyan/ui/ActivityMemberListView.vue';
 import OwnerRepair from './OwnerRepair.vue';
 
@@ -13,15 +14,15 @@ const { data, error, refresh: load } = usePageRead(() => props.id, async signal 
     getManagedActivity({ path, signal, throwOnError: true }),
     getActivityMembers({ path, signal, throwOnError: true }),
   ]);
-  return { activity: details.data.data.activity, team: members.data.data };
+  return { detail: details.data.data, team: members.data.data };
 });
-const activity = computed(() => data.value?.activity);
+const activity = computed(() => data.value?.detail.activity);
 const team = computed(() => data.value?.team);
 const owner = computed(() => team.value?.items.find(member => member.member_role === 'owner'));
 const reasons = { account_disabled: '账号已停用', credential_pending: '登录凭证待发放', role_missing: '当前没有负责人角色', role_expired: '负责人角色已到期' };
 
 function saved(id: string, next: ActivityMemberList, message = '') {
-  if (data.value?.activity.id !== id || next.version < data.value.team.version) return;
+  if (data.value?.detail.activity.id !== id || next.version < data.value.team.version) return;
   data.value = { ...data.value, team: next };
   notice.value = message;
 }
@@ -33,9 +34,10 @@ watch(() => props.id, () => { notice.value = ''; });
   <RouterLink class="back-link" :to="{ path: '/manage/teams', query: $route.query }">返回活动团队</RouterLink>
   <p v-if="notice" role="status">{{ notice }}</p>
   <p v-if="error" role="alert">{{ error }} <button @click="load()">重试</button></p>
-  <section v-else-if="activity && team && owner" class="team">
+  <section v-else-if="data && activity && team && owner" class="team">
     <h1>{{ activity.title }}</h1>
     <p>{{ activity.activity_code }}</p>
+    <ActivityLifecycle :key="activity.id" :detail="data.detail" @refresh="refresh" />
     <header class="owner">
       <h2>当前主负责人：{{ owner.display_name }}</h2>
       <span v-if="team.owner_unavailable_reason" class="state-chip attention">{{ reasons[team.owner_unavailable_reason] }}</span>

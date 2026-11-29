@@ -7,11 +7,8 @@ import { studentWhere } from '../students/query.js';
 import type { Tx } from '../database.js';
 import { denied, invalid, invisible } from '../http.js';
 import { approvedOrigin, authorizeHourLedger, ledgerDateRange, readHourLedgerWithScope } from '../hours/read-ledger.js';
-import {
-  followUpEmpty,
-  receiptWhere,
-  type ReceiptStatus,
-} from '../notices/receipts.js';
+import { receiptWhere, type ReceiptStatus } from '../notices/receipts.js';
+import { receiptListQuery, receiptRowStatus } from '../notices/notice.js';
 import { exportWorkbook, type ExportSheet } from '../workbook.js';
 
 export const exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -24,7 +21,7 @@ const registrationLabels: Record<string, string> = {
   withdrawn: '已撤回',
   exited: '已退出',
 };
-const receiptLabels: Record<string, string> = {
+const receiptLabels: Record<ReceiptStatus, string> = {
   unread: '未读',
   read: '已读未确认',
   acknowledged: '已确认',
@@ -269,19 +266,8 @@ async function receiptContent(tx: Tx, scope: StoredScope): Promise<ExportContent
     },
   });
   if (!notice) return invisible();
-  const filters = {
-    status: scope.receipt_status as ReceiptStatus | undefined,
-    follow_up_only: scope.follow_up_only ?? false,
-  };
-  const rows = followUpEmpty(notice, filters)
-    ? []
-    : await tx.noticeReceipt.findMany({
-        where: receiptWhere(notice, filters),
-        include: {
-          student: { select: { student_no: true, account: { select: { display_name: true } } } },
-        },
-        orderBy: { student: { student_no: 'asc' } },
-      });
+  const where = receiptWhere(notice, { status: scope.receipt_status, follow_up_only: scope.follow_up_only ?? false });
+  const rows = where ? await tx.noticeReceipt.findMany({ where, ...receiptListQuery }) : [];
   return {
     fileName: '通知回执_' + fileNamePart(notice.activity.activity_code) + '_' + workbookDate() + '.xlsx',
     sheet: {
@@ -292,7 +278,7 @@ async function receiptContent(tx: Tx, scope: StoredScope): Promise<ExportContent
       rows: rows.map((row) => [
         row.student.student_no,
         row.student.account.display_name,
-        receiptLabels[row.acknowledged_at ? 'acknowledged' : row.read_at ? 'read' : 'unread'],
+        receiptLabels[receiptRowStatus(row)],
         row.read_at ? dateTimeText(row.read_at) : '',
         row.acknowledged_at ? dateTimeText(row.acknowledged_at) : '',
       ]),

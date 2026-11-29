@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./ActivityLifecycle.vue": "./src/ActivityLifecycle.vue",
     "./MemberCandidateSearch.vue": "./src/MemberCandidateSearch.vue",
     "./ActivityMemberListView.vue": "./src/ActivityMemberListView.vue",
     "./theme.css": "./src/theme.css",
@@ -15,6 +16,8 @@
     "./BrandName.vue": "./src/BrandName.vue",
     "./AccountIdentity.vue": "./src/AccountIdentity.vue",
     "./activityDisplay": "./src/activityDisplay.ts",
+    "./EvidenceUpload.vue": "./src/EvidenceUpload.vue",
+    "./EvidenceFiles.vue": "./src/EvidenceFiles.vue",
     "./files": "./src/files.ts",
     "./activityFields": "./src/activityFields.ts",
     "./ActivitySnapshot.vue": "./src/ActivitySnapshot.vue",

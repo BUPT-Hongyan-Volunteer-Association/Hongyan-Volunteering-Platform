@@ -19,6 +19,7 @@ const router = createRouter({
         { path: 'reviews/:id?', component: () => import('./activities/ReviewPage.vue'), meta: { section: 'reviews', profile: true } },
         { path: 'manage/imports/:item?', component: () => import('./management/StudentImports.vue'), meta: { section: 'students', title: '学生建档导入' } },
         { path: 'manage/teams', component: () => import('./activities/TeamsPage.vue'), meta: { section: 'teams' } },
+        { path: 'manage/teams/historical', component: () => import('./activities/HistoricalActivity.vue'), meta: { section: 'teams', title: '历史活动建档' } },
         { path: 'manage/teams/:id', component: () => import('./activities/TeamDetail.vue'), props: true, meta: { section: 'teams' } },
         { path: 'manage/accounts/:item?', component: () => import('./management/AccountLookup.vue'), meta: { section: 'accounts', profile: true } },
         { path: 'manage/students', component: () => import('./management/StudentsPage.vue'), meta: { section: 'students' } },

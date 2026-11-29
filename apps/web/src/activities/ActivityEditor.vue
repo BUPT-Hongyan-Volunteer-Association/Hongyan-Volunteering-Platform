@@ -2,6 +2,7 @@
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
 import RecruitmentEditor from './RecruitmentEditor.vue';
+import WeeklyExceptions from './WeeklyExceptions.vue';
 import { formValues, buildPatch, recruitmentValues, recruitmentPatch, changedRecruitmentFields, rebaseRecruitment, copyRecruitmentField, type RecruitmentField } from './activityForm';
 import { campuses } from '@hongyan/contracts/activity';
 import { ref, computed, watch, nextTick, onScopeDispose } from 'vue';
@@ -18,6 +19,7 @@ import {
   type ActivityDraftPatchWritable as ActivityDraftPatch,
   type ManagedActivityDetail,
   type ActivityRevision,
+  type WeeklySchedule,
 } from '@hongyan/contracts';
 
 import UiIcon from '@hongyan/ui/UiIcon.vue';
@@ -113,6 +115,34 @@ const readonly = computed(
 const versionUnavailable = computed(() => loading.value || !!readError.value);
 const formDisabled = computed(() => readonly.value || busy.value || versionUnavailable.value);
 const restore = ref<ActivityRevision['content']>();
+type Exceptions = Pick<WeeklySchedule, 'excluded_dates' | 'additional_slots'>;
+const exceptionKeys = ['excluded_dates', 'additional_slots'] as const;
+const exceptionEdits = ref<Exceptions>({}), displacedExceptions = ref<Exceptions>({});
+const sameList = (a: unknown, b: unknown) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+const originalSchedule = computed(() => (restore.value ?? detail.value?.working_snapshot.content)?.schedule);
+const weekly = computed(() => originalSchedule.value?.schedule_type === 'weekly' ? { ...originalSchedule.value, ...exceptionEdits.value } : undefined);
+function editExceptions(change: Exceptions) {
+  if (originalSchedule.value?.schedule_type !== 'weekly') return;
+  Object.assign(exceptionEdits.value, change);
+  for (const key of exceptionKeys) {
+    if (sameList(exceptionEdits.value[key], originalSchedule.value[key]))
+      delete exceptionEdits.value[key];
+  }
+}
+function rebaseExceptions(latest: ActivityRevision['content']['schedule']) {
+  const previous = detail.value?.working_snapshot.content.schedule;
+  const local = weekly.value;
+  if (!local || previous?.schedule_type !== 'weekly') return;
+  for (const key of exceptionKeys) {
+    const remote = latest?.schedule_type === 'weekly' ? latest[key] : undefined;
+    if (sameList(local[key], previous[key]) || (latest?.schedule_type === 'weekly' &&
+      (sameList(remote, previous[key]) || sameList(local[key], remote)))) continue;
+    displacedExceptions.value = { ...displacedExceptions.value, [key]: local[key] ?? [] };
+    if (restore.value && latest?.schedule_type === 'weekly')
+      exceptionEdits.value = { ...exceptionEdits.value, [key]: remote ?? [] };
+    else delete exceptionEdits.value[key];
+  }
+}
 const imageLoading = ref(false);
 let imageRequest = 0;
 const options = [
@@ -151,6 +181,8 @@ function selectImage(event: Event) {
 }
 function restoreVersion(item: ActivityRevision['content']) {
   restore.value = item;
+  displacedExceptions.value = {};
+  exceptionEdits.value = {};
   resetContacts(item);
   recruitment.value = recruitmentValues(item);
   form.value = formValues(item);
@@ -179,8 +211,13 @@ async function load(preserve = false, snapshot?: ManagedActivityDetail) {
         ? (await getManagedActivity({ path: { id: id.value }, throwOnError: true })).data.data
         : undefined);
     if (n !== serial) return;
+    if (preserve) rebaseExceptions(data?.working_snapshot.content.schedule);
+    else {
+      restore.value = undefined;
+      exceptionEdits.value = {};
+      displacedExceptions.value = {};
+    }
     detail.value = data;
-    if (!preserve) restore.value = undefined;
     if (data && !snapshot) emit('loaded', data);
     if (!keepContacts) resetContacts(data?.working_snapshot.content);
     const latest = recruitmentValues(data?.working_snapshot.content);
@@ -229,6 +266,10 @@ function report(e: unknown) {
 function payload(partial: boolean) {
   const patch = buildPatch(form.value, base.value, detail.value?.working_snapshot.content, restore.value,
     contactsChanged.value ? contacts.value : undefined, partial);
+  if (weekly.value && Object.keys(exceptionEdits.value).length) {
+    const schedule = (patch.schedule as WeeklySchedule | undefined) ?? weekly.value;
+    patch.schedule = { ...schedule, ...exceptionEdits.value };
+  }
   const config = recruitmentPatch(recruitment.value);
   if (!partial || recruitmentEdits.value.includes('registration_mode')) Object.assign(patch, config);
   else for (const field of recruitmentEdits.value) patch[field] = config[field];
@@ -347,7 +388,7 @@ watch(
 );
 const dirty = computed(
   () =>
-    !!restore.value ||
+    !!restore.value || Object.keys(exceptionEdits.value).length > 0 ||
     contactsChanged.value || recruitmentEdits.value.length > 0 ||
     fields.some(([k]) => form.value[k] !== base.value[k]),
 );
@@ -391,7 +432,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
         {{ revisionLabels[detail.working_snapshot.revision_state] }}
       </p>
       <p v-if="detail.published_snapshot">
-        <span class="state-chip neutral">公开版本 {{ detail.published_snapshot.revision }}</span>
+        <span class="state-chip neutral">{{ detail.activity.status === 'archived' ? '归档版本' : '公开版本' }} {{ detail.published_snapshot.revision }}</span>
         {{ detail.published_snapshot.content.location }}
       </p>
       <p v-if="detail.current_review?.reason">
@@ -421,6 +462,12 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
         <button :disabled="versionUnavailable" @click="resolveRecruitment(key, true)">采用最新内容</button>
         <button :disabled="versionUnavailable" @click="resolveRecruitment(key, false)">保留本地修改</button>
       </div>
+    </section>
+    <section v-if="Object.keys(displacedExceptions).length" class="notice recruitment-conflict" aria-label="周期例外版本冲突">
+      <strong>周期例外已由其他人修改，已采用最新安排。请对照本地修改，重新填写需要保留的例外</strong>
+      <dl><template v-for="(value, key) in displacedExceptions" :key="key">
+        <dt>本地{{ fieldLabel(key) }}</dt><dd>{{ fieldValue(key, value) }}</dd>
+      </template></dl>
     </section>
     <ul v-if="Object.keys(fieldErrors).length" class="error-summary" aria-label="待修正字段">
       <li v-for="(error, key) in fieldErrors" :key="key">
@@ -558,6 +605,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
             }}</small>
           </div>
         </div>
+        <WeeklyExceptions v-if="group.icon === 'Calendar' && weekly" :schedule="weekly" :disabled="formDisabled" @change="editExceptions" />
       </fieldset>
     </form>
     <div class="editor-actions">

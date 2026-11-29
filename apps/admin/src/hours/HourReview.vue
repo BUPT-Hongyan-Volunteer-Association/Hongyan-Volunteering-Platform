@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
 import { computed, nextTick, onScopeDispose, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -178,6 +179,10 @@ async function decide(decision: 'approved' | 'rejected') {
         <p>{{ batch.activity_title }} · {{ batch.activity_code }}</p>
         <p class="meta-line">{{ batch.batch_code }} · {{ modes[batch.mode] }} · 送审人 {{ batch.submitted_by_name ?? '—' }} · {{ beijing(batch.submitted_at) }}</p>
         <a class="button" v-if="batch.source_file_id" :href="'/api/v1/files/' + batch.source_file_id + '/download'">下载原工作簿 · {{ batch.source_file_name }}</a>
+        <section v-if="batch.evidence_file_ids?.length">
+          <h2>时长佐证</h2>
+          <EvidenceFiles :ids="batch.evidence_file_ids" :files="batch.evidence_files" label="时长佐证" @denied="loadBatch()" />
+        </section>
         <p v-if="batch.source_description">批次说明：{{ batch.source_description }}</p>
         <p v-if="batch.reviewed_at">完成于 {{ beijing(batch.reviewed_at) }}<span v-if="batch.decision_reason"> · {{ batch.decision_reason }}</span></p>
       </header>

@@ -295,7 +295,7 @@ onUnmounted(() => {
           </dl>
           <div class="row-actions">
             <button
-              v-if="!selected.follow_up_closed && selected.requires_ack && !selected.acknowledged_at && selected.is_current"
+              v-if="needsAck(selected)"
               class="primary"
               :disabled="busy"
               @click="ack(selected)"
@@ -310,6 +310,8 @@ onUnmounted(() => {
               }"
               >查看活动详情</RouterLink
             >
+            <RouterLink v-if="selected.notice_kind === 'hours_result' || selected.notice_kind === 'appeal_result'"
+              class="button" to="/mine/feedback">查看本人记录与反馈</RouterLink>
             <button v-if="!selected.read_at" :disabled="busy" @click="refreshDetail()">
               标记已读
             </button>

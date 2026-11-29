@@ -185,7 +185,7 @@ onUnmounted(() => { mounted = false; });
         </div>
         <fieldset v-if="!editing && status !== 'unregistered_participation'" class="person-fieldset">
           <legend>报名人员</legend>
-          <AttendanceRoster v-model="selected" :activity-id="path.id" @denied="denied" />
+          <AttendanceRoster purpose="attendance" v-model="selected" :activity-id="path.id" @denied="denied" />
         </fieldset>
         <fieldset v-else-if="!editing" class="person-fieldset">
           <legend>未报名人员</legend>

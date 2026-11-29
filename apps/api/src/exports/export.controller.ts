@@ -9,8 +9,8 @@ import {
   Post,
   Req,
   Res,
-  StreamableFile,
 } from '@nestjs/common';
+import { attachment } from '../http.js';
 import type { Response } from 'express';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { ExportService } from './export.service.js';
@@ -37,13 +37,6 @@ export class ExportController {
     @Param('id', ParseUUIDPipe) id: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const file = await this.service.download(req, id);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    return new StreamableFile(file.buffer, {
-      type: file.contentType,
-      length: file.buffer.length,
-      disposition: "attachment; filename*=UTF-8''" +
-        encodeURIComponent(file.fileName).replace(/'/g, '%27'),
-    });
+    return attachment(res, await this.service.download(req, id));
   }
 }

@@ -11,8 +11,10 @@ const route = useRoute(),
   router = useRouter();
 const size = 20;
 const actionLabels: Record<string, string> = {
+  upload: '上传', publish_student_evidence: '设置本人可见材料',
   submit: '提交', withdraw: '撤回', approve: '批准', reject: '驳回', approved: '批准', rejected: '驳回',
   confirmed: '核实属实', revoked: '撤销', resolved: '结案', in_review: '受理', cancelled: '取消',
+  publish: '发布', supersede: '发布新版', read: '标记已读', acknowledge: '确认收到', retry: '重新排队',
   create: '创建', download: '下载', update_student: '更新学生档案', decide_registrations: '处理报名',
   set_account_status: '调整账号状态', set_account_roles: '调整角色授权', create_staff_account: '创建后台账号',
   issue_temporary_password: '签发临时凭证', reset_password: '重置登录凭证', review_activity: '审核活动',
@@ -20,9 +22,11 @@ const actionLabels: Record<string, string> = {
   transfer_activity_owner: '交接活动负责人', set_activity_members: '调整活动团队',
 };
 const resourceLabels: Record<string, string> = {
+  evidence_file: '受控附件',
   activity: '活动', activity_review: '活动审核', account: '账号', student: '学生档案', export: '导出作业',
   incident: '现场异常', hour_appeal: '时长反馈', hour_batch: '时长批次', hour_correction_group: '时长修复组',
   exit_request: '退出申请', restoration_request: '恢复申请',
+  notice: '通知', notice_receipt: '通知回执', notification_event: '通知事件',
 };
 const actor = ref(''),
   resource = ref(''),

@@ -1,13 +1,14 @@
 import { approvedOrigin } from './read-ledger.js';
-import { Body, CallHandler, CanActivate, Controller, ExecutionContext, Get, Header, HttpCode, Injectable, Param, ParseUUIDPipe, PayloadTooLargeException,
-  Post, Query, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, CallHandler, CanActivate, Controller, ExecutionContext, Get, HttpCode, Injectable, Param, ParseUUIDPipe, PayloadTooLargeException,
+  Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
-import type { Response } from 'express';
 import type { ActivityInput, HourBatchReviewDecision, HourBatchSubmit, ReasonAction, VersionAction } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
+import { audit } from '../audit.js';
+import { bindEvidence, withEvidenceFiles } from './evidence.js';
 import { Database, json } from '../database.js';
-import { denied, envelope, invalid, invisible, checkVersion, wrongState } from '../http.js';
+import { denied, envelope, invalid, invisible, checkVersion, wrongState, uploadedFileName } from '../http.js';
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { Workflow } from '../workflow.js';
 import { validate } from '../validation.js';
@@ -72,16 +73,13 @@ export class HourBatchesController {
   async upload(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest,
     @UploadedFile() file: Upload | undefined, @Body() body: Record<string,unknown>) {
     if (!file || !/\.xlsx$/i.test(file.originalname) || file.buffer.length > maxSize) return invalid('file','只接受不超过 5 MB 的 .xlsx 工作簿');
-    const rawName = Buffer.from(file.originalname, 'latin1').toString('utf8');
-    const source_file_name = /[^\u0000-\u00ff]/.test(file.originalname) || rawName.includes('\uFFFD') ? file.originalname : rawName;
+    const source_file_name = uploadedFileName(file.originalname);
     const source_hash = digest(file.buffer);
     const input = options(body);
-    const response = await this.commands.run(req, { activityId: id }, 'manage', async (tx, activity) => {
+    const response = await this.commands.run(req, { activityId: id }, 'manage', async (tx, activity, actor) => {
       if (!activity) return invisible();
       const { mode, ...fields } = input;
       if (fields.previous_batch_id && !await tx.hourImportBatch.findFirst({ where: { id: fields.previous_batch_id, activity_id:id } })) return invisible();
-      if (fields.evidence_file_ids && await tx.hourImportFile.count({ where: { activity_id:id, purpose:'evidence',
-        id:{in:fields.evidence_file_ids} } }) !== fields.evidence_file_ids.length) return invalid('evidence_file_ids','附件不存在或不可用');
       const revision = mode === 'new' ? fields.schedule_revision ?? activity.published_revision : undefined;
       if (mode === 'new' && !activity.revisions.some((item) => item.revision === revision && item.revision_state === 'approved')) {
         return invalid('schedule_revision','活动没有对应的获批安排');
@@ -91,11 +89,17 @@ export class HourBatchesController {
       const fileRow = await tx.hourImportFile.create({ data: { activity_id:id, name:source_file_name, size:file.buffer.length,
         purpose:'hour_import_source', contents:new Uint8Array(file.buffer) }, select:{id:true} });
       const batchId = randomUUID();
-      return batchView(await tx.hourImportBatch.create({ data: { id:batchId, activity_id:id, source_file_id:fileRow.id, mode,
-        submitted_by:req.actor.account_id, validation_by:req.actor.account_id, summary:emptySummary(),
+      const batch = await tx.hourImportBatch.create({ data: { id:batchId, activity_id:id, source_file_id:fileRow.id, mode,
+        submitted_by:actor.account_id, validation_by:actor.account_id, summary:emptySummary(),
         metadata:json({ ...fields, source_file_name, source_hash, batch_code:'H-'+batchId, activity_code:activity.activity_code,
           activity_title:(display?.content as unknown as ActivityInput)?.title ?? activity.activity_code,
-          ...(revision && { schedule_revision:revision }) }) } }));
+          ...(revision && { schedule_revision:revision }) }) } });
+      const evidence_files = await bindEvidence(tx, fields.evidence_file_ids, {
+        purpose: 'hours_evidence', accountId: actor.account_id, activityId: id, businessId: batchId,
+      });
+      await audit(tx, { actor_id: actor.account_id, action: 'upload', resource_type: 'hour_batch', resource_id: batchId,
+        after: { activity_id: id, source_file_id: fileRow.id, evidence_file_ids: evidence_files.map(file => file.id) } });
+      return batchView({ ...batch, evidence_files });
     }, undefined, { ...input, source_file_name, source_hash });
     this.worker.wake();
     return response;
@@ -128,7 +132,8 @@ export class HourBatchesController {
 
   @Get('hour-imports/:id')
   async detail(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
-    const batch = await this.db.hourImportBatch.findFirst({where:{id,activity:managedScope(req.actor)}});
+    const batch = await this.db.hourImportBatch.findFirst({ where: { id, activity: managedScope(req.actor) },
+      include: withEvidenceFiles });
     return envelope(batchView(batch ?? invisible()));
   }
 
@@ -188,7 +193,7 @@ export class HourBatchesController {
       const changed = await tx.hourImportBatch.updateMany({ where:{id,status:'failed',version:expected_version}, data:{status:'validating',
         retry_count:{increment:1},version:{increment:1},validation_by:req.actor.account_id,summary:emptySummary()} });
       if (!changed.count) return wrongState();
-      return batchView(await tx.hourImportBatch.findUniqueOrThrow({where:{id}}));
+      return batchView(await tx.hourImportBatch.findUniqueOrThrow({ where: { id }, include: withEvidenceFiles }));
     });
     this.worker.wake();
     return response;
@@ -200,15 +205,5 @@ export class HourBatchesController {
       select:{report:{select:metadataOnly}}});
     if (!batch?.report) return invisible();
     return envelope({...batch.report,content_type:mime});
-  }
-
-  @Get('files/:id/download') @Header('Cache-Control','private, no-store')
-  async download(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest, @Res({passthrough:true}) res: Response) {
-    const file = await this.db.hourImportFile.findFirst({where:{id,purpose:{in:['hour_error_report','hour_import_source']},
-      activity:managedScope(req.actor)}});
-    if (!file) return invisible();
-    res.setHeader('X-Content-Type-Options','nosniff');
-    return new StreamableFile(Buffer.from(file.contents),{type:mime,length:file.size,
-      disposition:"attachment; filename*=UTF-8''"+encodeURIComponent(file.name).replace(/'/g,'%27')});
   }
 }

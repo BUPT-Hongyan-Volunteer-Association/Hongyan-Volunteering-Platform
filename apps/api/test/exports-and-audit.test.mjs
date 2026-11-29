@@ -7,6 +7,7 @@ import { Logger } from '@nestjs/common';
 import { createApp } from '../dist/app.js';
 import { Database } from '../dist/database.js';
 import { audit } from '../dist/audit.js';
+import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { readXlsxSheet } from '../dist/students/xlsx.js';
 import { browser } from './api-client.mjs';
 import { prepareTestDatabase } from './prepare-test-database.mjs';
@@ -132,36 +133,6 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     acceptedExpected.push(...pageData.items);
   }
   assert.equal(acceptedExpected.length, 23);
-
-  const receiptActivity = await ledgerActivity(db, ownerAccount.id, '回执导出活动');
-  const receiptStudents = synthetic.slice(0, 4);
-  await db.registration.createMany({
-    data: [
-      { activity_id: receiptActivity.id, student_id: receiptStudents[0].student.id, status: 'accepted' },
-      { activity_id: receiptActivity.id, student_id: receiptStudents[1].student.id, status: 'accepted' },
-      { activity_id: receiptActivity.id, student_id: receiptStudents[2].student.id, status: 'accepted' },
-      { activity_id: receiptActivity.id, student_id: receiptStudents[3].student.id, status: 'withdrawn' },
-    ],
-  });
-  const notice = await db.notice.create({
-    data: {
-      activity_id: receiptActivity.id,
-      title: '集合信息导出测试',
-      body: '请确认集合信息。',
-      requires_ack: true,
-      notice_kind: 'gathering',
-      information_version: 1,
-      is_current: true,
-    },
-  });
-  await db.noticeReceipt.createMany({
-    data: [
-      { notice_id: notice.id, student_id: receiptStudents[0].student.id },
-      { notice_id: notice.id, student_id: receiptStudents[1].student.id, read_at: new Date() },
-      { notice_id: notice.id, student_id: receiptStudents[2].student.id, read_at: new Date(), acknowledged_at: new Date() },
-      { notice_id: notice.id, student_id: receiptStudents[3].student.id },
-    ],
-  });
 
   const hoursActivity = await ledgerActivity(db, ownerAccount.id, '时长导出活动');
   const serviceDate = new Date(ledgerDay(3));
@@ -295,11 +266,46 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.equal((await alice.write('POST', '/exports', { type: 'admin_students' }, randomUUID())).status, 403);
   });
 
-  await t.test('回执导出沿用 follow_up_only 并剔除已确认、已退出', async () => {
-    const expected = result(await owner.request('/organizer/notices/' + notice.id +
+  await t.test('集合回执导出包含已读补发，剔除已确认、已退出', async () => {
+    const serviceDay = ledgerDay(-5);
+    const activity = await ledgerActivity(db, ownerAccount.id, '回执导出活动', {
+      schedule: { schedule_type: 'date_range', duration_start_date: serviceDay, duration_end_date: serviceDay },
+    });
+    const unreadStudent = synthetic[0].student;
+    const withdrawnStudent = await db.student.findUniqueOrThrow({ where: { student_no: '0000000003' } });
+    const recipients = await db.registration.createManyAndReturn({
+      data: [unreadStudent, bobStudent, withdrawnStudent].map(student => ({
+        activity_id: activity.id, student_id: student.id, status: 'accepted',
+      })),
+    });
+    const notice = result(await owner.write('POST', '/organizer/activities/' + activity.id + '/notices', {
+      title: '集合信息导出测试', body: '请确认集合信息', notice_kind: 'gathering',
+      requires_ack: true, recipient_mode: 'accepted',
+    }), 201);
+    assert.equal(notice.recipient_count, 3);
+    const exited = recipients.find(row => row.student_id === withdrawnStudent.id);
+    const exit = result(await other.write('POST', '/me/exit-requests', {
+      registration_id: exited.id, expected_registration_version: exited.version, reason: '时间冲突',
+    }), 201);
+    result(await owner.write('POST', '/organizer/exit-requests/' + exit.id + '/decision', {
+      decision: 'approved', expected_version: exit.version,
+    }), 200);
+    const [late] = result(await alice.write('POST', '/activities/' + activity.id + '/registrations', {}), 201).items;
+    result(await owner.write('POST', '/organizer/registrations/' + late.id + '/decision', {
+      decision: 'accepted', expected_version: late.version,
+    }), 200);
+    await app.get(NoticeWorker).drain();
+    const gathering = await pollUntil(() => alice.request('/me/notices?notice_kind=gathering&activity_id=' + activity.id),
+      response => response.data?.total === 1, '补发集合通知');
+    const [supplement] = gathering.data.items;
+    assert.equal(supplement.source_notice_id, notice.id);
+    result(await alice.write('POST', '/me/notices/' + supplement.id + '/read'), 200);
+    const followUp = async () => result(await owner.request('/organizer/notices/' + notice.id +
       '/receipts?follow_up_only=true&page_size=100'), 200);
-    assert.deepEqual(expected.items.map((row) => row.student_no),
-      [receiptStudents[0].student.student_no, receiptStudents[1].student.student_no]);
+    assert.equal((await followUp()).total, 3);
+    result(await bob.write('POST', '/me/notices/' + notice.id + '/ack'), 200);
+    const expected = await followUp();
+    assert.deepEqual(expected.items.map((row) => row.student_no), [aliceStudent.student_no, unreadStudent.student_no]);
     const job = await createExport(owner, { type: 'notice_receipts', notice_id: notice.id, follow_up_only: true });
     const ready = await waitExport(owner, job.id);
     assert.equal(ready.status, 'ready');
@@ -309,7 +315,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.deepEqual(rows[1], ['版本：第 1 版']);
     const data = rows.slice(3);
     assert.deepEqual(data.map((row) => row[0]), expected.items.map((row) => row.student_no));
-    assert.deepEqual(data.map((row) => row[2]), ['未读', '已读未确认']);
+    assert.deepEqual(data.map((row) => row[2]), ['已读未确认', '未读']);
     assert.equal(data.length, 2);
   });
 
@@ -474,8 +480,15 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
   await t.test('失权、换账号、过期均不能下载，学生不能取他人时长', async () => {
     assert.equal((await alice.write('POST', '/exports',
       { type: 'admin_student_hours', student_id: bobStudent.id }, randomUUID())).status, 403);
+    const missingFile = randomUUID();
+    assert.equal((await alice.request('/files/' + missingFile + '/download')).status, 404);
+    assert.equal(await db.auditEvent.count({ where: { resource_id: missingFile, resource_type: 'export' } }), 0);
     const myJob = await createExport(alice, { type: 'my_hours' });
     await waitExport(alice, myJob.id);
+    const generic = await alice.raw('/files/' + myJob.id + '/download');
+    assert.equal(generic.status, 200);
+    assert.deepEqual(Buffer.from(await generic.arrayBuffer()), (await download(alice, myJob.id)).body);
+    assert.equal((await bob.request('/files/' + myJob.id + '/download')).status, 404);
     assert.equal((await bob.request('/exports/' + myJob.id)).status, 404);
     assert.equal((await bob.request('/exports/' + myJob.id + '/download')).status, 404);
 
@@ -487,6 +500,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.equal((await owner.request('/exports/' + job.id)).status, 404);
     const denied = await owner.request('/exports/' + job.id + '/download');
     assert.equal(denied.status, 404);
+    assert.equal((await owner.request('/files/' + job.id + '/download')).status, 404);
     await db.activityMember.create({
       data: { activity_id: hoursActivity.id, account_id: ownerAccount.id, member_role: 'owner' },
     });
@@ -498,6 +512,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.equal(expired.status, 'expired');
     const expiredDownload = await owner.request('/exports/' + expiring.id + '/download');
     assert.equal(expiredDownload.status, 409);
+    assert.equal((await owner.request('/files/' + expiring.id + '/download')).status, 409);
 
     for (const [resource, actor, code] of [
       [myJob.id, bobStudent.account_id, 'not_found'],
@@ -507,8 +522,8 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
       const events = result(await teacher.request('/admin/audit-events?resource_id=' + resource +
         '&actor_id=' + actor), 200).items;
       const denied = events.filter((event) => event.action === 'download');
-      assert.equal(denied.length, 1);
-      assert.deepEqual(JSON.parse(denied[0].after), { result: 'denied', error: code });
+      assert.equal(denied.length, 2);
+      for (const event of denied) assert.deepEqual(JSON.parse(event.after), { result: 'denied', error: code });
     }
   });
 

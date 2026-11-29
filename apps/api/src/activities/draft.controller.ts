@@ -31,6 +31,7 @@ import { parseGroupImage } from './group-image.js';
 import { content } from './validation.js';
 import { checkRecruitmentRevision } from './recruitment.js';
 import { validate } from '../validation.js';
+import { closeActivity, createActivity } from './lifecycle.js';
 
 @Controller('organizer')
 export class DraftController {
@@ -42,12 +43,16 @@ export class DraftController {
     @Req() req: SessionRequest,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    const row = await this.db.activity.findFirst({
-      where: { id, ...managedScope(req.actor) },
-      include: includeView,
-    });
-    if (!row) invisible();
-    return envelope(detail(row));
+    return this.db.$transaction(async tx => {
+      const row = await tx.activity.findFirst({
+        where: { id, ...managedScope(req.actor) }, include: includeView,
+      });
+      if (!row) invisible();
+      const cancellation = row.status === 'cancelled' && await tx.auditEvent.findFirst({
+        where: { resource_type: 'activity', resource_id: id, action: 'cancel_activity' }, select: { reason: true },
+      });
+      return envelope({ ...detail(row), ...(cancellation && cancellation.reason && { cancellation_reason: cancellation.reason }) });
+    }, { isolationLevel: 'RepeatableRead' });
   }
   @Get('activities/:id/revisions') async revisions(
     @Req() req: SessionRequest,
@@ -103,25 +108,18 @@ export class DraftController {
       const image = parseGroupImage(group_qr_upload);
       const a = content({ ...input, ...(image && { group_qr_id: image.id }) });
       const owner = req.actor.account_id;
-      const [seq] = await tx.$queryRaw<{ n: bigint }[]>`SELECT nextval('activity_code_seq') AS n`;
-      const year = new Date().toLocaleDateString('en', {
-        year: 'numeric',
-        timeZone: 'Asia/Shanghai',
-      });
-      const row = await tx.activity.create({
-        data: {
-          activity_code: 'P' + year + '-' + seq.n,
-          working_revision: 1,
-          ...(image && { group_images: { create: image } }),
-          members: { create: { account_id: owner, member_role: 'owner' } },
-          revisions: {
-            create: { revision: 1, content: json(a), revision_state: 'draft', created_by: owner },
-          },
-        },
-        include: includeView,
-      });
-      return project(row, 'working', new Date());
+      return createActivity(tx, a, owner, owner, 'draft', image);
     });
+  }
+  @Post('activities/:id/cancel') @HttpCode(200)
+  cancel(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.workflow.run(req, { activityId: id }, 'manage', (tx, row, actor) =>
+      closeActivity(tx, row!, actor.account_id, 'cancelled', body));
+  }
+  @Post('activities/:id/complete') @HttpCode(200)
+  complete(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.workflow.run(req, { activityId: id }, 'manage', (tx, row, actor) =>
+      closeActivity(tx, row!, actor.account_id, 'completed', body));
   }
   @Delete('activities/:id')
   remove(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
