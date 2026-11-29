@@ -163,8 +163,11 @@ export function* occurrences(
 }
 
 /** 最后一次实际服务的结束时刻。周期停办、补场和跨日时段均参与计算。 */
-export function lastServiceEnd(schedule?: ActivitySchedule): number | undefined {
+export function lastServiceEnd(schedule?: ActivitySchedule, boundsEnd?: number): number | undefined {
   if (!schedule) return;
+  // 连续及按日期的安排覆盖整个区间，可复用 activityBounds 已解析的结束时刻。
+  if (schedule.schedule_type === 'continuous') return boundsEnd ?? Date.parse(schedule.ends_at);
+  if (schedule.schedule_type === 'date_range') return boundsEnd ?? serviceWindow(schedule)?.end;
   let tail: { from: number; to: number } | undefined;
   if (schedule.schedule_type === 'weekly') {
     // 任一周规则在末尾连续被排除 N 次，向前 N+1 周就能找到最后一场。补场始终完整参与计算。

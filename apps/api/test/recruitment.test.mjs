@@ -377,6 +377,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal((await registration(waitlisted)).status, promotion.status === 200 ? 'accepted' : 'waitlisted');
     const event = await db.notificationEvent.findUniqueOrThrow({ where: { event_key: 'activity_cancelled:' + next.id } });
     assert.equal(event.resource_id, next.id);
+    assert.equal(event.payload.actor_id, createdBy);
     assert.equal(event.payload.activity_title, content.title);
     const ids = [form.student_id, additional.student_id, helperStudent.id].sort();
     assert.deepEqual([...event.payload.recipient_student_ids].sort(), ids);

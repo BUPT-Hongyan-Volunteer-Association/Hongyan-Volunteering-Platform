@@ -40,7 +40,9 @@ export async function closeActivity(tx: Tx, row: LoadedActivity, actorId: string
     wrongState();
 
   const now = new Date();
-  const revision = publishedRevision(row) ?? workingRevision(row)!;
+  const working = workingRevision(row)!;
+  const published = publishedRevision(row);
+  const revision = published ?? working;
   const content = revision.content as unknown as ActivityInput;
   const end = lastServiceEnd(content.schedule);
   if (!cancel && (end === undefined || now.getTime() < end))
@@ -48,17 +50,20 @@ export async function closeActivity(tx: Tx, row: LoadedActivity, actorId: string
   if (cancel && end !== undefined && now.getTime() >= end)
     throw new BusinessError(409, 'invalid_state', '最后服务时段已结束，无法取消活动');
 
-  await tx.activityReview.updateMany({
-    where: { activity_id: row.id, status: 'pending' },
+  const pending = row.reviews.find(r => r.status === 'pending');
+  if (pending) await tx.activityReview.update({
+    where: { id: pending.id },
     data: { status: 'cancelled', reviewed_by: actorId, reviewed_at: now, reason, version: { increment: 1 } },
+    select: { id: true },
   });
-  await tx.activityRevision.updateMany({
-    where: { activity_id: row.id, revision: row.working_revision, revision_state: { in: ['draft', 'pending_review'] } },
-    data: { revision_state: 'cancelled' },
+  const closeWorking = working.revision_state === 'draft' || working.revision_state === 'pending_review';
+  if (closeWorking) await tx.activityRevision.update({
+    where: { activity_id_revision: { activity_id: row.id, revision: working.revision } },
+    data: { revision_state: 'cancelled' }, select: { revision: true },
   });
   // activity_close_recruitment 同时收尾待处理退出与恢复申请，各自保留申请处理事件。
   const updated = await tx.activity.update({
-    where: { id: row.id }, data: { status, version: { increment: 1 } }, include: includeView,
+    where: { id: row.id }, data: { status, version: { increment: 1 } }, select: { version: true, status: true },
   });
   const recipients = await tx.registration.groupBy({
     by: ['student_id'], where: { activity_id: row.id, ...(!cancel && { status: 'submitted' }) },
@@ -68,14 +73,16 @@ export async function closeActivity(tx: Tx, row: LoadedActivity, actorId: string
   await tx.notificationEvent.create({ data: {
     event_type, event_key: event_type + ':' + row.id, resource_id: row.id, activity_id: row.id,
     source_revision: revision.revision,
-    payload: { activity_title: content.title, recipient_student_ids: recipients.map(r => r.student_id) },
+    payload: { actor_id: actorId, activity_title: content.title, recipient_student_ids: recipients.map(r => r.student_id) },
   } });
   await audit(tx, {
     actor_id: actorId, action: cancel ? 'cancel_activity' : 'complete_activity',
     resource_type: 'activity', resource_id: row.id, reason,
     before: { status: row.status, version: row.version, working_revision: row.working_revision, published_revision: row.published_revision },
-    after: { status, version: updated.version, cancelled_review_id: row.reviews.find(r => r.status === 'pending')?.id },
+    after: { status, version: updated.version, cancelled_review_id: pending?.id },
   });
   await tx.$queryRaw`SELECT pg_notify('registration_changed', ${row.id})::text`;
-  return project(updated, 'working', now);
+  // 终态展示获批快照，首次送审或草稿取消时展示刚关闭的工作快照。
+  const snapshot = published ?? (closeWorking ? { ...working, revision_state: 'cancelled' } : working);
+  return project({ ...row, ...updated, revisions: [snapshot], reviews: [] }, 'working', now);
 }

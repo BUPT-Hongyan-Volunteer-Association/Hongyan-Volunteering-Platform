@@ -610,11 +610,15 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     const completed = await finish(teacher, finalVersion, finishKey);
     assert.equal(completed.data?.status, 'completed', JSON.stringify(completed));
     assert.deepEqual(await finish(teacher, finalVersion, finishKey), completed);
+    const reread = (await owner.request(base)).data.activity;
+    assert.equal(completed.data.revision_state, 'approved');
+    assert.deepEqual({ ...completed.data, state_evaluated_at: reread.state_evaluated_at }, reread);
     assert.equal((await decide(reviewAtEnd.data, 'approved')).status, 409);
     assert.equal((await student.request(publicPath)).data.status, 'completed');
     const myRow = (await other.request('/me/registrations?id=' + b.data.items[0].id)).data.items[0];
     assert.deepEqual([myRow.status, myRow.activity_status], ['submitted', 'completed']);
     const event = await db.notificationEvent.findUniqueOrThrow({ where: { event_key: 'activity_completed:' + create.data.id } });
+    assert.equal(event.payload.actor_id, (await teacher.request('/me')).data.account_id);
     assert.deepEqual(event.payload.recipient_student_ids, [b.data.items[0].student_id]);
     assert.equal(event.resource_id, create.data.id);
     assert.equal(event.payload.activity_title, '双校区书籍整理');
@@ -639,7 +643,10 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.deepEqual(two, one);
     assert.equal(one.data.status, 'cancelled');
     assert.equal((await decide(first.data, 'approved')).status, 409);
-    assert.equal((await teacher.request(url)).data.cancellation_reason, '场地关闭');
+    const reread = (await teacher.request(url)).data;
+    assert.equal(reread.cancellation_reason, '场地关闭');
+    assert.equal(one.data.revision_state, 'cancelled');
+    assert.deepEqual({ ...one.data, state_evaluated_at: reread.activity.state_evaluated_at }, reread.activity);
     assert.equal((await student.request('/activities/' + draft.id)).status, 404);
     assert.equal((await student.request('/activities?status=cancelled&q=' + encodeURIComponent(draft.title))).data.total, 0);
     assert.equal(await db.auditEvent.count({ where: { resource_id: draft.id, action: 'cancel_activity' } }), 1);
