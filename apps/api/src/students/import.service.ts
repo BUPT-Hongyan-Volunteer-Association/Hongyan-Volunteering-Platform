@@ -9,6 +9,7 @@ import { BusinessError, invalid, invisible, checkVersion } from '../http.js';
 import {
   counts,
   evaluateRows,
+  importConflict,
   maxImportBytes,
   parseImportWorkbook,
   profileMatches,
@@ -197,7 +198,7 @@ export class StudentImportService implements OnApplicationBootstrap {
       }
       await this.db.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'student-import-validate:' + batchId},0))`;
-        const current = await tx.studentImportBatch.findUnique({ where: { id: batchId } });
+        const current = await tx.studentImportBatch.findUnique({ where: { id: batchId }, select: { status: true } });
         if (!current || current.status !== 'validating') return;
         await tx.studentImportRow.deleteMany({ where: { batch_id: batchId } });
         if (evaluated.length)
@@ -227,7 +228,7 @@ export class StudentImportService implements OnApplicationBootstrap {
             error_message: parsed.file_error ?? null,
           },
         });
-      });
+      }, { timeout: 60_000 });
     } catch (error) {
       Logger.error({
         message: '学生建档校验失败',
@@ -334,12 +335,7 @@ export class StudentImportService implements OnApplicationBootstrap {
             skipped += 1;
             continue;
           }
-          conflicts.push({
-            field: 'student_no',
-            row: row.row_number,
-            code: 'profile_conflict',
-            message: '学号 ' + student_no + ' 与已有学生档案资料不一致',
-          });
+          conflicts.push({ row: row.row_number, ...importConflict(student_no, !!account.student) });
           continue;
         }
         if (!row.name) {

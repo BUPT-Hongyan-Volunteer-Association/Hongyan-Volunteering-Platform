@@ -447,9 +447,24 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       );
       assert.equal(rejected.status, 409);
       assert.equal(rejected.code, 'conflict');
-      assert(rejected.details.some((detail) => detail.row === 2));
+      assert(rejected.details.some((detail) => detail.row === 2 && detail.code === 'profile_conflict'));
       assert.equal(await db.student.count({ where: { student_no: '0000000303' } }), 0);
       assert.equal(await db.account.count({ where: { username: '0000000303' } }), 0);
+    });
+
+    await t.test('同学号的独立账号在预览和确认时均提示账号占用', async () => {
+      const student_no = '0000000399';
+      const bytes = workbook([{ number: 2, values: [student_no, '账号重名', '', ''] }]);
+      const ready = await uploadImport(teacher, bytes);
+      assert.equal(ready.status, 'ready');
+      await db.account.create({ data: { username: student_no, display_name: '独立账号' } });
+      const rejected = await teacher.write('POST', '/admin/student-imports/' + ready.id + '/commit', commitBody(ready));
+      assert.equal(rejected.status, 409);
+      assert.equal(rejected.details[0].code, 'username_conflict');
+      const invalid = await uploadImport(teacher, bytes);
+      const preview = (await teacher.request('/admin/student-imports/' + invalid.id + '/rows')).data;
+      assert.equal(preview.items[0].errors[0].code, 'username_conflict');
+      assert.equal((await teacher.request('/admin/students?student_no=' + student_no)).data.total, 0);
     });
 
     await t.test('系统失败可按契约重试，invalid 与 committed 不允许重试', async () => {
@@ -542,6 +557,8 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal(byNo.total, 1);
       assert.equal(byNo.items[0].name, '陈一');
       assert.equal(byNo.items[0].status, 'inactive');
+      const exact = (await teacher.request('/admin/students?student_no=0000000201&page_size=1')).data;
+      assert.deepEqual(exact.items, byNo.items);
       const byName = (await teacher.request('/admin/students?q=' + encodeURIComponent('陈二'))).data;
       assert.equal(byName.total, 1);
       assert.equal(byName.items[0].student_no, '0000000202');
@@ -556,7 +573,7 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal(paged.items.length, 2);
       const ordered = all.items.map((item) => item.student_no);
       assert.deepEqual([...ordered].sort(), ordered);
-      for (const query of ['?page=0', '?page_size=101', '?status=unknown', '?q=' + 'x'.repeat(101)])
+      for (const query of ['?page=0', '?page_size=101', '?status=unknown', '?student_no=201', '?q=' + 'x'.repeat(101)])
         assert.equal((await teacher.request('/admin/students' + query)).status, 422);
       assert.equal((await student.request('/admin/students')).status, 403);
     });
@@ -777,8 +794,11 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal((await confirm(pending)).data.skipped_count, 1);
       const student = await db.student.findUniqueOrThrow({ where: { student_no: values[0] } });
       assert.equal(student.college, '示例学院');
-      const changed = await uploadImport(teacher, workbook([{ number: 2, values: values.with(4, '') }]));
+      const changed = await uploadImport(teacher, workbook([{ number: 2, values: values.slice(0, 4) }]));
       assert.equal(changed.status, 'invalid');
+      const rawValues = async batch => (await teacher.request('/admin/student-imports/' + batch.id + '/rows')).data.items[0].raw_values;
+      assert.equal((await rawValues(pending)).college, undefined);
+      assert.equal((await rawValues(changed)).college, '');
     });
 
     await t.test('年级缺省取学号前四位，统一保存为 YYYY 并支持年级筛选', async () => {

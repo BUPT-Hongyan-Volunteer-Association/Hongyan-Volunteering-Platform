@@ -3445,6 +3445,12 @@ paths:
         required: false
         schema:
           type: string
+      - name: student_no
+        in: query
+        description: 完整十位学号，用于精确定位档案。
+        schema:
+          type: string
+          pattern: ^[0-9]{10}$
       - name: grade
         in: query
         required: false
@@ -8726,6 +8732,7 @@ components:
           - skip_identical
           - error
         errors:
+          description: duplicate_conflict 表示文件内同学号资料矛盾，profile_conflict 表示与已建档资料不同，username_conflict 表示学号已被无学生档案的账号占用。
           type: array
           items:
             $ref: '#/components/schemas/field_error'

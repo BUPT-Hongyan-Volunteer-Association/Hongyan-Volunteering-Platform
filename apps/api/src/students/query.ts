@@ -30,16 +30,18 @@ export async function listStudents(db: Database, query: Record<string, string>) 
   const { page, page_size, skip } = pagination(query);
   if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 100))
     invalid('q', '搜索词过长');
-  if (Object.keys(query).some(key => !['q', 'grade', 'status', 'page', 'page_size'].includes(key)))
+  if (Object.keys(query).some(key => !['q', 'student_no', 'grade', 'status', 'page', 'page_size'].includes(key)))
     invalid('query', '含有不支持的查询参数');
-  const status = query.status;
+  const { student_no, status } = query;
+  if (student_no !== undefined && (typeof student_no !== 'string' || !/^\d{10}$/.test(student_no)))
+    invalid('student_no', '学号须为十位数字');
   if (status !== undefined && status !== 'active' && status !== 'inactive')
     invalid('status', '账号状态筛选值无效');
   if (query.grade !== undefined && !/^\d{4}$/.test(query.grade.trim()))
     invalid('grade', '年级筛选值无效');
   const q = query.q?.trim();
   const grade = query.grade?.trim();
-  const where = studentWhere({ q, grade, status });
+  const where = { ...studentWhere({ q, grade, status }), student_no };
   return db.$transaction(
     async (tx) => {
       const total = await tx.student.count({ where });
