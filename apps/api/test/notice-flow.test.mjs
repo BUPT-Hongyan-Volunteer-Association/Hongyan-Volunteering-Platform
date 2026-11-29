@@ -129,7 +129,11 @@ test('站内通知、确认回执与事件队列', async (t) => {
     assert.equal(first.data.id, replay.data.id);
     assert.equal(first.data.recipient_count, 1);
     const second = await studentRow('0000000004');
-    assert.equal((await send({ recipient_mode: 'selected', recipient_student_ids: [second.id] })).status, 422);
+    const selected = { recipient_mode: 'selected', recipient_student_ids: [second.id] };
+    const outside = await send(selected);
+    assert.equal(outside.status, 422);
+    assert.equal(outside.details[0].row, 1);
+    assert.doesNotMatch(outside.message, new RegExp(second.student_no));
     await db.registration.create({ data: { activity_id: a.id, student_id: second.id, status: 'waitlisted' } });
     const named = await send({ recipient_mode: 'selected', recipient_student_ids: [second.id], requires_ack: false });
     assert.equal(named.data.recipient_count, 1);
@@ -139,6 +143,9 @@ test('站内通知、确认回执与事件队列', async (t) => {
     assert.equal((await inbox(student, 'activity_id=' + a.id + '&unacknowledged_only=true')).items[0].id, first.data.id);
     await db.registration.updateMany({ where: { activity_id: a.id }, data: { status: 'withdrawn' } });
     assert.equal((await send({})).status, 422);
+    const withdrawn = await send(selected);
+    assert.equal(withdrawn.status, 422);
+    assert.equal(withdrawn.details[0].message, second.student_no);
     assert.equal((await receipts(all.data.id)).total, 2);
   });
 

@@ -201,6 +201,10 @@ export async function createWeeklyRevisionPair(db, { activityCode, title, date, 
     })
   ).content;
   const owner = await db.account.findUniqueOrThrow({ where: { username: ownerUsername } });
+  // 审核的是本场周活动，报名窗口随测试锚点移动。
+  const previousDay = new Date(Date.parse(date) - day).toISOString().slice(0, 10);
+  const content = { ...template, title, registration_opens_at: atTime(previousDay, '09:00'),
+    registration_closes_at: atTime(previousDay, '18:00') };
   // 服务端按本地日期的 ISO 星期展开周规则：周一为 1，周日为 7。
   const weekday = new Date(date + 'T00:00:00Z').getUTCDay() || 7;
   const rule = (start_time, end_time) => ({
@@ -235,13 +239,13 @@ export async function createWeeklyRevisionPair(db, { activityCode, title, date, 
             revision_state: 'approved',
             approved_at: new Date(),
             created_by: owner.id,
-            content: { ...template, title, schedule: approved },
+            content: { ...content, schedule: approved },
           },
           {
             revision: 2,
             revision_state: 'pending_review',
             created_by: owner.id,
-            content: { ...template, title, schedule: pending },
+            content: { ...content, schedule: pending },
           },
         ],
       },

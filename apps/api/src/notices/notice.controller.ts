@@ -25,6 +25,7 @@ import { BusinessError, denied, envelope, invalid, invisible, checkVersion, wron
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
+import { hasAcceptedRegistration } from '../registrations/registration.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { eventView, noticeView, receiptView } from './notice.js';
 import { attendanceKinds, followUpEmpty, receiptStatus, receiptWhere } from './receipts.js';
@@ -62,6 +63,7 @@ export class NoticeController {
   ) {}
 
   @Get('me/notices')
+  @Header('Cache-Control', 'private, no-store')
   async mine(@Req() req: SessionRequest, @Query() q: Filters) {
     const student_id = studentId(req.actor);
     const { page, page_size, skip } = pagination(q);
@@ -156,9 +158,8 @@ export class NoticeController {
         return noticeView(receipt.notice, receipt);
       if (acknowledge) {
         if (receipt.follow_up_closed || !receipt.notice.is_current || !receipt.notice.requires_ack) wrongState();
-        if (receipt.notice.notice_kind === 'gathering' && !await tx.registration.count({ where: {
-          student_id, activity_id: receipt.notice.activity_id, status: 'accepted',
-        } })) wrongState();
+        if (receipt.notice.notice_kind === 'gathering' &&
+            !await hasAcceptedRegistration(tx, receipt.notice.activity_id, student_id)) wrongState();
       }
       const now = new Date();
       const updated = await tx.noticeReceipt.update({
@@ -210,23 +211,22 @@ export class NoticeController {
       const selected = [...new Set(requested)];
       const named = input.recipient_mode === 'selected';
       if (named !== (selected.length > 0)) invalid('recipient_student_ids', '请核对接收范围与指定人员');
-      const recipients = await tx.registration.findMany({
+      const recipients = await tx.registration.groupBy({
+        by: ['student_id'],
         where: {
           activity_id,
           status: input.recipient_mode === 'accepted' ? 'accepted' : { in: activeRegistrationStatuses },
           ...(named && { student_id: { in: selected } }),
         },
-        select: { student_id: true },
-        distinct: ['student_id'],
       });
       if (named && recipients.length !== selected.length) {
         const eligible = new Set(recipients.map(row => row.student_id));
         const removed = selected.filter(id => !eligible.has(id));
-        const registrations = await tx.registration.findMany({
-          where: { activity_id, student_id: { in: removed } },
-          select: { student_id: true, student: { select: { student_no: true } } },
+        const students = await tx.student.findMany({
+          where: { id: { in: removed }, registrations: { some: { activity_id } } },
+          select: { id: true, student_no: true },
         });
-        const numbers = new Map(registrations.map(row => [row.student_id, row.student.student_no]));
+        const numbers = new Map(students.map(row => [row.id, row.student_no]));
         const details = requested.flatMap((id, i) => eligible.has(id) ? [] : [{
           field: 'recipient_student_ids', row: i + 1, code: 'ineligible_recipient',
           message: numbers.get(id) ?? ('所选名单第 ' + (i + 1) + ' 人'),
@@ -271,6 +271,7 @@ export class NoticeController {
   }
 
   @Get('organizer/activities/:id/notices')
+  @Header('Cache-Control', 'private, no-store')
   async sent(
     @Req() req: SessionRequest,
     @Param('id', ParseUUIDPipe) id: string,
@@ -299,6 +300,7 @@ export class NoticeController {
   }
 
   @Get('organizer/notices/:id/receipts')
+  @Header('Cache-Control', 'private, no-store')
   async receipts(
     @Req() req: SessionRequest,
     @Param('id', ParseUUIDPipe) id: string,

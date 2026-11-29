@@ -58,6 +58,7 @@ const inaccessible = computed(() => access.value === 'lost' || access.value === 
 const backSchedule = computed(() => !inaccessible.value && scheduleReturn);
 const verifying = ref(false);
 const sourceQuery = computed(() => ({ page: route.query.page }));
+const gatheringPermissionProp = computed(() => route.name === 'activity-notices' ? 'canPublishGathering' : '');
 const self = computed(() => members.value.find((m) => m.account_id === props.profile.account_id));
 const transferTarget = ref('');
 const transferMessage = computed(() => {
@@ -155,6 +156,7 @@ onUnmounted(() => {
     <RouterView v-if="route.name === 'activity-edit' || (!editingOnly && route.name !== 'managed-overview')" v-slot="{ Component }">
       <component
         :is="Component"
+        :[gatheringPermissionProp]="activity.status === 'published'"
         @denied="refresh"
         v-bind="
           route.name === 'activity-hour-incidents'
@@ -162,7 +164,6 @@ onUnmounted(() => {
             : route.name === 'activity-edit'
               ? { writesPaused: verifying || !!error, snapshot: detail, onLoaded: showDetail }
               : { writesPaused: verifying || !!error,
-                  ...(route.name === 'activity-notices' && { canPublishGathering: activity.status === 'published' }),
                   ...(route.name === 'activity-hour-corrections' && { accountId: profile.account_id }) }
         "
         :key="route.name === 'hour-batch' ? base + '/' + route.params.item : base"

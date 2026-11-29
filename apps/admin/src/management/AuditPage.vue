@@ -23,8 +23,8 @@ const actionLabels: Record<string, string> = {
 const resourceLabels: Record<string, string> = {
   activity: '活动', activity_review: '活动审核', account: '账号', student: '学生档案', export: '导出作业',
   incident: '现场异常', hour_appeal: '时长反馈', hour_batch: '时长批次', hour_correction_group: '时长修复组',
-  notice: '通知', notice_receipt: '通知回执', notification_event: '通知事件',
   exit_request: '退出申请', restoration_request: '恢复申请',
+  notice: '通知', notice_receipt: '通知回执', notification_event: '通知事件',
 };
 const actor = ref(''),
   resource = ref(''),

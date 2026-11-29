@@ -155,13 +155,16 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
           typeof payload.source_notice_id !== 'string' || typeof payload.student_id !== 'string' ||
           typeof payload.registration_version !== 'number' || !Number.isSafeInteger(payload.registration_version) ||
           payload.registration_version < 1) throw new DeliveryError('集合通知补发缺少有效来源或报名版本');
-      const source = await tx.notice.findFirst({ where: {
-        id: payload.source_notice_id, activity_id, notice_kind: 'gathering', is_current: true, source_notice_id: null,
-      } });
-      const registration = await tx.registration.findFirst({ where: {
-        id: event.resource_id, activity_id, student_id: payload.student_id, status: 'accepted', version: payload.registration_version,
-      } });
-      if (!source || !registration) return 'superseded';
+      const source = await tx.notice.findFirst({
+        where: { id: payload.source_notice_id, activity_id, notice_kind: 'gathering', is_current: true, source_notice_id: null },
+        select: { id: true, title: true, body: true, requires_ack: true, information_version: true, published_by: true },
+      });
+      if (!source) return 'superseded';
+      const registration = await tx.registration.findFirst({
+        where: { id: event.resource_id, activity_id, student_id: payload.student_id, status: 'accepted', version: payload.registration_version },
+        select: { id: true },
+      });
+      if (!registration) return 'superseded';
       const delivered = await tx.noticeReceipt.findFirst({
         where: {
           student_id: payload.student_id, follow_up_closed: false,
