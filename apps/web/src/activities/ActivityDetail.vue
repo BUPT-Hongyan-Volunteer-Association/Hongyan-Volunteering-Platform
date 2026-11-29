@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { serviceDateText } from '@hongyan/contracts/activity';
+import { registrationItemLabel, serviceDateText } from '@hongyan/contracts/activity';
 import { computed, ref } from 'vue';
 import UiIcon, { type IconName } from '@hongyan/ui/UiIcon.vue';
 import ActivitySignup from './ActivitySignup.vue';
@@ -113,6 +113,13 @@ const conditions: [keyof Activity, string, IconName][] = [
           <h2>服务内容</h2>
           <p v-if="activity.description">{{ activity.description }}</p>
           <p v-if="activity.beneficiaries">服务对象 · {{ activity.beneficiaries }}</p>
+        </section>
+        <section v-if="activity.schedule.schedule_type === 'weekly' && (activity.schedule.excluded_dates?.length || activity.schedule.additional_slots?.length)">
+          <h2>停办与调期</h2>
+          <dl>
+            <template v-if="activity.schedule.excluded_dates?.length"><dt>停办日期</dt><dd class="description">{{ activity.schedule.excluded_dates.join('、') }}</dd></template>
+            <template v-if="activity.schedule.additional_slots?.length"><dt>补充时段</dt><dd class="description">{{ activity.schedule.additional_slots.map(registrationItemLabel).join('\n') }}（北京时间）</dd></template>
+          </dl>
         </section>
         <section v-if="activity.precautions"><h2>注意事项</h2><p class="description">{{ activity.precautions }}</p></section>
         <section v-if="activity.related_notes"><h2>相关说明</h2><p class="description">{{ activity.related_notes }}</p></section>

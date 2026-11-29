@@ -4,7 +4,7 @@ import { registrationItemLabel } from '@hongyan/contracts/activity';
 import { randomUUID } from 'node:crypto';
 import { createApp } from '../dist/app.js';
 import { Database } from '../dist/database.js';
-import { canRecruit } from '../dist/registrations/registration.js';
+import { canDecide, canRecruit } from '../dist/registrations/registration.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { browser } from './api-client.mjs';
 import { prepareTestDatabase } from './prepare-test-database.mjs';
@@ -340,7 +340,10 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       );
       assert.equal((await db.exitRequest.findUniqueOrThrow({ where: { id: q.id } })).status, 'pending');
     }
-    await db.activity.update({ where: { id }, data: { status: 'completed' } });
+    const managePath = '/organizer/activities/' + id;
+    const current = success(await owner.request(managePath)).activity;
+    success(await write(owner, managePath + '/cancel', { expected_version: current.version, reason: '校区活动取消' }));
+    assert.equal(success(await owner.request(managePath)).cancellation_reason, '校区活动取消');
     assert.equal((await finish(owner, 'exit', q, 'approved')).status, 409);
     await worker.drain();
     assert.equal(await db.notice.count({ where: { source_event_id: supplement.id } }), 0);
@@ -362,17 +365,33 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     success(await write(owner, '/organizer/registrations/' + form.id + '/decision', { decision: 'accepted', expected_version: form.version }));
     const exited = await db.registration.create({ data: { activity_id: next.id, student_id: b.student_id, status: 'exited' } });
     const pending = success(await request(bob, 'restoration', exited), 201);
-    const [, approval] = await Promise.all([
-      db.activity.update({ where: { id: next.id }, data: { status: 'cancelled' } }),
+    const waitlisted = await db.registration.create({ data: { activity_id: next.id, student_id: helperStudent.id, status: 'waitlisted' } });
+    const additional = await db.registration.create({ data: { activity_id: next.id, student_id: b.student_id, item_id: randomUUID(), status: 'withdrawn' } });
+    const [cancelled, approval, promotion] = await Promise.all([
+      write(owner, '/organizer/activities/' + next.id + '/cancel', { expected_version: next.version, reason: '服务点关闭' }),
       finish(owner, 'restoration', pending, 'approved'),
+      write(owner, '/organizer/registrations/' + waitlisted.id + '/decision', { expected_version: waitlisted.version, decision: 'accepted' }),
     ]);
+    assert.equal(cancelled.status, 200);
+    assert.ok([200, 409].includes(promotion.status));
+    assert.equal((await registration(waitlisted)).status, promotion.status === 200 ? 'accepted' : 'waitlisted');
+    const event = await db.notificationEvent.findUniqueOrThrow({ where: { event_key: 'activity_cancelled:' + next.id } });
+    assert.equal(event.resource_id, next.id);
+    assert.equal(event.payload.activity_title, content.title);
+    const ids = [form.student_id, additional.student_id, helperStudent.id].sort();
+    assert.deepEqual([...event.payload.recipient_student_ids].sort(), ids);
+    assert.equal((await alice.request('/activities/' + next.id)).data.status, 'cancelled');
+    const visible = success(await alice.request('/me/appeal-activities?status=cancelled'));
+    assert.ok(visible.items.some(item => item.id === next.id));
+    success(await write(alice, '/me/appeals', { target_type: 'missing_hours', activity_id: next.id,
+      service_date: new Date(Date.now() - 86400000).toISOString().slice(0, 10), description: '核对取消前已完成的服务' }), 201);
     assert.ok([200, 409].includes(approval.status));
     const won = approval.status === 200;
     assert.equal((await registration(exited)).status, won ? 'accepted' : 'exited');
     assert.equal((await db.exitRequest.findUniqueOrThrow({ where: { id: pending.id } })).status, won ? 'approved' : 'cancelled');
     await worker.drain();
     const events = await db.notificationEvent.findMany({ where: { activity_id: next.id, event_type: 'gathering_supplement' } });
-    assert.equal(events.length, won ? 2 : 1);
+    assert.equal(events.length, 1 + Number(won) + Number(promotion.status === 200));
     assert.ok(events.every(e => e.status === 'superseded'));
     assert.equal(success(await alice.request('/me/notices?notice_kind=gathering&activity_id=' + next.id)).total, 0);
     const results = success(await bob.request('/me/notices?notice_kind=result&activity_id=' + next.id));
@@ -576,4 +595,22 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     success(await request(alice,'exit',accepted[1]),201);
   });
 
+});
+
+test('精确安排的最后实际结束时刻关闭招募，覆盖跨午夜、周期停办和补场', () => {
+  const duration = { duration_start_date: '2026-11-01', duration_end_date: '2026-11-30' };
+  const overnight = { starts_at: '2026-11-20T23:30:00+08:00', ends_at: '2026-11-21T01:00:00+08:00' };
+  const weekly = { ...duration, schedule_type: 'weekly',
+    weekly_slots: [{ weekday: 1, start_time: '23:30', end_time: '01:00', end_day_offset: 1 }],
+    excluded_dates: ['2026-11-23', '2026-11-30'],
+  };
+  for (const [schedule, end] of [
+    [{ ...duration, schedule_type: 'custom', slots: [overnight, { starts_at: '2026-11-01T08:00:00+08:00', ends_at: '2026-11-01T09:00:00+08:00' }] }, overnight.ends_at],
+    [weekly, '2026-11-17T01:00:00+08:00'],
+    [{ ...weekly, additional_slots: [overnight] }, overnight.ends_at],
+  ]) {
+    const cutoff = Date.parse(end);
+    assert.ok(canDecide('published', { schedule }, cutoff - 1));
+    assert.equal(canDecide('published', { schedule }, cutoff), false);
+  }
 });

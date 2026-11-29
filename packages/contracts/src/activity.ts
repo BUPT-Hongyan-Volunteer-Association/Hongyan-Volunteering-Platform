@@ -1,4 +1,4 @@
-import type { Activity, ActivityInput, RegistrationItem, ActivitySchedule, DateRangeSchedule, Registration, RegistrationDecision } from './generated/types.gen.js';
+import type { Activity, ActivityInput, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision } from './generated/types.gen.js';
 
 export function isUnpublishedDraft(activity: Pick<Activity, 'status' | 'published_revision'>) {
   return activity.published_revision == null && activity.status === 'draft';
@@ -106,4 +106,76 @@ export function activityBounds(schedule?: ActivitySchedule) {
   if (schedule?.schedule_type === 'continuous')
     return { start: Date.parse(schedule.starts_at), end: Date.parse(schedule.ends_at) };
   return serviceWindow(schedule);
+}
+
+const day = 86_400_000;
+
+export function* occurrences(
+  schedule: ActivitySchedule,
+  weeklyWindow?: { from: number; to: number },
+): Generator<{ slot: ScheduleSlot; field: string }> {
+  if (schedule.schedule_type === 'date_range') {
+    const { duration_start_date: start, duration_end_date: end } = schedule;
+    if (start && end)
+      yield {
+        field: 'schedule',
+        slot: {
+          starts_at: start + 'T00:00:00+08:00',
+          ends_at: new Date(Date.parse(end + 'T00:00:00+08:00') + day).toISOString(),
+        },
+      };
+    return;
+  }
+  if (schedule.schedule_type === 'continuous') {
+    yield { slot: schedule, field: 'schedule' };
+    return;
+  }
+  if (schedule.schedule_type === 'custom') {
+    for (const [i, slot] of schedule.slots.entries()) yield { slot, field: 'schedule.slots.' + i };
+    return;
+  }
+  for (const [i, slot] of (schedule.additional_slots ?? []).entries())
+    yield { slot, field: 'schedule.additional_slots.' + i };
+  let firstDay = Date.parse(schedule.duration_start_date);
+  let lastDay = Date.parse(schedule.duration_end_date);
+  if (weeklyWindow) {
+    // 周规则允许次日结束，窗口首日需一并检查前一天开始的服务。
+    firstDay = Math.max(firstDay, Date.parse(localDate(weeklyWindow.from)) - day);
+    lastDay = Math.min(lastDay, Date.parse(localDate(weeklyWindow.to - 1)));
+  }
+  const excluded = new Set(schedule.excluded_dates);
+  for (let t = firstDay; t <= lastDay; t += day) {
+    const date = new Date(t);
+    const localDay = date.toISOString().slice(0, 10);
+    if (excluded.has(localDay)) continue;
+    for (const [i, rule] of schedule.weekly_slots.entries()) {
+      if (rule.weekday !== (date.getUTCDay() || 7)) continue;
+      const endDay = new Date(t + rule.end_day_offset * day).toISOString().slice(0, 10);
+      yield {
+        field: 'schedule.weekly_slots.' + i,
+        slot: {
+          starts_at: localDay + 'T' + rule.start_time + '+08:00',
+          ends_at: endDay + 'T' + rule.end_time + '+08:00',
+        },
+      };
+    }
+  }
+}
+
+/** 最后一次实际服务的结束时刻。周期停办、补场和跨日时段均参与计算。 */
+export function lastServiceEnd(schedule?: ActivitySchedule): number | undefined {
+  if (!schedule) return;
+  let tail: { from: number; to: number } | undefined;
+  if (schedule.schedule_type === 'weekly') {
+    // 任一周规则在末尾连续被排除 N 次，向前 N+1 周就能找到最后一场。补场始终完整参与计算。
+    const to = Date.parse(schedule.duration_end_date + 'T00:00:00+08:00') + day;
+    const weeks = (schedule.excluded_dates?.length ?? 0) + 1;
+    tail = { from: to - weeks * 7 * day, to };
+  }
+  let last: number | undefined;
+  for (const { slot } of occurrences(schedule, tail)) {
+    const end = Date.parse(slot.ends_at);
+    if (last === undefined || end > last) last = end;
+  }
+  return last;
 }

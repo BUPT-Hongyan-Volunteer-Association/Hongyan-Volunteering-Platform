@@ -94,7 +94,43 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       teacher.signIn('demo.teacher', staffPassword), admin.signIn('demo.admin', adminPassword),
     ]);
     const [a, o, b] = await db.student.findMany({ orderBy: { student_no: 'asc' }, take: 3, include: { account: true } });
-    const activity = await ledgerActivity(db, o.account_id, '本活动时长');
+    const archive = {
+      title: '本活动时长', owner_account_id: o.account_id, location: '档案室', source_description: '经核对的现场签到表',
+      starts_at: ledgerDay(20) + 'T00:00:00+08:00', ends_at: ledgerDay(1) + 'T23:59:59+08:00',
+    };
+    const createArchive = (client, body, key) => client.write('POST', '/admin/historical-activities', body, key);
+    const archiveKey = randomUUID();
+    const activity = validate('activity', result(await createArchive(teacher, archive, archiveKey), 201));
+    await t.test('历史档案重复建档、授权、零容量快照和日程范围', async () => {
+      assert.deepEqual(result(await createArchive(teacher, archive, archiveKey), 201), activity);
+      const candidatePath = '/admin/historical-activities/owner-candidates?username=';
+      assert.equal((await owner.request(candidatePath + 'demo.dual')).status, 403);
+      const dual = result(await teacher.request(candidatePath + 'demo.dual'), 200).items;
+      assert.equal(dual.length, 1);
+      assert.equal(dual[0].student_no, undefined);
+      assert.deepEqual(result(await teacher.request(candidatePath + a.student_no), 200).items, []);
+      assert.equal(await db.auditEvent.count({ where: { resource_id: activity.id, action: 'create_historical_activity' } }), 1);
+      assert.equal((await createArchive(owner, archive)).status, 403);
+      assert.equal((await createArchive(teacher, { ...archive, owner_account_id: a.account_id })).status, 422);
+      assert.equal((await createArchive(teacher, { ...archive, ends_at: new Date(Date.now() + 86400000).toISOString() })).status, 422);
+      assert.equal(activity.status, 'archived');
+      assert.equal(activity.published_revision, 1);
+      assert.equal(activity.capacity, 0);
+      assert.equal(activity.registration_phase, 'unavailable');
+      assert.equal(activity.registration_opens_at, undefined);
+      assert.equal(activity.registration_closes_at, undefined);
+      const path = '/organizer/activities/' + activity.id;
+      const detail = validate('managed_activity_detail', result(await owner.request(path), 200));
+      assert.equal(detail.published_snapshot.content.capacity, 0);
+      assert.equal(detail.published_snapshot.revision_state, 'approved');
+      assert.equal((await owner.request(path + '/members')).data.items.filter(m => m.member_role === 'owner').length, 1);
+      assert.equal((await alice.request('/activities/' + activity.id)).status, 404);
+      const date = ledgerDay(10);
+      for (const [scope, actor, total] of [['public', alice, 0], ['mine', alice, 0], ['managed', owner, 1], ['all', teacher, 1]]) {
+        const params = new URLSearchParams({ scope, q: activity.title, from: date + 'T00:00:00+08:00', to: date + 'T23:59:59+08:00' });
+        assert.equal(result(await actor.request('/timeline?' + params), 200).total, total, scope);
+      }
+    });
     const other = await ledgerActivity(db, o.account_id, '跨活动时长');
     const worker = app.get(NoticeWorker);
     let source, crossRepair, wrong, missing;
@@ -160,6 +196,15 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       }), 201);
       const claim = { target_type: 'missing_hours', activity_id: activity.id, service_date: day,
         requested_hours: '2.0', description: '未报名，当天现场协助资料归档' };
+      const candidates = (client) => client.request('/me/appeal-activities?status=archived&q=' + encodeURIComponent(activity.title));
+      assert.equal(result(await candidates(bob), 200).total, 0);
+      assert.equal((await bob.write('POST', '/me/appeals', claim)).status, 404);
+      assert.equal(result(await candidates(alice), 200).items[0].id, activity.id);
+      result(await owner.write('POST', '/organizer/activities/' + activity.id + '/attendance', {
+        service_date: day, status: 'unregistered_participation', reason: '现场签到簿已核实',
+        unregistered_students: [{ student_no: b.student_no, student_name: b.account.display_name }],
+      }), 201);
+      assert.deepEqual(result(await candidates(bob), 200).items, [{ id: activity.id, title: activity.title, activity_code: activity.activity_code }]);
       const duplicate = await Promise.all([bob.write('POST', '/me/appeals', claim), bob.write('POST', '/me/appeals', claim)]);
       assert.deepEqual(duplicate.map((r) => r.status).sort(), [201, 409]);
       missing = result(duplicate.find((r) => r.status === 201), 201);

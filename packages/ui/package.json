@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./ActivityLifecycle.vue": "./src/ActivityLifecycle.vue",
     "./MemberCandidateSearch.vue": "./src/MemberCandidateSearch.vue",
     "./ActivityMemberListView.vue": "./src/ActivityMemberListView.vue",
     "./theme.css": "./src/theme.css",

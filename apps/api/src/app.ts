@@ -21,6 +21,7 @@ import { BusinessError } from './http.js';
 import { ReviewController } from './activities/review.controller.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { GroupImageController } from './activities/group-image.js';
+import { HistoricalActivityController } from './activities/historical.controller.js';
 import { DraftController } from './activities/draft.controller.js';
 import { Workflow } from './workflow.js';
 import { Database } from './database.js';
@@ -97,6 +98,7 @@ class HttpErrorFilter implements ExceptionFilter {
     AdminTeamController,
     PublicController,
     DraftController,
+    HistoricalActivityController,
     TimelineController,
     GroupImageController,
     ReviewController,

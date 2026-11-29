@@ -1813,7 +1813,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       assert.equal(await title.inputValue(), '正在编辑中');
     });
 
-    await t.test('每周活动在手机首屏展示报名截止、时长和报名入口', async () => {
+    await t.test('每周活动在手机展示报名和时长，停办与调期经审核后公开', async () => {
       const approved = await db.activityRevision.findFirstOrThrow({
         where: { activity_id: first.id, revision: 1 },
       });
@@ -1899,6 +1899,42 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       const saved = await db.activityRevision.findFirstOrThrow({where:{activity_id:weekly.id}, orderBy:{revision:'desc'}});
       assert.deepEqual(saved.content.schedule, content.schedule);
       assert.equal(saved.content.location, '图书馆一层');
+      const originalDay = dateAt(firstSaturday + 7), replacement = dateAt(firstSaturday + 8);
+      await button(owner, '添加停办日期').click();
+      await owner.getByLabel('停办日期 1', { exact: true }).fill(originalDay);
+      const peerDay = dateAt(firstSaturday + 14);
+      const parallel = await owner.context().newPage();
+      try {
+        await parallel.goto(owner.url());
+        await button(parallel, '添加停办日期').click();
+        await parallel.getByLabel('停办日期 1', { exact: true }).fill(peerDay);
+        await button(parallel, '保存草稿').click();
+        await visible(parallel.getByText('草稿已保存', { exact: true }));
+        await owner.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await button(owner, '刷新版本并复核').click();
+        const conflict = owner.getByRole('region', { name: '周期例外版本冲突' });
+        await visible(conflict.getByText(originalDay, { exact: true }));
+        assert.equal(await owner.getByLabel('停办日期 1', { exact: true }).inputValue(), peerDay);
+        await button(owner, '添加停办日期').click();
+        await owner.getByLabel('停办日期 2', { exact: true }).fill(originalDay);
+      } finally { await parallel.close(); }
+      await button(owner, '添加补充时段').click();
+      await owner.getByLabel('补充时段 1 开始').fill(replacement + 'T13:30');
+      await owner.getByLabel('补充时段 1 结束').fill(replacement + 'T15:30');
+      await button(owner, '保存草稿').click();
+      await button(owner, '提交审核').click();
+      await visible(owner.getByText('已送审，内容已冻结', { exact: true }));
+      await student.goto(web + '/activities/' + weekly.id);
+      await visible(student.getByRole('heading', { name: content.title, exact: true }));
+      assert.equal(await student.getByRole('heading', { name: '停办与调期' }).count(), 0);
+      const review = await db.activityReview.findFirstOrThrow({ where: { activity_id: weekly.id, status: 'pending' } });
+      await teacher.goto(admin + '/reviews/' + review.id);
+      await visible(teacher.getByRole('heading', { name: '逐字段差异' }));
+      await button(teacher, '批准发布').click();
+      await visible(teacher.getByText('已批准发布', { exact: true }));
+      await student.reload();
+      await visible(student.getByText([peerDay, originalDay].join('、'), { exact: true }));
+      await visible(student.getByText(/13:30[\s\S]*15:30/));
       await student.goto(web + '/activities/' + first.id);
       await visible(student.getByText('活动日期', {exact:true}));
       assert.equal(await student.getByText('单次活动', {exact:true}).count(), 0);

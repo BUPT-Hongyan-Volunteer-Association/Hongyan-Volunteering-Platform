@@ -5,7 +5,7 @@ import { parseCalendarDate } from './schedule.js';
 type Query = Record<string, string>;
 export type ActivityWindow = { from: number; to: number };
 const statuses = ['draft', 'pending_review', 'published', 'cancelled', 'completed', 'archived'];
-const publicStatuses = ['published', 'cancelled', 'completed'];
+export const publicActivityStatuses = ['published', 'cancelled', 'completed'];
 const phases = ['not_open', 'open', 'closed', 'unavailable'];
 const reviewStatuses = ['draft', 'pending_review', 'approved', 'rejected', 'withdrawn', 'cancelled'];
 const day = 86_400_000;
@@ -33,7 +33,7 @@ export function parseActivityFilters(q: Query, management: boolean, requiredWind
   if (!management && (q.review_status !== undefined || q.owner_account_id !== undefined || q.revision_scope === 'working')) denied();
   if (q.q !== undefined && (typeof q.q !== 'string' || q.q.length > 100)) invalid('q', '搜索词过长或格式无效');
   if (q.campus !== undefined && typeof q.campus !== 'string') invalid('campus', '校区筛选值无效');
-  if (q.status !== undefined && !(management ? statuses : publicStatuses).includes(q.status)) invalid('status', '活动状态筛选值无效');
+  if (q.status !== undefined && !(management ? statuses : publicActivityStatuses).includes(q.status)) invalid('status', '活动状态筛选值无效');
   if (q.registration_phase !== undefined && !phases.includes(q.registration_phase)) invalid('registration_phase', '报名阶段筛选值无效');
   if (q.review_status !== undefined && !reviewStatuses.includes(q.review_status)) invalid('review_status', '审核状态筛选值无效');
   if (q.revision_scope !== undefined && !['working', 'published'].includes(q.revision_scope)) invalid('revision_scope', '版本范围无效');

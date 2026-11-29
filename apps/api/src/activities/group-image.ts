@@ -75,7 +75,7 @@ export class GroupImageController {
           !manager &&
           (!accepted ||
             !activity.published_revision ||
-            !['published', 'completed', 'cancelled'].includes(activity.status))
+            !['published', 'completed', 'cancelled', 'archived'].includes(activity.status))
         )
           invisible();
         const visible = await tx.activityRevision.count({

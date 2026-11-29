@@ -9,7 +9,7 @@ import type {
 } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Database, Tx } from '../database.js';
-import type { Actor } from '../auth/session.guard.js';
+import { optionalStudentId, type Actor } from '../auth/session.guard.js';
 import { invalid } from '../http.js';
 import { managedScope, publishedRevision } from '../activities/read.js';
 import { activityViews } from '../activities/list.js';
@@ -99,7 +99,7 @@ export async function timelinePage(
   const range = parseActivityFilters(q, management, true);
   const { from, to } = range;
   const revision = management ? (q.revision_scope === 'published' ? 'published' : 'working') : 'published';
-  const studentId = scope === 'mine' ? actor.student?.id : undefined;
+  const studentId = scope === 'mine' ? optionalStudentId(actor) : undefined;
 
   let where: Prisma.ActivityWhereInput;
   if (scope === 'public' || scope === 'mine') {
