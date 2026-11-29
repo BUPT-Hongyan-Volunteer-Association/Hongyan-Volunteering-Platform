@@ -1,38 +1,22 @@
 <script setup lang="ts">
-import { onScopeDispose, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { ApiError, createCommand, createHistoricalActivity, findHistoricalActivityOwner, type Activity } from '@hongyan/contracts';
 import { beijingISO } from '@hongyan/ui/activityDisplay';
-import { message } from '@hongyan/ui/usePageRead';
+import { message, usePageRead } from '@hongyan/ui/usePageRead';
 
 const title = ref(''), location = ref(''), source = ref(''), start = ref(''), end = ref(''), username = ref('');
-const owner = ref<{ account_id: string; display_name: string; student_no?: string }>();
-const lookupMessage = ref(''), feedback = ref(''), looking = ref(false), saving = ref(false);
+const feedback = ref(''), saving = ref(false);
 const created = ref<Activity>();
 const command = createCommand();
-let lookupRequest: AbortController | undefined;
-watch(username, () => {
-  lookupRequest?.abort();
-  looking.value = false;
-  owner.value = undefined;
-  lookupMessage.value = '';
-}, { flush: 'sync' });
-onScopeDispose(() => lookupRequest?.abort());
-async function lookup() {
+const { data: owner, loading: looking, error: lookupError, clear, refresh } = usePageRead(null, async signal => {
+  const { data } = await findHistoricalActivityOwner({ query: { username: username.value.trim() }, signal, throwOnError: true });
+  return data.data.items[0] ?? null;
+});
+watch(username, () => { clear(); lookupError.value = ''; }, { flush: 'sync' });
+function lookup() {
   if (saving.value || !username.value.trim()) return;
-  lookupRequest?.abort();
-  const request = new AbortController();
-  lookupRequest = request;
-  looking.value = true;
-  owner.value = undefined;
-  lookupMessage.value = feedback.value = '';
-  try {
-    const { data } = await findHistoricalActivityOwner({ query: { username: username.value.trim() }, signal: request.signal, throwOnError: true });
-    if (request.signal.aborted) return;
-    owner.value = data.data.items[0];
-    if (!owner.value) lookupMessage.value = '没有找到当前有效的负责人，请核对登录账号';
-  } catch (error) {
-    if (!request.signal.aborted) lookupMessage.value = message(error);
-  } finally { if (!request.signal.aborted) looking.value = false; }
+  feedback.value = '';
+  void refresh();
 }
 async function submit() {
   if (!owner.value || saving.value || created.value) return;
@@ -47,7 +31,7 @@ async function submit() {
   } catch (error) {
     feedback.value = error instanceof ApiError && error.body?.details?.length
       ? error.body.details.map(item => item.message).join('，') : message(error);
-    if (error instanceof ApiError && error.body?.details?.some(item => item.field === 'owner_account_id')) owner.value = undefined;
+    if (error instanceof ApiError && error.body?.details?.some(item => item.field === 'owner_account_id')) clear();
   } finally { saving.value = false; }
 }
 </script>
@@ -75,7 +59,8 @@ async function submit() {
             <button type="button" :disabled="looking || !username.trim()" @click="lookup">{{ looking ? '正在核对…' : '核对主负责人' }}</button>
           </div>
           <p v-if="owner" role="status">已核对主负责人　<strong>{{ owner.display_name }}</strong> · {{ owner.student_no || username }}</p>
-          <p v-if="lookupMessage" role="status">{{ lookupMessage }}</p>
+          <p v-else-if="owner === null" role="status">没有找到当前有效的负责人，请核对登录账号</p>
+          <p v-if="lookupError" role="alert">{{ lookupError }}</p>
         </fieldset>
         <p v-if="feedback" role="alert">{{ feedback }}</p>
         <button class="primary" :disabled="saving || !owner || !title.trim() || !source.trim() || !location.trim() || !start || !end">{{ saving ? '正在建档…' : '建立历史档案' }}</button>

@@ -11,7 +11,7 @@ export function pageNumber(raw: unknown) {
 }
 
 export function usePageRead<T>(
-  source: WatchSource,
+  source: WatchSource | null,
   read: (signal: AbortSignal) => Promise<T>,
   denied?: () => void,
   { keepPrevious = false } = {},
@@ -47,7 +47,7 @@ export function usePageRead<T>(
       if (!current.signal.aborted) loading.value = false;
     }
   }
-  watch(source, () => void refresh(!keepPrevious), { immediate: true, flush: 'sync' });
+  if (source) watch(source, () => void refresh(!keepPrevious), { immediate: true, flush: 'sync' });
   onScopeDispose(() => {
     disposed = true;
     active?.abort();
