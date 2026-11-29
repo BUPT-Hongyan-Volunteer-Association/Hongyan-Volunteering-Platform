@@ -17,7 +17,6 @@ import type {
   ReasonAction,
   ReceiptPage,
 } from '@hongyan/contracts/types';
-import { activeRegistrationStatuses } from '@hongyan/contracts/activity';
 import type { Prisma } from '../generated/prisma/client.js';
 import { Database } from '../database.js';
 import { audit } from '../audit.js';
@@ -27,8 +26,10 @@ import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { hasAcceptedRegistration } from '../registrations/registration.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
-import { eventView, noticeView, receiptView } from './notice.js';
-import { attendanceKinds, followUpEmpty, receiptStatus, receiptWhere } from './receipts.js';
+import { eventView, noticeView, receiptListQuery, receiptView } from './notice.js';
+import {
+  acceptedRegistration, acceptsConfirmation, activeRegistration, currentGatheringSource, receiptStatus, receiptWhere, studentFollowUp,
+} from './receipts.js';
 
 const noticeKinds = [
   'result',
@@ -89,20 +90,8 @@ export class NoticeController {
         }),
       },
     };
-    const followUp: Prisma.NoticeReceiptWhereInput = {
-      follow_up_closed: false,
-      acknowledged_at: null,
-      notice: {
-        is_current: true,
-        requires_ack: true,
-        OR: [
-          { notice_kind: { notIn: attendanceKinds } },
-          { notice_kind: 'change', activity: { registrations: { some: { student_id, status: { in: activeRegistrationStatuses } } } } },
-          { notice_kind: 'gathering', activity: { registrations: { some: { student_id, status: 'accepted' } } } },
-        ],
-      },
-    };
-    const where = { ...scope, ...(unread && { read_at: null }), ...(pending && { AND: followUp }) };
+    const pendingScope = { ...scope, AND: studentFollowUp(student_id) };
+    const where = { ...(pending ? pendingScope : scope), ...(unread && { read_at: null }) };
     return this.db.$transaction(async (tx) => {
       const rows = await tx.noticeReceipt.findMany({
         where,
@@ -111,18 +100,17 @@ export class NoticeController {
         take: page_size,
         orderBy: [{ notice: { published_at: 'desc' } }, { notice_id: 'asc' }],
       });
-      const counts = withCounts
-        ? {
-            attention: await tx.noticeReceipt.count({ where: { ...scope, OR: [{ read_at: null }, followUp] } }),
-            all: await tx.noticeReceipt.count({ where: scope }),
-            unread: await tx.noticeReceipt.count({ where: { ...scope, read_at: null } }),
-            pending: await tx.noticeReceipt.count({ where: { ...scope, AND: followUp } }),
-          }
-        : undefined;
-      const total =
-        counts && !(unread && pending)
-          ? counts[pending ? 'pending' : unread ? 'unread' : 'all']
-          : await tx.noticeReceipt.count({ where });
+      let counts: NoticePage['inbox_counts'], total: number;
+      if (withCounts) {
+        const _count = { _all: true, read_at: true } as const;
+        const { _count: all } = await tx.noticeReceipt.aggregate({ where: scope, _count });
+        const { _count: due } = await tx.noticeReceipt.aggregate({ where: pendingScope, _count });
+        const unreadCount = all._all - all.read_at;
+        // 提醒数为全部未读加上已读待确认，每条回执只计一次。
+        counts = { all: all._all, unread: unreadCount, pending: due._all, attention: unreadCount + due.read_at };
+        const selected = pending ? due : all;
+        total = unread ? selected._all - selected.read_at : selected._all;
+      } else total = await tx.noticeReceipt.count({ where });
       return envelope<NoticePage>({
         items: rows.map((r) => noticeView(r.notice, r)),
         page,
@@ -157,7 +145,7 @@ export class NoticeController {
       if (acknowledge ? receipt.acknowledged_at : receipt.read_at)
         return noticeView(receipt.notice, receipt);
       if (acknowledge) {
-        if (receipt.follow_up_closed || !receipt.notice.is_current || !receipt.notice.requires_ack) wrongState();
+        if (receipt.follow_up_closed || !acceptsConfirmation(receipt.notice)) wrongState();
         if (receipt.notice.notice_kind === 'gathering' &&
             !await hasAcceptedRegistration(tx, receipt.notice.activity_id, student_id)) wrongState();
       }
@@ -184,7 +172,7 @@ export class NoticeController {
     const activity = await this.db.activity.findFirst({
       where: { id, ...managedScope(req.actor) },
       select: { notices: {
-        where: { notice_kind: 'gathering', source_notice_id: null, is_current: true },
+        where: currentGatheringSource,
         orderBy: { information_version: 'desc' }, take: 1,
       } },
     });
@@ -215,7 +203,7 @@ export class NoticeController {
         by: ['student_id'],
         where: {
           activity_id,
-          status: input.recipient_mode === 'accepted' ? 'accepted' : { in: activeRegistrationStatuses },
+          ...(input.recipient_mode === 'accepted' ? acceptedRegistration : activeRegistration),
           ...(named && { student_id: { in: selected } }),
         },
       });
@@ -312,15 +300,11 @@ export class NoticeController {
     return this.db.$transaction(async (tx) => {
       const notice = await tx.notice.findFirst({ where: { id, activity: scope } });
       if (!notice) invisible();
-      if (followUpEmpty(notice, filters))
-        return envelope<ReceiptPage>({ items: [], total: 0, page, page_size });
       const where = receiptWhere(notice, filters);
+      if (!where) return envelope<ReceiptPage>({ items: [], total: 0, page, page_size });
       const rows = await tx.noticeReceipt.findMany({
         where,
-        include: {
-          student: { select: { student_no: true, account: { select: { display_name: true } } } },
-        },
-        orderBy: { student: { student_no: 'asc' } },
+        ...receiptListQuery,
         skip,
         take: page_size,
       });

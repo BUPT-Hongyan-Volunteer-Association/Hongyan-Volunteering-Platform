@@ -12,7 +12,7 @@ import ExportButton from '@hongyan/ui/ExportButton.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
-defineProps<{ writesPaused?: boolean; canPublishGathering: boolean }>();
+const props = defineProps<{ writesPaused?: boolean; canPublishGathering: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
 const route = useRoute(),
   router = useRouter();
@@ -36,9 +36,9 @@ function published(id: string) {
   void router.replace({ path: listPath.value + '/' + id, query: { page: route.query.page } });
 }
 const { data: source, error: sourceError, refresh: readSource } = usePageRead(
-  () => [activityId.value, compose.value],
+  () => [activityId.value, compose.value, props.canPublishGathering],
   async signal => {
-    if (compose.value === 'other') return;
+    if (compose.value && (compose.value === 'other' || !props.canPublishGathering)) return;
     try {
       return (await getCurrentGatheringNotice({ path: { id: activityId.value }, signal, throwOnError: true })).data.data;
     } catch (reason) {
@@ -81,26 +81,23 @@ const {
   () => emit('denied'),
 );
 const current = computed(() => listing.value?.selected);
-const followUp = computed({
-  get: () => (route.query.receipts === 'all' || (!route.query.receipts && (!current.value?.is_current || !current.value.requires_ack)) ? '0' : '1'),
-  set: (value) => {
-    void router.push({
-      query: { ...listQuery.value, receipts: value === '0' ? 'all' : 'pending' },
-    });
-  },
+const isGatheringSource = computed(() => current.value?.notice_kind === 'gathering' && !current.value.source_notice_id);
+const receiptScope = computed({
+  get: () => (route.query.receipts === 'all' || (!route.query.receipts && (!current.value?.is_current || !current.value.requires_ack)) ? 'all' : 'pending'),
+  set: receipts => void router.push({ query: { ...listQuery.value, receipts } }),
 });
 const {
-  data: receiptPage,
+  data: receipts,
   loading,
   error: receiptError,
   refresh: refreshReceipts,
 } = usePageRead(
-  () => [current.value?.id, receiptIndex.value, followUp.value].join('/'),
+  () => [current.value?.id, receiptIndex.value, receiptScope.value].join('/'),
   async (signal) => {
     const notice = current.value;
     if (!notice) return;
     const path = { id: notice.id },
-      pending = followUp.value === '1';
+      pending = receiptScope.value === 'pending';
     const [rows, count] = await Promise.all([
       listNoticeReceipts({
         path,
@@ -118,7 +115,7 @@ const {
         : undefined,
     ]);
     return {
-      rows: rows.data.data,
+      ...rows.data.data,
       pending: pending ? rows.data.data.total : (count?.data.data.total ?? 0),
     };
   },
@@ -127,11 +124,10 @@ const {
     void refresh(false);
   },
 );
-const receipts = computed(() => receiptPage.value?.rows);
 const receiptExportInput = computed<ExportInput>(() => ({
   type: 'notice_receipts',
   notice_id: current.value?.id ?? '',
-  follow_up_only: followUp.value === '1',
+  follow_up_only: receiptScope.value === 'pending',
 }));
 async function reloadReceipts() {
   await refresh(false);
@@ -216,16 +212,16 @@ async function reloadReceipts() {
           </div>
           <p class="notice-body">{{ current.body }}</p>
           <h3>接收人回执</h3>
-          <p v-if="receiptPage" class="receipt-summary">
-            {{ current.notice_kind === 'gathering' && !current.source_notice_id ? '本版首发接收' : '接收' }} {{ current.recipient_count }} 人 · 待跟进 {{ receiptPage.pending }} 人
+          <p v-if="receipts" class="receipt-summary">
+            {{ isGatheringSource ? '本版首发接收' : '接收' }} {{ current.recipient_count }} 人 · 待跟进 {{ receipts.pending }} 人
           </p>
           <div class="row-actions">
             <UiSelect
               label="回执范围"
-              v-model="followUp"
+              v-model="receiptScope"
               :options="[
-                { value: '1', label: '待跟进' },
-                { value: '0', label: current.notice_kind === 'gathering' && !current.source_notice_id ? '本版首发接收人' : '全部接收人' },
+                { value: 'pending', label: '待跟进' },
+                { value: 'all', label: isGatheringSource ? '本版首发接收人' : '全部接收人' },
               ]"
             />
             <button :disabled="loading" @click="reloadReceipts">刷新回执</button>
@@ -269,7 +265,7 @@ async function reloadReceipts() {
               </table>
             </div>
             <p v-else>
-              {{ followUp === '1' ? '当前没有需要跟进的接收人' : '这条通知没有接收人' }}
+              {{ receiptScope === 'pending' ? '当前没有需要跟进的接收人' : '这条通知没有接收人' }}
             </p>
             <Pager
               v-if="receiptIndex > 1 || receipts.total > receipts.page_size"

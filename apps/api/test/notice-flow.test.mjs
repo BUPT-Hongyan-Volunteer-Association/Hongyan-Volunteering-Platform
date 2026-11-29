@@ -243,6 +243,9 @@ test('站内通知、确认回执与事件队列', async (t) => {
     assert.ok(read.data.read_at);
     assert.equal(read.data.acknowledged_at, undefined);
     assert.equal((await receipts(notice.id, 'follow_up_only=true&status=read')).total, 1);
+    const overlap = await inbox(student, 'activity_id=' + a.id + '&unread_only=true&unacknowledged_only=true&with_counts=true');
+    assert.equal(overlap.total, 0);
+    assert.deepEqual(overlap.inbox_counts, { all: 1, unread: 0, pending: 1, attention: 1 });
     const ack = await student.write('POST', target + '/ack');
     assert.equal(ack.data.read_at, read.data.read_at);
     assert.ok(ack.data.acknowledged_at);

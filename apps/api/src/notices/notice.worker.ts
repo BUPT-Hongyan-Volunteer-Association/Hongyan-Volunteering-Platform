@@ -2,6 +2,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@ne
 import type { ActivityInput } from '@hongyan/contracts/types';
 import type { Notice, NotificationEvent } from '../generated/prisma/client.js';
 import { type Tx, Database } from '../database.js';
+import { acceptedRegistration, currentGatheringSource, gatheringReceipts } from './receipts.js';
 import { changeNoticeBody } from './notice.js';
 import { hourNoticeKind, hourPublication } from '../hours/events.js';
 
@@ -156,19 +157,18 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
           typeof payload.registration_version !== 'number' || !Number.isSafeInteger(payload.registration_version) ||
           payload.registration_version < 1) throw new DeliveryError('集合通知补发缺少有效来源或报名版本');
       const source = await tx.notice.findFirst({
-        where: { id: payload.source_notice_id, activity_id, notice_kind: 'gathering', is_current: true, source_notice_id: null },
+        where: { id: payload.source_notice_id, activity_id, ...currentGatheringSource },
         select: { id: true, title: true, body: true, requires_ack: true, information_version: true, published_by: true },
       });
       if (!source) return 'superseded';
       const registration = await tx.registration.findFirst({
-        where: { id: event.resource_id, activity_id, student_id: payload.student_id, status: 'accepted', version: payload.registration_version },
+        where: { id: event.resource_id, activity_id, student_id: payload.student_id, ...acceptedRegistration, version: payload.registration_version },
         select: { id: true },
       });
       if (!registration) return 'superseded';
       const delivered = await tx.noticeReceipt.findFirst({
         where: {
-          student_id: payload.student_id, follow_up_closed: false,
-          notice: { OR: [{ id: source.id }, { source_notice_id: source.id, is_current: true }] },
+          student_id: payload.student_id, follow_up_closed: false, ...gatheringReceipts(activity_id, source.id),
         },
         select: { student_id: true },
       });
