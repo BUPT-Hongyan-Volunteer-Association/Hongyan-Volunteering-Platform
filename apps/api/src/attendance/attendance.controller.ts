@@ -9,6 +9,7 @@ import type {
 } from '@hongyan/contracts/types';
 import { workspaceScope, pagination, publishedRevision, type LoadedActivity } from '../activities/read.js';
 import { parseCalendarDate, serviceDayMilliseconds } from '../activities/schedule.js';
+import { incidentParticipants } from '../hours/incident-data.js';
 import { validate } from '../validation.js';
 import { checkVersion, BusinessError, envelope, invalid, invisible } from '../http.js';
 import { Workflow } from '../workflow.js';
@@ -99,11 +100,13 @@ export class AttendanceController {
     const scope = workspaceScope(req.actor, 'managed');
     const { page, page_size, skip } = pagination(query);
     const q = query.q?.trim();
+    if (query.purpose !== undefined && query.purpose !== 'incident') invalid('purpose', '选人用途无效');
+    const population = query.purpose === 'incident' ? incidentParticipants(activity_id) : { registrations: { some: { activity_id } } };
     return this.db.$transaction(async tx => {
       if (!await tx.activity.findFirst({ where: { id: activity_id, ...scope }, select: { id: true } })) invisible();
       const where = {
-        registrations: { some: { activity_id } },
-        ...(q && { OR: [{ student_no: { contains: q } }, { account: { display_name: { contains: q } } }] }),
+        ...population,
+        ...(q && { AND: { OR: [{ student_no: { contains: q } }, { account: { display_name: { contains: q } } }] } }),
       };
       const total = await tx.student.count({ where });
       const students = await tx.student.findMany({

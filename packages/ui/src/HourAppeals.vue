@@ -163,6 +163,8 @@ async function decide(decision: AppealDecision['decision']) {
           <dt>提交时间</dt><dd>{{ beijing(selected.created_at) }}</dd>
           <template v-if="selected.resolution"><dt>办理结果</dt><dd class="note">{{ selected.resolution }}</dd></template>
         </dl>
+        <RouterLink v-if="mode === 'admin' && selected.target_type === 'incident' && selected.target_id" class="button compact"
+          :to="{ path: '/manage/incidents', query: { incident_id: selected.target_id, appeal_id: selected.id } }">查看申诉关联异常</RouterLink>
         <div class="page-actions" v-if="mode === 'organizer' && ['pending', 'in_review'].includes(selected.status)">
           <RouterLink class="button" :to="'/managed/' + activityId + '/batches'">进入时长批次</RouterLink>
           <RouterLink v-if="selected.target_type === 'hours'" class="button" :to="{ path: '/managed/' + activityId + '/corrections',
@@ -191,9 +193,8 @@ async function decide(decision: AppealDecision['decision']) {
           <p v-if="originsError" role="alert">{{ originsError }} <button @click="loadOrigins()">重读批准记录</button></p>
           <p v-else-if="origin && origins && !origins.items.length">本页没有符合条件的已批准结果</p>
           <Pager v-if="origin && origins && origins.total > originSize" :page="originPage" :size="originSize" :total="origins.total" @change="originPage = $event" />
-          <RouterLink class="button" v-if="action === 'revoke_incident'" :to="{ path: '/manage/incidents', query: { student_id: selected.student_id } }">进入异常复核</RouterLink>
           <label>处理意见
-            <textarea v-model="reason" rows="2" maxlength="3000" placeholder="受理、驳回的说明将向学生展示" />
+            <textarea v-model="reason" rows="2" maxlength="3000" :placeholder="selected.target_type === 'incident' ? '处理意见向申诉人展示，请仅填写本人可见的信息' : '受理、驳回的说明将向学生展示'" />
           </label>
           <div class="page-actions">
             <button v-if="selected.status === 'pending'" :disabled="!reason.trim()" @click="decide('in_review')">受理反馈</button>

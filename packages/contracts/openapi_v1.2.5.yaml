@@ -1580,6 +1580,10 @@ paths:
         in: path
         required: true
         schema: {type: string, format: uuid}
+      - name: purpose
+        in: query
+        description: 默认只列报名人员。异常上报还列出未撤销的现场补登和已有本活动获批时长的人员。
+        schema: {type: string, enum: [incident]}
       - name: q
         in: query
         schema: {type: string}
@@ -3806,8 +3810,6 @@ paths:
       - AC09
       x-roles:
       - organizer
-      - reviewer
-      - tech_admin
       parameters:
       - name: id
         in: path
@@ -3869,6 +3871,7 @@ paths:
       - reviewer
       - tech_admin
       parameters:
+      - $ref: '#/components/parameters/workspace_scope'
       - name: id
         in: path
         required: true
@@ -3907,6 +3910,9 @@ paths:
       - reviewer
       - tech_admin
       parameters:
+      - name: incident_id
+        in: query
+        schema: {type: string, format: uuid}
       - name: activity_id
         in: query
         schema:
@@ -9015,6 +9021,23 @@ components:
         student_id:
           type: string
           format: uuid
+        activity_title:
+          type: string
+        student_no:
+          type: string
+          description: 仅管理列表返回。
+        student_name:
+          type: string
+          description: 仅管理列表返回。
+        student_summary:
+          type: string
+          description: 审核员核实后提供给当事人的说明。本人投影的 facts 使用此说明或安全状态摘要。
+        revoked_by:
+          type: string
+          format: uuid
+        revoke_reason:
+          type: string
+          description: 管理列表从撤销审计读取的原意见。
         facts:
           type: string
         occurred_at:
@@ -9107,6 +9130,10 @@ components:
         reason:
           type: string
           minLength: 1
+          maxLength: 2000
+        student_summary:
+          type: string
+          description: 确认时可填写给学生本人的核实说明，须遮蔽第三人信息。
           maxLength: 2000
       additionalProperties: false
       required:
@@ -10124,6 +10151,9 @@ components:
     restriction_page:
       type: object
       properties:
+        mode:
+          type: string
+          enum: ['off']
         items:
           type: array
           items:
@@ -10140,6 +10170,7 @@ components:
           minimum: 0
       additionalProperties: false
       required:
+      - mode
       - items
       - page
       - page_size
