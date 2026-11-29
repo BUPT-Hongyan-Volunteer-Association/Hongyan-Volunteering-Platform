@@ -3,6 +3,7 @@ import { fileHash } from '@hongyan/ui/files';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 import { computed, onScopeDispose, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
+import EvidenceUpload from '@hongyan/ui/EvidenceUpload.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { createCommand, listActivityRevisions, uploadHourBatch, type HourBatch } from '@hongyan/contracts';
 import templateUrl from '../../../../packages/contracts/templates/志愿时长录入模板_v1.5.xlsx?url';
@@ -14,6 +15,7 @@ const route = useRoute(), router = useRouter(), command = createCommand();
 const mode = ref<'new'|'correction'>(props.previous?.mode === 'correction' ? 'correction' : 'new');
 const revision = ref(props.previous?.schedule_revision ?? 0), description = ref(''), file = ref<File>();
 const busy = ref(false), error = ref(''), created = ref('');
+const evidence = ref<string[]>([]), evidencePending = ref(false);
 let alive = true;
 onScopeDispose(() => { alive = false; });
 const currentRevision = { value: 0, label: '上传时的当前获批安排' };
@@ -42,11 +44,12 @@ function select(event: Event) {
 }
 async function upload() {
   const source = file.value;
-  if (!source || unavailable.value) return;
+  if (!source || unavailable.value || evidencePending.value) return;
   busy.value = true;
   error.value = '';
   try {
     const body = {file:source, mode:mode.value, ...(mode.value === 'new' && revision.value && {schedule_revision:revision.value}),
+      ...(evidence.value.length && { evidence_file_ids: evidence.value }),
       ...(props.previous && {previous_batch_id:props.previous.id}), ...(description.value.trim() && {source_description:description.value.trim()})};
     const hash = await fileHash(source);
     if (!alive || props.writesPaused) return;
@@ -78,7 +81,9 @@ async function upload() {
       </div>
       <p v-if="mode === 'new' && revisionError" role="alert">{{ revisionError }} <button type="button" @click="refresh()">重读安排</button></p>
       <label>批次说明（选填）<input v-model="description" maxlength="2000" /></label>
-      <button class="primary" :disabled="unavailable || !file">{{ busy ? '正在上传…' : '上传并预览' }}</button>
+      <EvidenceUpload v-model="evidence" purpose="hours_evidence" :activity-id="activityId" label="时长佐证（选填）"
+        :disabled="unavailable" @pending="evidencePending = $event" @denied="emit('denied')" />
+      <button class="primary" :disabled="unavailable || evidencePending || !file">{{ busy ? '正在上传…' : '上传并预览' }}</button>
     </fieldset>
     <p v-if="error" role="alert">{{ error }}</p>
     <RouterLink class="button compact" v-if="created" :to="{name:'hour-batch',params:{id:activityId,item:created},query:route.query}">已创建，查看批次</RouterLink>

@@ -8,6 +8,7 @@ import type { Actor } from '../auth/session.guard.js';
 import type { HourImportBatch, Prisma } from '../generated/prisma/client.js';
 import { audit } from '../audit.js';
 import { batchView, digest, emptySummary, type SourceInfo } from './batch-data.js';
+import { withEvidenceFiles } from './evidence.js';
 import { approvedCoverage, dateText, factKey, indexHistory, lockLedger, projectWarnings, readFactReviews,
   readHistory, recordKey, tenths, versionConflict, type LedgerKey } from './ledger-data.js';
 import { beijingDay, hours, normalizeFact } from './values.js';
@@ -121,7 +122,7 @@ export async function submitBatch(
   }
   await writeRows(tx, id, entries.map(({ row }) => row));
   const next = await tx.hourImportBatch.update({
-    where: { id }, data: { status: 'pending_review', version: { increment: 1 }, submitted_at: now,
+    where: { id }, include: withEvidenceFiles, data: { status: 'pending_review', version: { increment: 1 }, submitted_at: now,
       submitted_by: actor.account_id, summary: json({ ...summary, ...warningSnapshot(warnings) }),
       metadata: json({ ...info, submitted_by_name: actor.display_name }) },
   });
@@ -249,7 +250,7 @@ export async function reviewBatch(
   }
   const reason = input.reason?.trim();
   const next = await tx.hourImportBatch.update({
-    where: { id }, data: { status: input.decision, reviewed_by: actor.account_id, reviewed_at: now,
+    where: { id }, include: withEvidenceFiles, data: { status: input.decision, reviewed_by: actor.account_id, reviewed_at: now,
       decision_reason: reason, version: { increment: 1 }, ...(snapshot && { summary: json({ ...summary, ...snapshot }) }) },
   });
   await audit(tx, { actor_id: actor.account_id, action: input.decision === 'approved' ? 'approve' : 'reject',

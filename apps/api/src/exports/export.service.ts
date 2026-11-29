@@ -106,14 +106,15 @@ export class ExportService {
     return envelope(await this.db.$transaction(async (tx) => view(await this.readJob(tx, req, id)), snapshot));
   }
 
-  async download(req: SessionRequest, id: string) {
+  async download(req: SessionRequest, id: string, { auditMissing = true } = {}) {
     const event = { actor_id: req.actor.account_id, action: 'download', resource_type: 'export', resource_id: id };
     const file = await this.db.$transaction(async (tx) => {
       try {
         const job = await this.readJob(tx, req, id);
         if (job.status !== 'ready' && job.status !== 'expired') return wrongState();
         const file = job.status === 'ready'
-          ? await tx.exportJob.findUniqueOrThrow({ where: { id }, select: { contents: true } })
+          ? await tx.exportJob.findFirst({ where: { id, actor_id: req.actor.account_id, status: 'ready',
+              expires_at: { gt: new Date() } }, select: { contents: true } })
           : null;
         if (!file?.contents || !job.expires_at || job.expires_at.getTime() <= Date.now())
           throw new BusinessError(409, 'invalid_state', '文件已过期，请重新导出');
@@ -130,6 +131,8 @@ export class ExportService {
       } catch (error) {
         if (!(error instanceof BusinessError)) throw error;
         const { code } = error.getResponse() as { code: string };
+        // 通用文件入口也接收非导出 ID。仅真实作业的拒绝访问计入导出审计。
+        if (!auditMissing && code === 'not_found' && !await tx.exportJob.count({ where: { id } })) throw error;
         await audit(tx, {
           ...event, reason: '下载被拒绝：' + code, after: { result: 'denied', error: code },
         });

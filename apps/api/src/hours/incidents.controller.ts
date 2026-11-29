@@ -1,6 +1,6 @@
 import { approvedOrigin } from './read-ledger.js';
-import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import type { Incident as View, IncidentDecision, IncidentInput, ReasonAction } from '@hongyan/contracts/types';
+import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
+import type { Incident as View, IncidentDecision, IncidentInput, ReasonAction, StudentEvidencePublication } from '@hongyan/contracts/types';
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { parseCalendarDate } from '../activities/schedule.js';
 import { validate } from '../validation.js';
@@ -9,17 +9,30 @@ import { Workflow } from '../workflow.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import { Database } from '../database.js';
-import type { Incident, Prisma } from '../generated/prisma/client.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { bindEvidence, evidenceFileView, withEvidenceFiles } from './evidence.js';
 import { enqueueHourNotices } from './events.js';
 import { dateText, lockLedger } from './ledger-data.js';
 import { beijingDay, normalizeFact } from './values.js';
 
-export function incidentView(row: Incident, own = false): View {
+type Audience = 'own' | 'staff' | 'organizer';
+type IncidentWithEvidence = Prisma.IncidentGetPayload<{ include: typeof withEvidenceFiles }>;
+
+function incidentView(row: IncidentWithEvidence, audience: Audience = 'staff'): View {
+  const own = audience === 'own';
+  const visibleIds = new Set(row.student_visible_file_ids);
+  const copies = row.evidence_files.filter(file => file.purpose === 'redacted_evidence' && visibleIds.has(file.id));
+  const evidence = own ? copies : row.evidence_files.filter(file => file.purpose === 'incident_evidence');
   const { id, activity_id, student_id, status, version, facts, service_date, occurred_at, submitted_by,
     source_type, source_batch_id, source_row_number, reviewed_by, review_reason, revoked_at, created_at, updated_at } = row;
   return {
     id, version, activity_id, student_id, submitted_by, status: status as View['status'],
-    facts: own && source_type === 'hour_import' ? '该日现场异常已核实，可在本人记录与反馈中提交说明' : facts,
+    facts: own ? (status === 'revoked' ? '该日现场异常记录已撤销' : '该日现场异常已核实，可在本人记录与反馈中提交说明') : facts,
+    evidence_file_ids: evidence.map(file => file.id), evidence_files: evidence.map(evidenceFileView),
+    ...(audience !== 'organizer' && {
+      student_visible_file_ids: copies.map(file => file.id), student_visible_files: copies.map(evidenceFileView),
+      student_evidence_note: row.student_evidence_note ?? (own ? '审核员尚未发布本人可见材料' : undefined),
+    }),
     service_date: dateText(service_date), source_type: source_type as View['source_type'],
     discipline_status: 'not_enabled', created_at: created_at.toISOString(), updated_at: updated_at.toISOString(),
     ...(occurred_at && { occurred_at: occurred_at.toISOString() }),
@@ -41,7 +54,6 @@ export class HourIncidentsController {
     const input = validate<IncidentInput>('incident_input', req.body);
     const facts = normalizeFact(input.facts);
     if (!facts) invalid('facts', '请填写现场事实');
-    if (input.evidence_file_ids?.length) invalid('evidence_file_ids', '此入口暂不支持上传证据');
     const occurred_at = new Date(input.occurred_at);
     if (occurred_at > req.receivedAt) invalid('occurred_at', '发生时间不能在未来');
     const service_date = parseCalendarDate(beijingDay(occurred_at))!;
@@ -59,9 +71,13 @@ export class HourIncidentsController {
       const saved = await tx.incident.create({ data: { activity_id: id, student_id: input.student_id,
         service_date, occurred_at, facts, status: 'pending', source_type: 'manual', submitted_by: actor.account_id },
       });
+      const evidence_files = await bindEvidence(tx, input.evidence_file_ids, {
+        purpose: 'incident_evidence', accountId: actor.account_id, activityId: id, businessId: saved.id,
+      });
       await audit(tx, { actor_id: actor.account_id, action: 'submit', resource_type: 'incident',
-        resource_id: saved.id, after: { status: saved.status, service_date: dateText(service_date) } });
-      return incidentView(saved);
+        resource_id: saved.id, after: { status: saved.status, service_date: dateText(service_date),
+          evidence_file_ids: evidence_files.map(file => file.id) } });
+      return incidentView({ ...saved, evidence_files }, staff(actor) ? 'staff' : 'organizer');
     });
   }
 
@@ -69,7 +85,7 @@ export class HourIncidentsController {
   activity(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest, @Query() query: Record<string, string>) {
     return this.page(query, { activity_id: id, ...(!staff(req.actor) && { OR: [
       { status: { not: 'pending' } }, { submitted_by: req.actor.account_id },
-    ] }) }, false, { id, ...managedScope(req.actor) });
+    ] }) }, staff(req.actor) ? 'staff' : 'organizer', { id, ...managedScope(req.actor) });
   }
 
   @Get('admin/incidents')
@@ -86,18 +102,49 @@ export class HourIncidentsController {
 
   @Get('me/incidents')
   mine(@Req() req: SessionRequest, @Query() query: Record<string, string>) {
-    return this.page(query, { student_id: studentId(req.actor), status: { in: ['confirmed', 'revoked'] } }, true);
+    return this.page(query, { student_id: studentId(req.actor), status: { in: ['confirmed', 'revoked'] } }, 'own');
   }
 
-  private page(query: Record<string, string>, where: Prisma.IncidentWhereInput, own = false, scope?: Prisma.ActivityWhereInput) {
+  private page(query: Record<string, string>, where: Prisma.IncidentWhereInput, audience: Audience = 'staff', scope?: Prisma.ActivityWhereInput) {
     const page = pagination(query);
     return this.db.$transaction(async (tx) => {
       if (scope && !await tx.activity.findFirst({ where: scope, select: { id: true } })) invisible();
-      const items = await tx.incident.findMany({ where, skip: page.skip, take: page.page_size,
+      const items = await tx.incident.findMany({ where, include: withEvidenceFiles, skip: page.skip, take: page.page_size,
         orderBy: [{ created_at: 'desc' }, { id: 'asc' }] });
-      return envelope({ items: items.map((row) => incidentView(row, own)), page: page.page,
+      return envelope({ items: items.map((row) => incidentView(row, audience)), page: page.page,
         page_size: page.page_size, total: await tx.incident.count({ where }) });
     }, { isolationLevel: 'RepeatableRead' });
+  }
+
+  @Put('admin/incidents/:id/student-evidence')
+  async publish(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
+    if (!staff(req.actor)) denied();
+    const input = validate<StudentEvidencePublication>('student_evidence_publication', req.body);
+    const reason = input.reason.trim();
+    if (!reason) invalid('reason', '请填写向本人展示的材料说明');
+    const ids = input.student_visible_file_ids.map(fileId => fileId.toLowerCase());
+    const reference = await this.db.incident.findUnique({ where: { id }, select: { activity_id: true } }) ?? invisible();
+    return this.workflow.run(req, { activityId: reference.activity_id }, 'review', async (tx, _, actor) => {
+      const previous = await tx.incident.findUniqueOrThrow({ where: { id } });
+      checkVersion(previous.version, input.expected_version);
+      if (ids.length) {
+        const count = await tx.evidenceFile.count({ where: {
+          id: { in: ids }, purpose: 'redacted_evidence', incident_id: id, target_id: id, activity_id: previous.activity_id,
+          source: { is: { purpose: 'incident_evidence', incident_id: id, activity_id: previous.activity_id } },
+          OR: [{ uploaded_by: actor.account_id }, { id: { in: previous.student_visible_file_ids } }],
+        } });
+        if (count !== ids.length) invalid('student_visible_file_ids', '副本须为本异常已发布或由本人上传的同源处理后材料');
+      }
+      const updated = await tx.incident.update({ where: { id }, data: {
+        student_visible_file_ids: ids, student_evidence_note: reason, version: { increment: 1 },
+      }, include: withEvidenceFiles });
+      await audit(tx, { actor_id: actor.account_id, action: 'publish_student_evidence', resource_type: 'incident',
+        resource_id: id, reason,
+        before: { version: previous.version, student_visible_file_ids: previous.student_visible_file_ids, student_evidence_note: previous.student_evidence_note },
+        after: { version: updated.version, student_visible_file_ids: ids, student_evidence_note: reason },
+      });
+      return incidentView(updated);
+    });
   }
 
   @Post('admin/incidents/:id/decision') @HttpCode(200)
@@ -127,7 +174,7 @@ export class HourIncidentsController {
       const updated = await tx.incident.update({ where: { id }, data: {
         status, version: { increment: 1 }, ...(status === 'revoked' ? { revoked_at: req.receivedAt } :
           { reviewed_by: actor.account_id, review_reason: reason }),
-      } });
+      }, include: withEvidenceFiles });
       await audit(tx, { actor_id: actor.account_id, action: status, resource_type: 'incident', resource_id: id, reason,
         before: { status: row.status, version: row.version }, after: { status, version: updated.version } });
       if (status !== 'rejected') await enqueueHourNotices(tx, 'hours_result', id, actor.account_id, [{

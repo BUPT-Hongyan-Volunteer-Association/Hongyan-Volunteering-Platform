@@ -1,4 +1,5 @@
-import { HttpException } from '@nestjs/common';
+import type { Response } from 'express';
+import { HttpException, StreamableFile } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
 export class BusinessError extends HttpException {
@@ -36,4 +37,17 @@ export function checkVersion(actual: number, expected: number) {
 }
 export function wrongState(): never {
   throw new BusinessError(409, 'invalid_state', '当前状态不允许此操作');
+}
+
+// multipart 的原始文件名可能已解码，也可能仍以 Latin-1 表示 UTF-8 字节。
+export function uploadedFileName(originalName: string) {
+  if (/[^\u0000-\u00ff]/.test(originalName)) return originalName;
+  const decoded = Buffer.from(originalName, 'latin1').toString('utf8');
+  return decoded.includes('\uFFFD') ? originalName : decoded;
+}
+
+export function attachment(res: Response, file: { buffer: Buffer; contentType: string; fileName: string }) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  return new StreamableFile(file.buffer, { type: file.contentType, length: file.buffer.length,
+    disposition: "attachment; filename*=UTF-8''" + encodeURIComponent(file.fileName).replace(/'/g, '%27') });
 }

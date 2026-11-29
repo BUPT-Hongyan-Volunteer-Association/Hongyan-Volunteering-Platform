@@ -5,6 +5,8 @@ import {
   ApiError, createCommand, listActivityIncidents, listIncidentsForReview, listMyIncidents, reviewIncident, revokeIncident,
   type Incident,
 } from '@hongyan/contracts';
+import EvidenceFiles from './EvidenceFiles.vue';
+import IncidentEvidencePublication from './IncidentEvidencePublication.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
 import { beijing } from './hourDisplay';
@@ -32,6 +34,13 @@ const { data, loading, error, refresh } = usePageRead(
 );
 watch([status, studentId], () => { page.value = 1; });
 const selected = ref<Incident>(), reason = ref(''), result = ref(''), problem = ref(''), busy = ref(false);
+const publication = ref('');
+async function closePublication(saved = false, failure = '') {
+  publication.value = '';
+  problem.value = failure;
+  result.value = saved ? '本人可见材料已更新' : '';
+  if (saved || failure) await refresh();
+}
 const command = createCommand();
 watch(selected, () => { reason.value = ''; problem.value = ''; command.confirmed(); });
 async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
@@ -74,13 +83,28 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
         <div class="page-title"><strong>{{ row.occurred_at ? beijing(row.occurred_at) : row.service_date }}</strong><span class="state-chip">{{ labels[row.status] }}</span></div>
         <p>{{ row.facts }}</p>
         <p v-if="row.review_reason">核实意见：{{ row.review_reason }}</p>
+        <section v-if="row.evidence_file_ids?.length">
+          <h3>{{ mode === 'self' ? '本人可见材料' : '异常原件' }}</h3>
+          <EvidenceFiles :ids="row.evidence_file_ids" :files="row.evidence_files"
+            :label="mode === 'self' ? '本人可见材料' : '异常原件'" @denied="refresh()" />
+        </section>
+        <section v-if="mode === 'admin' && row.student_visible_file_ids?.length">
+          <h3>本人可见副本</h3>
+          <EvidenceFiles :ids="row.student_visible_file_ids" :files="row.student_visible_files" label="本人可见副本" @denied="refresh()" />
+        </section>
+        <p v-if="row.student_evidence_note">材料说明：{{ row.student_evidence_note }}</p>
+        <p v-else-if="mode === 'self' && !row.evidence_file_ids?.length">暂无向本人展示的附件</p>
         <div class="page-actions">
           <RouterLink class="button" v-if="mode === 'self' && row.status === 'confirmed'" :to="{ path: '/mine/feedback', query: { target: row.id, kind: 'incident' } }">反馈这条异常</RouterLink>
           <RouterLink class="button" v-if="mode === 'admin' && row.source_batch_id" :to="'/hours/' + row.source_batch_id">查看来源批次</RouterLink>
-          <button v-if="mode === 'admin' && ['pending', 'confirmed'].includes(row.status)" :disabled="busy" @click="selected = row">
+          <button v-if="mode === 'admin' && ['pending', 'confirmed'].includes(row.status)" :disabled="busy" @click="publication = ''; selected = row">
             {{ row.status === 'pending' ? '核实异常' : '处理撤销' }}
           </button>
+          <button v-if="mode === 'admin' && publication !== row.id" :disabled="busy"
+            @click="selected = undefined; publication = row.id; problem = ''; result = ''">设置本人可见材料</button>
         </div>
+        <IncidentEvidencePublication v-if="mode === 'admin' && publication === row.id" :key="row.id + ':' + row.version" :incident="row"
+          @done="closePublication(true)" @cancel="closePublication()" @refresh="closePublication(false, $event)" />
         <fieldset v-if="selected?.id === row.id" :disabled="busy">
           <legend>{{ row.status === 'pending' ? '核实意见' : '撤销已确认异常' }}</legend>
           <textarea v-model="reason" aria-label="异常处理原因" rows="2" maxlength="2000" />

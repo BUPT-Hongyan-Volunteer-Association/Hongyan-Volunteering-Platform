@@ -1,5 +1,6 @@
 import { withFlowAccounts } from './flow-accounts-fixture.mjs';
 import { checkHourPreview, prepareHourPreviewFixture } from './hour-preview-fixture.mjs';
+import { checkAppealEvidenceScope, checkEvidence } from './evidence-flow.mjs';
 import { checkHourHttp } from './hour-http-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -526,10 +527,14 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
 });
 
 test('负责人工作簿验证、权限与重试', t => withFlowAccounts(t, async ({
-  db, owner, other, student, teacher, sample,
+  db, base, owner, other, student, teacher, sample,
 }) => {
   const fixture = await prepareHourPreviewFixture(db, sample);
   await t.test('混合工作簿重复预览保持逐行结果和正式时长一致', () => checkHourPreview(db, fixture));
   await t.test('独立库混合工作簿：HTTP 上传、报告、权限回收和失败重试均不入账', () =>
     checkHourHttp(db, fixture, { owner, other, student, teacher }));
+  await t.test('受控证据绑定、逐角色读回、撤回与失权', () =>
+    checkEvidence({ db, base, owner, other, student, teacher, sample }));
 }));
+
+test('漏记反馈与证据上传共用归档参与和曾公开范围', t => withFlowAccounts(t, checkAppealEvidenceScope));
