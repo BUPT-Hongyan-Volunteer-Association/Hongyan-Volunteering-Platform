@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ApiError, createCommand, getAccount, getStudentImportRows, listStudents, updateStudent, type Profile } from '@hongyan/contracts';
+import { ApiError, createCommand, getStudentByNumber, getStudentImportRows, updateStudent, type Profile } from '@hongyan/contracts';
 import { message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ profile: Profile }>();
@@ -37,11 +37,13 @@ onScopeDispose(() => { generation++; });
 
 const { data: student, loading, error, refresh, clear } = usePageRead(identity, async signal => {
   if (!/^\d{10}$/.test(studentNo.value)) return;
-  const { data } = await listStudents({ query: { student_no: studentNo.value, page_size: 1 }, signal, throwOnError: true });
-  const match = data.data.items[0];
-  if (!match?.account_id) return;
-  await getAccount({ path: { id: match.account_id }, signal, throwOnError: true });
-  return match;
+  try {
+    const { data } = await getStudentByNumber({ path: { student_no: studentNo.value }, signal, throwOnError: true });
+    return data.data;
+  } catch (failure) {
+    if (!(failure instanceof ApiError && failure.status === 404)) throw failure;
+    if (!signal.aborted) clearDraft();
+  }
 }, clearDraft);
 
 const batchId = computed(() => typeof route.query.batch === 'string' && /^[\da-f-]{36}$/i.test(route.query.batch) ? route.query.batch : '');
@@ -178,7 +180,7 @@ async function save() {
         <div class="page-actions"><button class="primary" :disabled="!canSave">{{ saving ? '正在保存…' : review ? '复核后保存' : '确认保存' }}</button></div>
       </fieldset>
     </form>
-    <p v-else-if="!writeError" role="status">未找到该学号的学生档案，请核对源文件或前往<RouterLink to="/manage/accounts">账号与角色</RouterLink>查询</p>
+    <p v-else-if="!writeError" role="status">未找到可修正的学生档案，请核对学号或前往<RouterLink to="/manage/accounts">账号与角色</RouterLink>查询</p>
   </section>
 </template>
 

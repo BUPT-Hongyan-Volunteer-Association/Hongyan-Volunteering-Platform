@@ -3445,12 +3445,6 @@ paths:
         required: false
         schema:
           type: string
-      - name: student_no
-        in: query
-        description: 完整十位学号，用于精确定位档案。
-        schema:
-          type: string
-          pattern: ^[0-9]{10}$
       - name: grade
         in: query
         required: false
@@ -3499,6 +3493,34 @@ paths:
                 required:
                 - data
                 - request_id
+  /admin/students/by-number/{student_no}:
+    get:
+      operationId: get_student_by_number
+      summary: 按完整学号读取可修正的学生档案
+      description: 审核员可读取普通学生，技术管理员可读取受保护账号关联的学生。学号不存在或目标超出管理范围时返回相同的 404。
+      tags:
+      - 账号
+      x-requirement: FR06
+      x-acceptance: [AC01, AC02]
+      x-roles: [reviewer, tech_admin]
+      parameters:
+      - name: student_no
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9]{10}$
+      responses:
+        '200':
+          $ref: '#/components/responses/StudentResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
   /admin/students/{id}:
     patch:
       operationId: update_student
@@ -3538,21 +3560,7 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '200':
-          description: 成功
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    $ref: '#/components/schemas/student'
-                  request_id:
-                    type: string
-                    format: uuid
-                additionalProperties: false
-                required:
-                - data
-                - request_id
+          $ref: '#/components/responses/StudentResponse'
       requestBody:
         required: true
         content:
@@ -6631,6 +6639,22 @@ components:
             properties:
               data:
                 $ref: '#/components/schemas/hour_record_page'
+              request_id:
+                type: string
+                format: uuid
+            additionalProperties: false
+            required:
+            - data
+            - request_id
+    StudentResponse:
+      description: 成功
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                $ref: '#/components/schemas/student'
               request_id:
                 type: string
                 format: uuid

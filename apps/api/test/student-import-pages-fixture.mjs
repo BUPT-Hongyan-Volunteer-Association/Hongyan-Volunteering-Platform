@@ -309,9 +309,19 @@ export async function checkProfileCorrectionPages(page, admin) {
     await link(other.getByRole('navigation', { name: '后台导航' }), '学生档案').click();
     await field(other, '学号或姓名').fill(number);
     await button(other, '查询').click();
-    await other.getByRole('row', { name: new RegExp(number) }).getByRole('link', { name: /修正资料/ }).click();
+    const editProfile = other.getByRole('row', { name: new RegExp(number) }).getByRole('link', { name: /修正资料/ });
+    await editProfile.waitFor();
+    const profileReads = [];
+    const trackRead = request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'GET' && /^\/api\/v1\/admin\/(?:students|accounts)(?:\/|$)/.test(path)) profileReads.push(path);
+    };
+    other.on('request', trackRead);
+    await editProfile.click();
     await other.getByRole('heading', { name: '修正学生资料' }).waitFor();
     await field(other, '年级').fill(corrected[2]);
+    other.off('request', trackRead);
+    assert.deepEqual(profileReads, ['/api/v1/admin/students/by-number/' + number]);
     await field(other, '修正原因').fill('复核入学年份');
     await button(other, '确认保存').click();
     await other.getByText(/学生资料已保存/).first().waitFor();

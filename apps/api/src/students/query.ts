@@ -1,9 +1,27 @@
 import type { StudentPage } from '@hongyan/contracts/types';
+import { excludedAccountRoles } from '../auth/account-access.js';
+import type { Actor } from '../auth/session.guard.js';
 import type { Database } from '../database.js';
 import { pagination } from '../activities/read.js';
-import { invalid } from '../http.js';
-import { studentView } from './student-profile.js';
+import { invalid, invisible } from '../http.js';
+import { studentView, type StudentProfileRow } from './student-profile.js';
 import type { Prisma } from '../generated/prisma/client.js';
+
+export async function getStudentByNumber(db: Database, student_no: string, actor: Actor) {
+  if (!/^\d{10}$/.test(student_no)) invalid('student_no', '学号须为十位数字');
+  const [row] = await db.$queryRaw<StudentProfileRow[]>`
+    SELECT s.id, s.student_no, s.version, s.grade, s.class_name, s.college,
+           s.created_at, s.updated_at, s.account_id,
+           jsonb_build_object('display_name', a.display_name, 'active', a.active) AS account
+    FROM student s JOIN account a ON a.id = s.account_id
+    WHERE s.student_no = ${student_no}::char(10)
+      AND NOT EXISTS (
+        SELECT 1 FROM role_grant g WHERE g.account_id = a.id
+          AND g.role = ANY(${excludedAccountRoles(actor)}::"Role"[])
+      )`;
+  if (!row) invisible();
+  return studentView(row);
+}
 
 /** 学生档案页面与导出共用的搜索、年级和账号状态条件。 */
 export function studentWhere(filters: {
@@ -30,18 +48,16 @@ export async function listStudents(db: Database, query: Record<string, string>) 
   const { page, page_size, skip } = pagination(query);
   if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 100))
     invalid('q', '搜索词过长');
-  if (Object.keys(query).some(key => !['q', 'student_no', 'grade', 'status', 'page', 'page_size'].includes(key)))
+  if (Object.keys(query).some(key => !['q', 'grade', 'status', 'page', 'page_size'].includes(key)))
     invalid('query', '含有不支持的查询参数');
-  const { student_no, status } = query;
-  if (student_no !== undefined && (typeof student_no !== 'string' || !/^\d{10}$/.test(student_no)))
-    invalid('student_no', '学号须为十位数字');
+  const status = query.status;
   if (status !== undefined && status !== 'active' && status !== 'inactive')
     invalid('status', '账号状态筛选值无效');
   if (query.grade !== undefined && !/^\d{4}$/.test(query.grade.trim()))
     invalid('grade', '年级筛选值无效');
   const q = query.q?.trim();
   const grade = query.grade?.trim();
-  const where = { ...studentWhere({ q, grade, status }), student_no };
+  const where = studentWhere({ q, grade, status });
   return db.$transaction(
     async (tx) => {
       const total = await tx.student.count({ where });

@@ -1,4 +1,4 @@
-import { listStudents } from './query.js';
+import { getStudentByNumber, listStudents } from './query.js';
 import type { StudentPatch } from '@hongyan/contracts/types';
 import { Workflow } from '../workflow.js';
 import { type Tx, Database } from '../database.js';
@@ -9,6 +9,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   Patch,
@@ -77,6 +78,12 @@ export class StudentController {
   ) {
     const input = validate<{ expected_version: number }>('version_action', body);
     return this.imports.retry(req, id, input);
+  }
+
+  @Get('admin/students/by-number/:student_no')
+  @Header('Cache-Control', 'no-store')
+  async studentByNumber(@Req() req: SessionRequest, @Param('student_no') student_no: string) {
+    return envelope(await getStudentByNumber(this.db, student_no, req.actor));
   }
 
   @Patch('admin/students/:id')

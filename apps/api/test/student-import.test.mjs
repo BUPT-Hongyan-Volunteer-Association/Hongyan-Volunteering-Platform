@@ -464,7 +464,7 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       const invalid = await uploadImport(teacher, bytes);
       const preview = (await teacher.request('/admin/student-imports/' + invalid.id + '/rows')).data;
       assert.equal(preview.items[0].errors[0].code, 'username_conflict');
-      assert.equal((await teacher.request('/admin/students?student_no=' + student_no)).data.total, 0);
+      assert.equal((await teacher.request('/admin/students/by-number/' + student_no)).status, 404);
     });
 
     await t.test('系统失败可按契约重试，invalid 与 committed 不允许重试', async () => {
@@ -557,8 +557,10 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal(byNo.total, 1);
       assert.equal(byNo.items[0].name, '陈一');
       assert.equal(byNo.items[0].status, 'inactive');
-      const exact = (await teacher.request('/admin/students?student_no=0000000201&page_size=1')).data;
-      assert.deepEqual(exact.items, byNo.items);
+      const editPath = '/admin/students/by-number/0000000201';
+      assert.deepEqual((await teacher.request(editPath)).data, byNo.items[0]);
+      assert.equal((await student.request(editPath)).status, 403);
+      assert.equal((await teacher.request('/admin/students/by-number/201')).status, 422);
       const byName = (await teacher.request('/admin/students?q=' + encodeURIComponent('陈二'))).data;
       assert.equal(byName.total, 1);
       assert.equal(byName.items[0].student_no, '0000000202');
@@ -573,7 +575,7 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal(paged.items.length, 2);
       const ordered = all.items.map((item) => item.student_no);
       assert.deepEqual([...ordered].sort(), ordered);
-      for (const query of ['?page=0', '?page_size=101', '?status=unknown', '?student_no=201', '?q=' + 'x'.repeat(101)])
+      for (const query of ['?page=0', '?page_size=101', '?status=unknown', '?q=' + 'x'.repeat(101)])
         assert.equal((await teacher.request('/admin/students' + query)).status, 422);
       assert.equal((await student.request('/admin/students')).status, 403);
     });

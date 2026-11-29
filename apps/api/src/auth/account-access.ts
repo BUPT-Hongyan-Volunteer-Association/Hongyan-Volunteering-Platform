@@ -1,13 +1,18 @@
 import type { Tx } from '../database.js';
-import { Prisma } from '../generated/prisma/client.js';
+import { Prisma, type Role } from '../generated/prisma/client.js';
 import { BusinessError } from '../http.js';
 import type { Actor } from './session.guard.js';
 
+export function excludedAccountRoles(actor: Actor): Role[] {
+  return actor.roles.includes('tech_admin') ? [] : ['reviewer', 'tech_admin'];
+}
+
 export function managedAccountScope(actor: Actor): Prisma.AccountWhereInput {
-  return actor.roles.includes('tech_admin') ? {} : {
+  const excluded = excludedAccountRoles(actor);
+  return excluded.length ? {
     student: { isNot: null },
-    roles: { none: { role: { in: ['reviewer', 'tech_admin'] } } },
-  };
+    roles: { none: { role: { in: excluded } } },
+  } : {};
 }
 
 export const permanentAdmins = Prisma.sql`
