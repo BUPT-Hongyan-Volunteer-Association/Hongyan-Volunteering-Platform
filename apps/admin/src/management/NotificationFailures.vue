@@ -12,6 +12,7 @@ import { message, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 const route = useRoute(), router = useRouter();
 const labels = { failed: '投递失败', pending: '等待投递', running: '投递中', delivered: '已投递', superseded: '已被替代' };
 const eventTypes: Record<string, string> = {
+  activity_cancelled: '活动取消', activity_completed: '活动结束',
   activity_changed: '活动安排变更', registration_decided: '报名结果', request_decided: '退出与恢复结果',
   gathering_supplement: '集合通知补发', hours_result: '时长结果', appeal_result: '申诉结果', hours_feedback: '时长反馈',
 };
@@ -81,6 +82,7 @@ function setFilter(value: string) {
       <template v-else-if="event">
         <h2 ref="heading" tabindex="-1">通知事件详情</h2>
         <dl><dt>当前状态</dt><dd>{{ labels[event.status] }}</dd><dt>事件类型</dt><dd>{{ eventTypes[event.event_type] ?? event.event_type }}</dd>
+          <template v-if="event.activity_id"><dt>活动编号</dt><dd>{{ event.activity_id }}</dd></template>
           <dt>尝试次数</dt><dd>{{ event.attempt_count }}</dd><dt>事件编号</dt><dd>{{ event.id }}</dd>
           <template v-if="event.last_error"><dt>失败原因</dt><dd>{{ event.last_error }}</dd></template>
         </dl>

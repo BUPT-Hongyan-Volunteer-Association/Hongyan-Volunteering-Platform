@@ -7,6 +7,7 @@ import type {
 import type {
   Notice as NoticeRow,
   NoticeReceipt,
+  Prisma,
   NotificationEvent as EventRow,
 } from '../generated/prisma/client.js';
 import { stable } from '../database.js';
@@ -107,20 +108,29 @@ export function noticeView(row: NoticeRow, receipt?: NoticeReceipt | null): Noti
   };
 }
 
-type ReceiptRow = NoticeReceipt & {
-  student: { student_no: string; account: { display_name: string } };
-};
+export const receiptListQuery = {
+  select: {
+    notice_id: true, student_id: true, read_at: true, acknowledged_at: true,
+    student: { select: { student_no: true, account: { select: { display_name: true } } } },
+  },
+  orderBy: { student: { student_no: 'asc' } },
+} as const;
+
+type ReceiptRow = Prisma.NoticeReceiptGetPayload<typeof receiptListQuery>;
+
+export function receiptRowStatus(row: ReceiptRow): Receipt['status'] {
+  return row.acknowledged_at ? 'acknowledged' : row.read_at ? 'read' : 'unread';
+}
 
 export function receiptView(row: ReceiptRow): Receipt {
-  const acknowledged_at = row.acknowledged_at?.toISOString();
   return {
     notice_id: row.notice_id,
     student_id: row.student_id,
     student_no: row.student.student_no,
     student_name: row.student.account.display_name,
-    ...(row.read_at ? { read_at: row.read_at.toISOString() } : {}),
-    ...(acknowledged_at ? { acknowledged_at } : {}),
-    status: acknowledged_at ? 'acknowledged' : row.read_at ? 'read' : 'unread',
+    ...(row.read_at && { read_at: row.read_at.toISOString() }),
+    ...(row.acknowledged_at && { acknowledged_at: row.acknowledged_at.toISOString() }),
+    status: receiptRowStatus(row),
   };
 }
 

@@ -97,6 +97,7 @@ export function project(
     const selectedEnd = rev === published ? publishedEnd : lastServiceEnd(input.schedule);
     registration_phase = registrationPhase(input, t, selectedEnd);
   }
+  const pendingReview = management ? row.reviews.find(review => review.status === 'pending') : undefined;
   const item: View = {
     ...input,
     id: row.id,
@@ -111,8 +112,8 @@ export function project(
     state_evaluated_at: now.toISOString(),
     is_ongoing,
     ...(management && {
-      has_pending_review: row.reviews.some((r) => r.status === 'pending'),
-      current_review_id: row.reviews.find((r) => r.status === 'pending')?.id,
+      has_pending_review: pendingReview !== undefined,
+      current_review_id: pendingReview?.id,
     }),
     ...(row.published_revision !== null && { published_revision: row.published_revision }),
   };

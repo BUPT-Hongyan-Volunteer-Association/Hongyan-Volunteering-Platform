@@ -295,7 +295,7 @@ onUnmounted(() => {
           </dl>
           <div class="row-actions">
             <button
-              v-if="!selected.follow_up_closed && selected.requires_ack && !selected.acknowledged_at && selected.is_current"
+              v-if="needsAck(selected)"
               class="primary"
               :disabled="busy"
               @click="ack(selected)"
