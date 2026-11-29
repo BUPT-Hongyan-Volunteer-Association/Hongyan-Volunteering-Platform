@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { downloadBlob } from '@hongyan/ui/files';
+import { downloadBlob, downloadFilename } from '@hongyan/ui/files';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import {
   ApiError,
@@ -90,14 +90,6 @@ watch(job, (current, _, cleanup) => {
   const timer = window.setTimeout(() => void readStatus(), 1200);
   cleanup(() => clearTimeout(timer));
 });
-function filename(header: string | null) {
-  const encoded = header?.match(/;\s*filename\*=UTF-8''([^;]+)/i)?.[1];
-  if (encoded) {
-    try { return decodeURIComponent(encoded.trim()); } catch { /* 继续读取普通文件名。 */ }
-  }
-  const plain = header?.match(/;\s*filename=(?:"([^"]+)"|([^;]+))/i);
-  return (plain?.[1] ?? plain?.[2])?.trim() || labels.value.name;
-}
 async function download() {
   if (!job.value || job.value.status !== 'ready' || busy.value) return;
   busy.value = true; error.value = '';
@@ -105,7 +97,7 @@ async function download() {
   try {
     const { data, response } = await downloadExport({ path: { id: job.value.id }, parseAs: 'blob', throwOnError: true });
     if (!active || current !== serial) return;
-    downloadBlob(data, filename(response.headers.get('Content-Disposition')));
+    downloadBlob(data, downloadFilename(response.headers, labels.value.name));
   } catch (reason) {
     if (!active || current !== serial) return;
     if (reason instanceof ApiError && reason.status === 409) {

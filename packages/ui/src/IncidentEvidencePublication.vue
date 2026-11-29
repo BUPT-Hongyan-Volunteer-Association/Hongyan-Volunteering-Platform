@@ -2,15 +2,13 @@
 import { onScopeDispose, ref } from 'vue';
 import { ApiError, createCommand, publishSanitisedIncidentEvidence, type Incident } from '@hongyan/contracts';
 import EvidenceUpload from './EvidenceUpload.vue';
+import { evidenceOptions } from './files';
 import UiSelect from './UiSelect.vue';
 import { message, noAccess } from './usePageRead';
 
 const props = defineProps<{ incident: Incident }>();
 const emit = defineEmits<{ done: []; cancel: []; refresh: [message: string] }>();
-const originals = props.incident.evidence_file_ids ?? [];
-const sources = originals.map((id, index) => ({
-  value: id, label: props.incident.evidence_files?.find(file => file.id === id)?.name ?? '异常原件 ' + (index + 1),
-}));
+const sources = evidenceOptions(props.incident.evidence_file_ids, props.incident.evidence_files, '异常原件');
 const source = ref(sources[0]?.value ?? ''), files = ref([...(props.incident.student_visible_file_ids ?? [])]);
 const note = ref(''), busy = ref(false), uploading = ref(false), error = ref('');
 const command = createCommand();

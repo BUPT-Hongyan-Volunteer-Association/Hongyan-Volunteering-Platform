@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onScopeDispose, ref } from 'vue';
+import { computed, onScopeDispose, ref } from 'vue';
 import { downloadEvidence, type FileResource } from '@hongyan/contracts';
-import { downloadBlob } from './files';
+import { downloadBlob, downloadFilename, evidenceOptions } from './files';
 import { message, noAccess } from './usePageRead';
 
 const props = defineProps<{ ids?: string[]; files?: FileResource[]; label: string; removable?: boolean; disabled?: boolean }>();
@@ -9,10 +9,8 @@ const emit = defineEmits<{ remove: [id: string]; denied: [] }>();
 const downloading = ref(''), error = ref('');
 const controller = new AbortController();
 onScopeDispose(() => controller.abort());
-function filename(id: string, index: number) {
-  return props.files?.find(file => file.id === id)?.name ?? props.label + ' ' + (index + 1);
-}
-async function download(id: string, index: number) {
+const options = computed(() => evidenceOptions(props.ids, props.files, props.label));
+async function download(id: string, name: string) {
   if (downloading.value || props.disabled) return;
   downloading.value = id;
   error.value = '';
@@ -20,8 +18,7 @@ async function download(id: string, index: number) {
     const { data, response } = await downloadEvidence({ path: { id }, signal: controller.signal,
       parseAs: 'blob', throwOnError: true, cache: 'no-store' });
     if (!controller.signal.aborted && props.ids?.includes(id)) {
-      const encoded = response.headers.get('content-disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-      downloadBlob(data, encoded ? decodeURIComponent(encoded) : filename(id, index));
+      downloadBlob(data, downloadFilename(response.headers, name));
     }
   } catch (reason) {
     if (!controller.signal.aborted) {
@@ -33,14 +30,14 @@ async function download(id: string, index: number) {
 </script>
 
 <template>
-  <div v-if="ids?.length" class="evidence-files">
+  <div v-if="options.length" class="evidence-files">
     <ul :aria-label="label">
-      <li v-for="(id, index) in ids" :key="id">
-        <button type="button" class="compact" :disabled="disabled || !!downloading" @click="download(id, index)">
-          {{ downloading === id ? '正在下载' : '下载' }} {{ filename(id, index) }}
+      <li v-for="{ value: id, label: name } in options" :key="id">
+        <button type="button" class="compact" :disabled="disabled || !!downloading" @click="download(id, name)">
+          {{ downloading === id ? '正在下载' : '下载' }} {{ name }}
         </button>
         <button v-if="removable" type="button" class="compact" :disabled="disabled"
-          :aria-label="'移除 ' + filename(id, index)" @click="emit('remove', id)">移除</button>
+          :aria-label="'移除 ' + name" @click="emit('remove', id)">移除</button>
       </li>
     </ul>
     <p v-if="error" role="alert">{{ error }}</p>
