@@ -4,7 +4,7 @@ info:
   version: 1.2.5
   description: 鸿雁志愿服务平台现行接口契约。沿用/api/v1，本次校订后按本文件重新生成客户端。确认学生初始密码为学号后六位，首次登录强制改密。学号和班级均为十位数字，建档不含在校状态。时长以录入单为准，整数部分最多三位、最多一位小数。本轮聚焦平台搭建与功能实现，暂不考虑部署维护。业务字段、枚举及错误码使用snake_case，自动限制固定off。
     沿用：时长模板末列是否有违纪情况，时长与违规核实合并审批。规则未确定时正常审核时长，处罚固定未启用。按表头识别七列与兼容六列，不仅依赖文件名或版本号。
-  x-document-revision: 2026-11-27-r9
+  x-document-revision: 2026-11-30-r10
 servers:
 - url: /api/v1
   description: 同源相对路径，不指向已部署服务
@@ -578,6 +578,8 @@ paths:
     get:
       operationId: get_activity_group_image
       summary: 读取有权查看的版本使用的入群二维码
+      x-requirement: FR01
+      x-acceptance: [AC02, AC03, AC04]
       parameters:
       - in: path
         name: id
@@ -597,6 +599,8 @@ paths:
       summary: 主负责人删除尚未发布的草稿
       description: 按活动版本删除，保留审核与操作历史。待审核及已发布活动不能删除。
       tags: [活动]
+      x-requirement: FR01
+      x-acceptance: [AC02, AC03]
       x-roles: [organizer]
       parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -1575,6 +1579,8 @@ paths:
       operationId: list_activity_participants
       summary: 按学生查询活动人员，用于现场异常和通知选人
       tags: [名单]
+      x-requirement: FR02
+      x-acceptance: [AC02, AC05, AC09]
       parameters:
       - name: id
         in: path
@@ -1621,6 +1627,8 @@ paths:
       operationId: watch_activity_registrations
       summary: 订阅活动报名名单变更
       tags: [报名]
+      x-requirement: FR02
+      x-acceptance: [AC02, AC04]
       parameters:
       - $ref: '#/components/parameters/workspace_scope'
       - name: id
