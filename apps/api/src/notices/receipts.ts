@@ -22,8 +22,12 @@ export function receiptWhere(
   filters: ReceiptFilters,
 ): Prisma.NoticeReceiptWhereInput {
   const { status, follow_up_only } = filters;
+  // 补发拥有独立回执。只有当前源的待跟进范围包含补发，全部回执始终保留单次发送的快照。
+  const gathering = notice.notice_kind === 'gathering';
   return {
-    notice_id: notice.id,
+    ...(follow_up_only && gathering
+      ? { OR: [{ notice_id: notice.id }, { notice: { activity_id: notice.activity_id, source_notice_id: notice.id, is_current: true } }] }
+      : { notice_id: notice.id }),
     ...(status === 'unread' && { read_at: null }),
     ...(status === 'read' && { read_at: { not: null }, acknowledged_at: null }),
     ...(status === 'acknowledged' && { acknowledged_at: { not: null } }),
@@ -32,7 +36,7 @@ export function receiptWhere(
       attendanceKinds.includes(notice.notice_kind) && {
         student: {
           registrations: {
-            some: { activity_id: notice.activity_id, status: { in: activeRegistrationStatuses } },
+            some: { activity_id: notice.activity_id, status: gathering ? 'accepted' : { in: activeRegistrationStatuses } },
           },
         },
       }),

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -19,6 +20,7 @@ import type {
 import { activeRegistrationStatuses } from '@hongyan/contracts/activity';
 import type { Prisma } from '../generated/prisma/client.js';
 import { Database } from '../database.js';
+import { audit } from '../audit.js';
 import { BusinessError, denied, envelope, invalid, invisible, checkVersion, wrongState } from '../http.js';
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { validate } from '../validation.js';
@@ -93,7 +95,8 @@ export class NoticeController {
         requires_ack: true,
         OR: [
           { notice_kind: { notIn: attendanceKinds } },
-          { activity: { registrations: { some: { student_id, status: { in: activeRegistrationStatuses } } } } },
+          { notice_kind: 'change', activity: { registrations: { some: { student_id, status: { in: activeRegistrationStatuses } } } } },
+          { notice_kind: 'gathering', activity: { registrations: { some: { student_id, status: 'accepted' } } } },
         ],
       },
     };
@@ -142,7 +145,7 @@ export class NoticeController {
 
   private markReceipt(req: SessionRequest, notice_id: string, acknowledge: boolean) {
     const student_id = studentId(req.actor);
-    return this.workflow.run(req, null, 'self', async (tx) => {
+    return this.workflow.run(req, null, 'self', async (tx, _, actor) => {
       // 共享锁将确认与通知替代排序。回执行锁保证两次确认保留同一个首次时间。
       await tx.$queryRaw`SELECT 1 FROM notice n JOIN notice_receipt r ON n.id = r.notice_id
         WHERE n.id = ${notice_id}::uuid AND r.student_id = ${student_id}::uuid FOR SHARE OF n FOR UPDATE OF r`;
@@ -151,22 +154,58 @@ export class NoticeController {
       if (!receipt) invisible();
       if (acknowledge ? receipt.acknowledged_at : receipt.read_at)
         return noticeView(receipt.notice, receipt);
-      if (acknowledge && (receipt.follow_up_closed || !receipt.notice.is_current || !receipt.notice.requires_ack)) wrongState();
+      if (acknowledge) {
+        if (receipt.follow_up_closed || !receipt.notice.is_current || !receipt.notice.requires_ack) wrongState();
+        if (receipt.notice.notice_kind === 'gathering' && !await tx.registration.count({ where: {
+          student_id, activity_id: receipt.notice.activity_id, status: 'accepted',
+        } })) wrongState();
+      }
       const now = new Date();
       const updated = await tx.noticeReceipt.update({
         where,
         data: { read_at: receipt.read_at ?? now, ...(acknowledge && { acknowledged_at: now }) },
       });
+      await audit(tx, {
+        actor_id: actor.account_id, action: acknowledge ? 'acknowledge' : 'read',
+        resource_type: 'notice_receipt', resource_id: notice_id,
+        after: {
+          activity_id: receipt.notice.activity_id, student_id,
+          read_at: updated.read_at?.toISOString(), acknowledged_at: updated.acknowledged_at?.toISOString(),
+        },
+      });
       return noticeView(receipt.notice, updated);
     });
   }
 
+  @Get('organizer/activities/:id/current-gathering-notice')
+  @Header('Cache-Control', 'private, no-store')
+  async currentGathering(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const activity = await this.db.activity.findFirst({
+      where: { id, ...managedScope(req.actor) },
+      select: { notices: {
+        where: { notice_kind: 'gathering', source_notice_id: null, is_current: true },
+        orderBy: { information_version: 'desc' }, take: 1,
+      } },
+    });
+    if (!activity) invisible();
+    const [source] = activity.notices;
+    if (!source) throw new BusinessError(404, 'notice_not_found', '本活动尚无当前集合信息');
+    return envelope(noticeView(source));
+  }
+
   @Post('organizer/activities/:id/notices')
   publish(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) activity_id: string, @Body() body: unknown) {
-    return this.workflow.run(req, { activityId: activity_id }, 'manage', async (tx, _, actor) => {
+    return this.workflow.run(req, { activityId: activity_id }, 'manage', async (tx, activity, actor) => {
       const input = validate<NoticeInput>('notice_input', body);
       const title = input.title.trim(), content = input.body.trim();
       if (!title || !content) invalid(!title ? 'title' : 'body', '请填写通知标题和正文');
+      const gathering = input.notice_kind === 'gathering';
+      if (gathering) {
+        if (activity!.status !== 'published') wrongState();
+        if (input.recipient_mode !== 'accepted') invalid('recipient_mode', '集合信息接收人为已录取人员');
+      } else if (input.supersedes_id) {
+        invalid('supersedes_id', '普通通知不能替代集合信息');
+      }
       const requested = (input.recipient_student_ids ?? []).map(id => id.toLowerCase());
       const selected = [...new Set(requested)];
       const named = input.recipient_mode === 'selected';
@@ -195,15 +234,36 @@ export class NoticeController {
         throw new BusinessError(422, 'validation_error', '以下人员已不在有效报名名单：' +
           details.map(detail => detail.message).join('、'), details);
       }
-      if (!recipients.length) invalid('recipient_mode', '当前范围没有接收人，请调整范围');
-      const previous = await tx.notice.aggregate({
-        where: { activity_id, notice_kind: 'other', source_notice_id: null }, _max: { information_version: true },
+      if (!gathering && !recipients.length) invalid('recipient_mode', '当前范围没有接收人，请调整范围');
+      const previous = await tx.notice.findFirst({
+        where: { activity_id, notice_kind: input.notice_kind, source_notice_id: null },
+        orderBy: { information_version: 'desc' },
+        select: { id: true, information_version: true, is_current: true },
       });
+      const current = gathering && previous?.is_current ? previous : undefined;
+      if (gathering && current?.id !== input.supersedes_id?.toLowerCase())
+        throw new BusinessError(409, 'version_conflict', '当前集合信息已变化，请刷新后复核');
+      if (current) {
+        // retire_gathering 同时将此源已送达的补发标为历史。
+        await tx.notice.update({
+          where: { id: current.id }, data: { is_current: false, version: { increment: 1 } },
+        });
+      }
       const notice = await tx.notice.create({
         data: {
-          activity_id, title, body: content, notice_kind: 'other', requires_ack: input.requires_ack,
-          published_by: actor.account_id, information_version: (previous._max.information_version ?? 0) + 1,
-          receipts: { createMany: { data: recipients } },
+          activity_id, title, body: content, notice_kind: input.notice_kind, requires_ack: input.requires_ack,
+          published_by: actor.account_id, information_version: (previous?.information_version ?? 0) + 1,
+          supersedes_id: current?.id,
+          ...(recipients.length > 0 && { receipts: { createMany: { data: recipients } } }),
+        },
+      });
+      await audit(tx, {
+        actor_id: actor.account_id, action: current ? 'supersede' : 'publish',
+        resource_type: 'notice', resource_id: notice.id,
+        ...(current && { before: { source_notice_id: current.id, information_version: current.information_version } }),
+        after: {
+          activity_id, notice_kind: notice.notice_kind, information_version: notice.information_version,
+          requires_ack: notice.requires_ack, recipient_mode: input.recipient_mode, recipient_count: recipients.length,
         },
       });
       return { ...noticeView(notice), recipient_count: recipients.length };
@@ -296,7 +356,7 @@ export class NoticeController {
   @Post('admin/notification-events/:id/retry')
   @HttpCode(202)
   retry(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.workflow.run(req, null, 'review', async (tx) => {
+    return this.workflow.run(req, null, 'review', async (tx, _, actor) => {
       const { expected_version, reason } = validate<ReasonAction>('reason_action', body);
       if (!reason.trim()) invalid('reason', '请填写重试原因');
       await tx.$queryRaw`SELECT 1 FROM notification_event WHERE id = ${id}::uuid FOR UPDATE`;
@@ -314,6 +374,12 @@ export class NoticeController {
           last_retry_reason: reason.trim(),
           version: { increment: 1 },
         },
+      });
+      await audit(tx, {
+        actor_id: actor.account_id, action: 'retry', resource_type: 'notification_event', resource_id: id,
+        reason: reason.trim(),
+        before: { status: event.status, attempt_count: event.attempt_count, version: event.version },
+        after: { activity_id: event.activity_id, status: updated.status, version: updated.version },
       });
       return eventView(updated);
     });

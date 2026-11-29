@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import './notices.css';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import PublishNotice from './PublishNotice.vue';
 import { useRoute, useRouter } from 'vue-router';
-import { listActivityNotices, listNoticeReceipts, type ExportInput } from '@hongyan/contracts';
+import { ApiError, getCurrentGatheringNotice, listActivityNotices, listNoticeReceipts, type ExportInput } from '@hongyan/contracts';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
@@ -12,7 +12,7 @@ import ExportButton from '@hongyan/ui/ExportButton.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
-defineProps<{ writesPaused?: boolean }>();
+defineProps<{ writesPaused?: boolean; canPublishGathering: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
 const route = useRoute(),
   router = useRouter();
@@ -25,7 +25,29 @@ const listQuery = computed(() => ({
   notice_page: route.query.notice_page,
 }));
 const listPath = computed(() => '/managed/' + activityId.value + '/notices');
-const compose = computed(() => !item.value && route.query.compose === '1');
+const compose = computed(() => {
+  if (item.value) return;
+  if (route.query.compose === '1') return 'other';
+  return route.query.compose === 'gathering' ? 'gathering' : undefined;
+});
+const publishedId = ref('');
+function published(id: string) {
+  publishedId.value = id;
+  void router.replace({ path: listPath.value + '/' + id, query: { page: route.query.page } });
+}
+const { data: source, error: sourceError, refresh: readSource } = usePageRead(
+  () => [activityId.value, compose.value],
+  async signal => {
+    if (compose.value === 'other') return;
+    try {
+      return (await getCurrentGatheringNotice({ path: { id: activityId.value }, signal, throwOnError: true })).data.data;
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 404 && reason.body?.code === 'notice_not_found') return null;
+      throw reason;
+    }
+  },
+  () => emit('denied'),
+);
 
 const {
   data: listing,
@@ -60,7 +82,7 @@ const {
 );
 const current = computed(() => listing.value?.selected);
 const followUp = computed({
-  get: () => (route.query.receipts === 'all' || (!route.query.receipts && !current.value?.requires_ack) ? '0' : '1'),
+  get: () => (route.query.receipts === 'all' || (!route.query.receipts && (!current.value?.is_current || !current.value.requires_ack)) ? '0' : '1'),
   set: (value) => {
     void router.push({
       query: { ...listQuery.value, receipts: value === '0' ? 'all' : 'pending' },
@@ -121,10 +143,25 @@ async function reloadReceipts() {
   <section :class="{ 'reading-area': !item }">
     <div class="page-heading inline-actions">
       <h2>通知与回执</h2>
-      <RouterLink v-if="!compose" class="button primary" :to="{ path: listPath, query: { ...listQuery, compose: '1' } }">发布通知</RouterLink>
+      <div v-if="!compose" class="page-actions">
+        <RouterLink class="button primary" :to="{ path: listPath, query: { ...listQuery, compose: '1' } }">发布通知</RouterLink>
+        <RouterLink v-if="canPublishGathering && source !== undefined" class="button" :to="{ path: listPath, query: { ...listQuery, compose: 'gathering' } }">
+          {{ source ? '更新当前集合信息' : '发布集合信息' }}
+        </RouterLink>
+        <RouterLink v-if="source && source.id !== item" class="button" :to="{ path: listPath + '/' + source.id, query: listQuery }">
+          查看当前集合回执 · 第 {{ source.information_version }} 版
+        </RouterLink>
+      </div>
     </div>
-    <PublishNotice v-if="compose" :activity-id="activityId" :writes-paused="writesPaused"
-      @published="(id) => router.replace({ path: listPath + '/' + id, query: { page: route.query.page } })"
+    <p v-if="sourceError" role="alert">{{ sourceError }} <button @click="readSource()">重读当前集合信息</button></p>
+    <p v-else-if="compose === 'gathering' && canPublishGathering && source === undefined" role="status">正在读取当前集合信息…</p>
+    <p v-if="publishedId && publishedId === item" role="status">通知已发布</p>
+    <div v-if="compose === 'gathering' && !canPublishGathering">
+      <p role="status">仅已发布且尚未收尾的活动可发布集合信息</p>
+      <RouterLink class="button" :to="{ path: listPath, query: listQuery }">返回通知列表</RouterLink>
+    </div>
+    <PublishNotice v-else-if="compose" :key="compose" :activity-id="activityId" :writes-paused="writesPaused"
+      :gathering="compose === 'gathering'" :source="source" @refresh-source="readSource()" @published="published"
       @cancel="router.replace({ path: listPath, query: listQuery })" @denied="emit('denied')" />
     <p v-else-if="error" role="alert">{{ error }} <button @click="refresh()">重新读取</button></p>
     <p v-else-if="!listing" class="notice-loading" role="status">正在读取通知…</p>
@@ -140,6 +177,7 @@ async function reloadReceipts() {
             <div>
               <strong>{{ row.title }}</strong>
               <div class="meta-line">
+                <template v-if="row.notice_kind === 'gathering'">{{ row.source_notice_id ? '集合补发' : '集合信息' }} · </template>
                 {{ localDateTime(row.published_at) }} 发布 · 第 {{ row.information_version }} 版 ·
                 接收 {{ row.recipient_count }} 人
               </div>
@@ -179,7 +217,7 @@ async function reloadReceipts() {
           <p class="notice-body">{{ current.body }}</p>
           <h3>接收人回执</h3>
           <p v-if="receiptPage" class="receipt-summary">
-            接收 {{ current.recipient_count }} 人 · 待跟进 {{ receiptPage.pending }} 人
+            {{ current.notice_kind === 'gathering' && !current.source_notice_id ? '本版首发接收' : '接收' }} {{ current.recipient_count }} 人 · 待跟进 {{ receiptPage.pending }} 人
           </p>
           <div class="row-actions">
             <UiSelect
@@ -187,7 +225,7 @@ async function reloadReceipts() {
               v-model="followUp"
               :options="[
                 { value: '1', label: '待跟进' },
-                { value: '0', label: '全部接收人' },
+                { value: '0', label: current.notice_kind === 'gathering' && !current.source_notice_id ? '本版首发接收人' : '全部接收人' },
               ]"
             />
             <button :disabled="loading" @click="reloadReceipts">刷新回执</button>

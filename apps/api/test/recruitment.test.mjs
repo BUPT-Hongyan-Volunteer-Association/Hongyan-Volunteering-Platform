@@ -118,16 +118,9 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     b = success(await apply(bob), 201).items[0];
   const originalId = a.id;
   const helperStudent = await db.student.findUniqueOrThrow({ where: { student_no: '0000000004' } });
-  const source = await db.notice.create({
-    data: {
-      activity_id: id,
-      title: '集合',
-      body: '南门',
-      notice_kind: 'gathering',
-      information_version: 3,
-      receipts: { create: { student_id: helperStudent.id } },
-    },
-  });
+  const gathering = { title: '集合', body: '南门', notice_kind: 'gathering', requires_ack: true, recipient_mode: 'accepted' };
+  const source = success(await write(owner, '/organizer/activities/' + id + '/notices', gathering), 201);
+  assert.equal(source.recipient_count, 1);
   await t.test('本人撤回、窗口内原 ID 重提及关闭窗口后批量办理', async () => {
     const url = '/me/registrations/' + a.id + '/withdraw';
     assert.equal((await write(bob, url, { expected_version: a.version })).status, 404);
@@ -231,7 +224,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal(all.length, 2);
     const current = success(await inbox('&unacknowledged_only=true')).items;
     assert.equal(current.length, 1);
-    assert.ok(all.every((n) => n.source_notice_id === source.id && n.information_version === 3));
+    assert.ok(all.every((n) => n.source_notice_id === source.id && n.information_version === source.information_version));
     assert.equal(await db.noticeReceipt.count({ where: { notice_id: source.id } }), 1);
     const event = await db.notice.findUniqueOrThrow({ where: { id: current[0].id } });
     await db.notificationEvent.update({ where: { id: event.source_event_id }, data: { status: 'pending' } });
@@ -356,8 +349,8 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       activity_code: 'RECRUIT-CANCEL', status: 'published', working_revision: 1, published_revision: 1,
       members: { create: { account_id: createdBy, member_role: 'owner' } },
       revisions: { create: { revision: 1, revision_state: 'approved', content, created_by: createdBy } },
-      notices: { create: { title: '集合', body: '北门', notice_kind: 'gathering' } },
     } });
+    success(await write(owner, '/organizer/activities/' + next.id + '/notices', gathering), 201);
     const form = success(await write(alice, '/activities/' + next.id + '/registrations', {}), 201).items[0];
     success(await write(owner, '/organizer/registrations/' + form.id + '/decision', { decision: 'accepted', expected_version: form.version }));
     const exited = await db.registration.create({ data: { activity_id: next.id, student_id: b.student_id, status: 'exited' } });
@@ -375,6 +368,10 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal(events.length, won ? 2 : 1);
     assert.ok(events.every(e => e.status === 'superseded'));
     assert.equal(success(await alice.request('/me/notices?notice_kind=gathering&activity_id=' + next.id)).total, 0);
+    const [decision] = success(await alice.request('/me/notices?notice_kind=result&activity_id=' + next.id)).items;
+    assert.match(decision.body, /已被录取.*活动已取消/);
+    assert.doesNotMatch(decision.body, /按时参加活动/);
+    assert.equal(decision.requires_ack, true);
     const results = success(await bob.request('/me/notices?notice_kind=result&activity_id=' + next.id));
     assert.equal(results.total, 1);
     assert.match(results.items[0].body, won ? /已批准/ : /已取消/);
@@ -509,6 +506,10 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const acceptedRows = success(await write(owner,'/organizer'+path+'/registration-decisions',{
       decision:'accepted',items:picked.map(r=>({registration_id:r.id,expected_version:r.version})),
     })).items;
+    const batchSource = success(await write(owner, '/organizer' + path + '/notices', gathering), 201);
+    assert.equal(batchSource.recipient_count, 1);
+    const pendingGathering = async () => success(await alice.request('/me/notices?activity_id=' + batch.id +
+      '&notice_kind=gathering&unacknowledged_only=true')).items;
     const quit = success(await request(alice,'exit',acceptedRows[0]),201);
     assert.equal(success(await alice.request('/me/exit-requests?registration_id='+acceptedRows[1].id)).total,0);
     success(await finish(owner,'exit',quit,'approved'));
@@ -516,6 +517,29 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal(afterExit.my_registrations.find(r=>r.id===acceptedRows[1].id).status,'accepted');
     assert.ok(!Object.hasOwn(afterExit, 'my_registration_status'));
     assert.ok(afterExit.group_join_instructions);
+    assert.deepEqual((await pendingGathering()).map(row => row.id), [batchSource.id]);
+    const lastExit = success(await request(alice, 'exit', acceptedRows[1]), 201);
+    success(await finish(owner, 'exit', lastExit, 'approved'));
+    assert.equal((await pendingGathering()).length, 0);
+    const restore = success(await request(alice, 'restoration', await registration(acceptedRows[1])), 201);
+    success(await finish(owner, 'restoration', restore, 'approved'));
+    await worker.drain();
+    const [supplement] = await pendingGathering();
+    assert.equal(supplement.source_notice_id, batchSource.id);
+    assert.equal(supplement.information_version, batchSource.information_version);
+    const receiptPath = '/organizer/notices/' + batchSource.id + '/receipts';
+    const pendingReceipt = success(await owner.request(receiptPath + '?follow_up_only=true'));
+    assert.deepEqual(pendingReceipt.items.map(row => row.notice_id), [supplement.id]);
+    assert.deepEqual(success(await owner.request(receiptPath)).items.map(row => row.notice_id), [batchSource.id]);
+    const confirmed = success(await write(alice, '/me/notices/' + supplement.id + '/ack'));
+    assert.equal(success(await owner.request(receiptPath + '?follow_up_only=true')).total, 0);
+    const updatedSource = success(await write(owner, '/organizer' + path + '/notices', {
+      ...gathering, body: '西门', supersedes_id: batchSource.id,
+    }), 201);
+    assert.deepEqual((await pendingGathering()).map(row => row.id), [updatedSource.id]);
+    const retired = success(await alice.request('/me/notices?notice_id=' + supplement.id)).items[0];
+    assert.equal(retired.is_current, false);
+    assert.equal(retired.acknowledged_at, confirmed.acknowledged_at);
   });
 
   await t.test('9个录取加6个候补，两个学生竞争第15份有效报名，满项使多项提交全部回滚', async () => {

@@ -13,7 +13,8 @@ type Publication = {
   body: string;
   recipients: string[];
   published_by: string | null;
-  source_revision: number;
+  source_revision: number | null;
+  requires_ack?: boolean;
   base_revision?: number;
 };
 
@@ -27,6 +28,8 @@ function dueAt(now: Date) {
     OR: [{ next_retry_at: null }, { next_retry_at: { lte: now } }],
   };
 }
+
+type DeliveryActivity = { published_revision: number | null; status: string };
 
 const resultTexts = {
   accepted: '已被录取',
@@ -112,7 +115,7 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
     if (!activity_id) throw new DeliveryError('通知事件缺少活动标识');
     await this.db.$transaction(async (tx) => {
       // 审批与投递共用活动锁，版本号和当前通知随回执一起提交。
-      const [activity] = await tx.$queryRaw<{ published_revision: number | null; status: string }[]>`
+      const [activity] = await tx.$queryRaw<DeliveryActivity[]>`
         SELECT published_revision, status FROM activity WHERE id = ${activity_id}::uuid FOR UPDATE`;
       const existing = await tx.notice.findUnique({
         where: { source_event_id: event.id },
@@ -120,9 +123,8 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
       });
       let status = 'delivered';
       if (!existing) {
-        const obsoleteGathering = event.event_type === 'gathering_supplement' && activity?.status !== 'published';
-        status = activity?.published_revision && !obsoleteGathering
-          ? await this.publish(tx, event, activity_id, activity.published_revision, now)
+        status = activity
+          ? await this.publish(tx, event, activity_id, activity, now)
           : 'superseded';
       }
       const done = await tx.notificationEvent.updateMany({
@@ -143,10 +145,11 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
     tx: Tx,
     event: NotificationEvent,
     activity_id: string,
-    published: number,
+    activity: DeliveryActivity,
     now: Date,
   ) {
     if (event.event_type === 'gathering_supplement') {
+      if (activity.status !== 'published') return 'superseded';
       const payload = event.payload;
       if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
           typeof payload.source_notice_id !== 'string' || typeof payload.student_id !== 'string' ||
@@ -177,18 +180,27 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
     }
     const change = event.event_type === 'activity_changed';
     const hour = hourNoticeKind(event.event_type);
-    if (!change && !hour && !['registration_decided', 'request_decided'].includes(event.event_type))
-      throw new DeliveryError('未知的通知事件类型');
-    const notice_kind = hour ?? (change ? 'change' : 'result');
+    const terminal = event.event_type === 'activity_cancelled' ? 'cancelled'
+      : event.event_type === 'activity_completed' ? 'completed' : null;
+    const notice_kind = hour ?? (terminal === 'cancelled' ? 'cancellation' : change ? 'change' : 'result');
     const previous = await tx.notice.findFirst({
       where: { activity_id, notice_kind, source_notice_id: null },
       orderBy: { information_version: 'desc' },
       select: { id: true, is_current: true, information_version: true, source_revision: true, base_revision: true },
     });
-    const publication = hour ? await hourPublication(tx, event, published) : change
-      ? await changePublication(tx, event, activity_id, published, previous)
-      : await resultPublication(tx, event, activity_id, published);
-    if (hour && !publication) throw new DeliveryError('时长通知缺少正文或接收人');
+    const published = activity.published_revision;
+    let publication: Publication | null;
+    if (terminal) {
+      if (activity.status !== terminal) return 'superseded';
+      publication = terminalPublication(event, activity_id, published, terminal);
+    } else if (published === null) return 'superseded';
+    else if (hour) {
+      publication = await hourPublication(tx, event, published);
+      if (!publication) throw new DeliveryError('时长通知缺少正文或接收人');
+    } else if (change) publication = await changePublication(tx, event, activity_id, published, previous);
+    else if (['registration_decided', 'request_decided'].includes(event.event_type))
+      publication = await resultPublication(tx, event, activity_id, published, activity.status);
+    else throw new DeliveryError('未知的通知事件类型');
     if (!publication) return 'superseded';
 
     if (change && previous?.is_current) {
@@ -235,6 +247,29 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
     if (written.count === 0)
       this.logger.warn(`通知事件已被接管，放弃失败回写 event=${event.id} version=${event.version}`);
   }
+}
+
+function terminalPublication(
+  event: NotificationEvent, activity_id: string, revision: number | null, terminal: 'completed' | 'cancelled',
+): Publication {
+  const payload = event.payload;
+  if (event.resource_id !== activity_id || !payload || typeof payload !== 'object' || Array.isArray(payload) ||
+      typeof payload.activity_title !== 'string' || !payload.activity_title.trim() ||
+      !Array.isArray(payload.recipient_student_ids) ||
+      !payload.recipient_student_ids.every((id): id is string => typeof id === 'string' && !!id.trim()) ||
+      (payload.actor_id != null && typeof payload.actor_id !== 'string'))
+    throw new DeliveryError('活动收尾事件缺少有效活动或接收人快照');
+  const title = payload.activity_title;
+  const cancelled = terminal === 'cancelled';
+  return {
+    title: title + (cancelled ? '已取消' : '已结束'),
+    body: cancelled ? `「${title}」已取消，请勿按原安排前往。请确认收到`
+      : `「${title}」已结束，活动结束时尚未处理的报名不再办理。可在「我的报名」查看原报名记录`,
+    recipients: [...new Set(payload.recipient_student_ids.map(id => id.toLowerCase()))],
+    requires_ack: cancelled,
+    published_by: payload.actor_id ?? null,
+    source_revision: revision,
+  };
 }
 
 async function changePublication(
@@ -312,7 +347,7 @@ async function changePublication(
 const requestResults = { approved: '已批准', rejected: '已驳回', cancelled: '因活动取消或结束已取消' };
 
 async function resultPublication(
-  tx: Tx, event: NotificationEvent, activity_id: string, published: number,
+  tx: Tx, event: NotificationEvent, activity_id: string, published: number, activityStatus: string,
 ): Promise<Publication | null> {
   const p = event.payload;
   if (!p || typeof p !== 'object' || Array.isArray(p) || typeof p.student_id !== 'string' ||
@@ -345,9 +380,15 @@ async function resultPublication(
   if (!current) return null;
   const result = resultTexts[p.status as keyof typeof resultTexts];
   const subject = current.item_label ? activityTitle + ' · ' + current.item_label : activityTitle;
-  const body = p.status === 'accepted'
-    ? `恭喜，你${result}：「${subject}」。请确认收到，并按时参加活动`
-    : `「${subject}」的报名结果：你${result}。请在活动详情页查看后续安排`;
+  let body: string;
+  if (activityStatus === 'cancelled' || activityStatus === 'completed') {
+    const state = activityStatus === 'cancelled' ? '已取消' : '已结束';
+    body = `「${subject}」当时的报名结果：你${result}。活动${state}，请确认收到报名结果`;
+  } else if (p.status === 'accepted') {
+    body = `恭喜，你${result}：「${subject}」。请确认收到，并按时参加活动`;
+  } else {
+    body = `「${subject}」的报名结果：你${result}。请在活动详情页查看后续安排`;
+  }
   return { ...base, title: activityTitle + '报名结果', body: p.decision_reason ? body + '\n说明：' + p.decision_reason : body };
 }
 

@@ -122,7 +122,7 @@ test('站内通知、确认回执与事件队列', async (t) => {
     const key = randomUUID();
     const send = (fields, token) => owner.write('POST', path, { ...content, ...fields }, token);
     assert.equal((await ownerB.write('POST', path, content)).status, 404);
-    assert.equal((await send({ notice_kind: 'gathering' })).status, 422);
+    assert.equal((await send({ notice_kind: 'gathering', recipient_mode: 'all_applicants' })).status, 422);
     assert.equal((await send({ supersedes_id: randomUUID() })).status, 422);
     const [first, replay] = await Promise.all([send({}, key), send({}, key)]);
     assert.equal(first.status, 201);
@@ -131,12 +131,78 @@ test('站内通知、确认回执与事件队列', async (t) => {
     const second = await studentRow('0000000004');
     assert.equal((await send({ recipient_mode: 'selected', recipient_student_ids: [second.id] })).status, 422);
     await db.registration.create({ data: { activity_id: a.id, student_id: second.id, status: 'waitlisted' } });
+    const named = await send({ recipient_mode: 'selected', recipient_student_ids: [second.id], requires_ack: false });
+    assert.equal(named.data.recipient_count, 1);
+    assert.equal((await receipts(named.data.id)).items[0].student_id, second.id);
     const all = await send({ recipient_mode: 'all_applicants', requires_ack: false });
     assert.equal(all.data.recipient_count, 2);
     assert.equal((await inbox(student, 'activity_id=' + a.id + '&unacknowledged_only=true')).items[0].id, first.data.id);
     await db.registration.updateMany({ where: { activity_id: a.id }, data: { status: 'withdrawn' } });
     assert.equal((await send({})).status, 422);
     assert.equal((await receipts(all.data.id)).total, 2);
+  });
+
+  await t.test('集合源按活动隔离，并发换版只产生一份新快照，迟到补发不复活旧版', async () => {
+    const a = await publish('集合换版'), another = await publish('另一活动', []);
+    const path = '/organizer/activities/' + a.id, current = path + '/current-gathering-notice';
+    const readCurrent = (client) => client.request(current);
+    assert.equal((await readCurrent(owner)).code, 'notice_not_found');
+    assert.equal((await owner.request(current + '-unknown')).code, 'not_found');
+    const content = { title: '集合', body: '北门', notice_kind: 'gathering', recipient_mode: 'accepted', requires_ack: true };
+    const send = (client, body, key) => client.write('POST', path + '/notices', body, key);
+    const key = randomUUID(), first = await send(owner, content, key);
+    assert.equal(first.status, 201);
+    const source = first.data;
+    assert.equal(source.recipient_count, 1);
+    assert.equal(source.information_version, 1);
+    assert.deepEqual(await send(owner, content, key), first);
+    assert.equal((await readCurrent(ownerB)).status, 404);
+    assert.equal((await readCurrent(student)).status, 403);
+    assert.equal((await readCurrent(teacher)).data.id, source.id);
+    assert.equal((await owner.request('/organizer/activities/' + another.id + '/current-gathering-notice')).code, 'notice_not_found');
+    assert.equal((await owner.write('POST', '/organizer/activities/' + another.id + '/notices',
+      { ...content, supersedes_id: source.id })).code, 'version_conflict');
+    assert.equal((await send(owner, content)).code, 'version_conflict');
+    const ack = await student.write('POST', '/me/notices/' + source.id + '/ack');
+    assert.ok(ack.data.acknowledged_at);
+    const application = await other.write('POST', '/activities/' + a.id + '/registrations', {});
+    assert.equal(application.status, 201);
+    const [form] = application.data.items;
+    const decide = await owner.write('POST', '/organizer/registrations/' + form.id + '/decision', {
+      decision: 'accepted', expected_version: form.version,
+    });
+    assert.equal(decide.status, 200);
+    const delayed = await db.notificationEvent.findFirstOrThrow({ where: {
+      event_type: 'gathering_supplement', resource_id: form.id,
+    } });
+    const contenders = [owner, teacher], keys = contenders.map(() => randomUUID());
+    const bodies = contenders.map((_, i) => ({ ...content, body: '新地点' + i, supersedes_id: source.id }));
+    const attempts = await Promise.all(contenders.map((client, i) => send(client, bodies[i], keys[i])));
+    assert.deepEqual(attempts.map(r => r.status).sort(), [201, 409]);
+    const winner = attempts.findIndex(r => r.status === 201), next = attempts[winner].data;
+    assert.equal(attempts[1 - winner].code, 'version_conflict');
+    assert.deepEqual(await send(contenders[winner], bodies[winner], keys[winner]), attempts[winner]);
+    assert.equal(next.supersedes_id, source.id);
+    assert.equal(next.information_version, 2);
+    assert.equal(next.recipient_count, 2);
+    const readBack = (await readCurrent(owner)).data;
+    assert.deepEqual([readBack.id, readBack.body, readBack.information_version], [next.id, bodies[winner].body, 2]);
+    await worker.drain();
+    assert.equal((await eventById(delayed.id)).status, 'superseded');
+    for (const person of [student, other]) {
+      const pending = await inbox(person, 'notice_kind=gathering&unacknowledged_only=true&activity_id=' + a.id);
+      assert.deepEqual(pending.items.map(n => n.id), [next.id]);
+    }
+    assert.equal((await receipts(source.id)).items[0].acknowledged_at, ack.data.acknowledged_at);
+    assert.equal((await receipts(source.id, 'follow_up_only=true')).total, 0);
+    const audit = async id => (await teacher.request('/admin/audit-events?resource_id=' + id)).data.items;
+    const oldEvents = await audit(source.id);
+    assert.deepEqual(oldEvents.map(e => e.action).sort(), ['acknowledge', 'publish']);
+    assert.ok(oldEvents.every(e => JSON.parse(e.after).activity_id === a.id && e.actor_id));
+    const updated = await audit(next.id);
+    assert.equal(updated.length, 1);
+    assert.equal(updated[0].action, 'supersede');
+    assert.equal(JSON.parse(updated[0].before).source_notice_id, source.id);
   });
 
   await t.test('审批快照、重复投递、本人读写与活动管理范围', async () => {
@@ -257,10 +323,14 @@ test('站内通知、确认回执与事件队列', async (t) => {
     assert.equal(await db.notice.count({ where: { activity_id: a.id, is_current: true } }), 0);
   });
 
-  await t.test('按 1/2/5/15/30 分钟重试，人工重试校验版本和原因并复用原事件', async () => {
-    const a = await publish('退避');
-    await a.amend({ location: '乙' });
-    const { id } = await a.event(2);
+  await t.test('终态快照投递按 1/2/5/15/30 分钟重试，后台重新排队复用原事件', async () => {
+    const a = await publish('收尾退避', []);
+    const studentId = (await studentRow('0000000001')).id;
+    await db.activity.update({ where: { id: a.id }, data: { status: 'cancelled' } });
+    const { id } = await db.notificationEvent.create({ data: {
+      activity_id: a.id, resource_id: a.id, event_type: 'activity_cancelled', event_key: 'activity_cancelled:' + a.id,
+      payload: { activity_title: '冻结的活动名', recipient_student_ids: [studentId, studentId] },
+    } });
     const failing = new NoticeWorker(db);
     failing.deliver = async () => {
       throw new Error('模拟投递失败');
@@ -294,7 +364,65 @@ test('站内通知、确认回执与事件队列', async (t) => {
     assert.equal(result.data.attempt_count, 0);
     await worker.drain();
     assert.equal((await eventById(id)).last_retry_reason, '已复核');
-    assert.equal((await a.current()).source_event_id, id);
+    const query = 'notice_kind=cancellation&activity_id=' + a.id;
+    const cancelled = await inbox(student, query);
+    assert.equal(cancelled.total, 1);
+    assert.match(cancelled.items[0].title, /冻结的活动名/);
+    assert.equal(cancelled.items[0].requires_ack, true);
+    assert.equal((await inbox(other, query)).total, 0);
+    assert.equal((await student.write('POST', '/me/notices/' + cancelled.items[0].id + '/ack')).status, 200);
+    assert.equal((await receipts(cancelled.items[0].id, 'follow_up_only=true')).total, 0);
+    assert.equal((await retry({ expected_version: (await eventById(id)).version, reason: '重复发放' })).status, 409);
+    await db.notificationEvent.update({ where: { id }, data: { status: 'pending' } });
+    await worker.drain();
+    assert.equal((await inbox(student, query)).total, 1);
+    const log = (await teacher.request('/admin/audit-events?resource_id=' + id)).data.items;
+    assert.equal(log.filter(e => e.action === 'retry' && e.reason === '已复核' && JSON.parse(e.after).activity_id === a.id).length, 1);
+  });
+
+  await t.test('活动结束关闭集合催办、保留原回执，结束消息只投递给快照内学生', async () => {
+    const a = await publish('收尾范围'), path = '/organizer/activities/' + a.id;
+    const published = await owner.write('POST', path + '/notices', {
+      title: '集合', body: '北门', notice_kind: 'gathering', recipient_mode: 'accepted', requires_ack: true,
+    });
+    assert.equal(published.status, 201);
+    const source = published.data.id, received = '/me/notices/' + source;
+    const read = await student.write('POST', received + '/read');
+    assert.ok(read.data.read_at);
+    const { id: target } = await studentRow('0000000004');
+    await db.activity.update({ where: { id: a.id }, data: { status: 'completed' } });
+    assert.equal((await receipts(source, 'follow_up_only=true')).total, 0);
+    assert.equal((await receipts(source)).items[0].read_at, read.data.read_at);
+    assert.equal((await owner.request(path + '/current-gathering-notice')).data.id, source);
+    assert.equal((await student.write('POST', received + '/ack')).status, 409);
+    const event = await db.notificationEvent.create({ data: {
+      activity_id: a.id, resource_id: a.id, event_type: 'activity_completed', event_key: 'activity_completed:' + a.id,
+      payload: { activity_title: '冻结的结束标题', recipient_student_ids: [target] },
+    } });
+    await worker.drain();
+    const records = (await teacher.request('/admin/notification-events?id=' + event.id)).data;
+    assert.equal(records.items[0].status, 'delivered');
+    assert.equal(records.items[0].resource_id, a.id);
+    const query = 'activity_id=' + a.id + '&notice_kind=result';
+    assert.equal((await inbox(student, query)).total, 0);
+    const results = await inbox(other, query);
+    assert.equal(results.total, 1);
+    assert.equal(results.items[0].requires_ack, false);
+    assert.match(results.items[0].title + results.items[0].body, /已结束/);
+  });
+
+  await t.test('未公开草稿的取消事件可按空接收快照结案', async () => {
+    const created = await owner.write('POST', '/organizer/activities', { title: '取消草稿' });
+    assert.equal(created.status, 201);
+    const id = created.data.id;
+    await db.activity.update({ where: { id }, data: { status: 'cancelled' } });
+    const event = await db.notificationEvent.create({ data: {
+      activity_id: id, resource_id: id, event_type: 'activity_cancelled', event_key: 'activity_cancelled:' + id,
+      payload: { activity_title: '取消草稿', recipient_student_ids: [] },
+    } });
+    await worker.drain();
+    assert.equal((await eventById(event.id)).status, 'delivered');
+    assert.equal(await db.notice.count({ where: { activity_id: id } }), 0);
   });
 
   await t.test('不认识的申请种类和报名决定进入失败队列，不生成通知', async () => {
