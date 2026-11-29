@@ -1,5 +1,5 @@
-import type { ActivitySchedule, ScheduleSlot } from '@hongyan/contracts/types';
-import { localDate } from '@hongyan/contracts/activity';
+import type { ActivitySchedule } from '@hongyan/contracts/types';
+import { occurrences } from '@hongyan/contracts/activity';
 import { invalid } from '../http.js';
 
 const day = 86_400_000;
@@ -8,58 +8,6 @@ export function parseCalendarDate(value: unknown): Date | null {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return null;
   const date = new Date(value + 'T00:00:00Z');
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value + 'T') ? date : null;
-}
-
-export function* occurrences(
-  schedule: ActivitySchedule,
-  weeklyWindow?: { from: number; to: number },
-): Generator<{ slot: ScheduleSlot; field: string }> {
-  if (schedule.schedule_type === 'date_range') {
-    const { duration_start_date: start, duration_end_date: end } = schedule;
-    if (start && end)
-      yield {
-        field: 'schedule',
-        slot: {
-          starts_at: start + 'T00:00:00+08:00',
-          ends_at: new Date(Date.parse(end + 'T00:00:00+08:00') + day).toISOString(),
-        },
-      };
-    return;
-  }
-  if (schedule.schedule_type === 'continuous') {
-    yield { slot: schedule, field: 'schedule' };
-    return;
-  }
-  if (schedule.schedule_type === 'custom') {
-    for (const [i, slot] of schedule.slots.entries()) yield { slot, field: 'schedule.slots.' + i };
-    return;
-  }
-  for (const [i, slot] of (schedule.additional_slots ?? []).entries())
-    yield { slot, field: 'schedule.additional_slots.' + i };
-  let firstDay = Date.parse(schedule.duration_start_date);
-  let lastDay = Date.parse(schedule.duration_end_date);
-  if (weeklyWindow) {
-    // 周规则允许次日结束，窗口首日需一并检查前一天开始的服务。
-    firstDay = Math.max(firstDay, Date.parse(localDate(weeklyWindow.from)) - day);
-    lastDay = Math.min(lastDay, Date.parse(localDate(weeklyWindow.to - 1)));
-  }
-  const excluded = new Set(schedule.excluded_dates);
-  for (let t = firstDay; t <= lastDay; t += day) {
-    const date = new Date(t);
-    const localDay = date.toISOString().slice(0, 10);
-    if (excluded.has(localDay)) continue;
-    for (const [i, rule] of schedule.weekly_slots.entries()) {
-      if (rule.weekday !== (date.getUTCDay() || 7)) continue;
-      const endDay = new Date(t + rule.end_day_offset * day).toISOString().slice(0, 10);
-      yield {
-        field: 'schedule.weekly_slots.' + i,
-        slot: {
-          starts_at: localDay + 'T' + rule.start_time + '+08:00',
-          ends_at: endDay + 'T' + rule.end_time + '+08:00',
-        },
-      };
-    }
-  }
 }
 
 export function* servicePeriods(schedule: ActivitySchedule | undefined, from: number, to: number) {

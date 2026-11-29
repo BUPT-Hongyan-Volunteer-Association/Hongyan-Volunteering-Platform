@@ -1,4 +1,4 @@
-import { activityBounds } from '@hongyan/contracts/activity';
+import { activityBounds, lastServiceEnd } from '@hongyan/contracts/activity';
 import type { Activity as View, ActivityInput } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Actor } from '../auth/session.guard.js';
@@ -69,6 +69,13 @@ export function workingRevision(
   return publishedRevision(row) ?? latest;
 }
 
+function registrationPhase(input: ActivityInput, now: number, end: number | undefined) {
+  if (!input.registration_opens_at || !input.registration_closes_at) return 'unavailable';
+  if (now >= Date.parse(input.registration_closes_at) || now >= (end ?? Infinity))
+    return 'closed';
+  return now < Date.parse(input.registration_opens_at) ? 'not_open' : 'open';
+}
+
 export function project(
   row: PageRow,
   scope: 'working' | 'published' | 'public' | 'public-detail',
@@ -79,9 +86,18 @@ export function project(
   const rev = scope === 'working' ? workingRevision(row) : published;
   if (!rev) return null;
   const input = rev.content as unknown as ActivityInput;
-  const schedule = (published?.content as unknown as ActivityInput | undefined)?.schedule;
-  const t = now.getTime();
-  const bounds = activityBounds(schedule);
+  let is_ongoing = false;
+  let registration_phase: View['registration_phase'] = 'unavailable';
+  if (row.status === 'published') {
+    const schedule = (published?.content as unknown as ActivityInput | undefined)?.schedule;
+    const t = now.getTime();
+    const bounds = activityBounds(schedule);
+    const publishedEnd = lastServiceEnd(schedule, bounds?.end);
+    is_ongoing = !!bounds && bounds.start <= t && publishedEnd !== undefined && t < publishedEnd;
+    const selectedEnd = rev === published ? publishedEnd : lastServiceEnd(input.schedule);
+    registration_phase = registrationPhase(input, t, selectedEnd);
+  }
+  const pendingReview = management ? row.reviews.find(review => review.status === 'pending') : undefined;
   const item: View = {
     ...input,
     id: row.id,
@@ -90,22 +106,14 @@ export function project(
     status: row.status as View['status'],
     owner_display_name: row.members[0].account.display_name,
     owner_account_id: row.members[0].account_id,
-    registration_phase:
-      row.status !== 'published' || !input.registration_opens_at || !input.registration_closes_at
-        ? 'unavailable'
-        : t < Date.parse(input.registration_opens_at)
-          ? 'not_open'
-          : t < Date.parse(input.registration_closes_at)
-            ? 'open'
-            : 'closed',
+    registration_phase,
     schedule_revision: rev.revision,
     revision_state: rev.revision_state as View['revision_state'],
     state_evaluated_at: now.toISOString(),
-    is_ongoing:
-      row.status === 'published' && !!bounds && bounds.start <= t && t < bounds.end,
+    is_ongoing,
     ...(management && {
-      has_pending_review: row.reviews.some((r) => r.status === 'pending'),
-      current_review_id: row.reviews.find((r) => r.status === 'pending')?.id,
+      has_pending_review: pendingReview !== undefined,
+      current_review_id: pendingReview?.id,
     }),
     ...(row.published_revision !== null && { published_revision: row.published_revision }),
   };

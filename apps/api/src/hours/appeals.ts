@@ -1,4 +1,5 @@
 import type { Appeal, AppealDecision, AppealInput, HourRekeyItem } from '@hongyan/contracts/types';
+import { publicActivityStatuses } from '../activities/filters.js';
 import { parseCalendarDate } from '../activities/schedule.js';
 import { checkVersion, wrongState, BusinessError, invalid, invisible } from '../http.js';
 import { type Tx } from '../database.js';
@@ -52,6 +53,20 @@ export async function appealActivity(tx: Tx, input: AppealInput, actor: Actor) {
   return invisible();
 }
 
+export function appealActivityScope(student_id: string): Prisma.ActivityWhereInput {
+  return {
+    deleted_at: null, published_revision: { not: null },
+    OR: [
+      { status: { in: publicActivityStatuses } },
+      { status: 'archived', OR: [
+        { registrations: { some: { student_id, status: 'accepted' } } },
+        { attendance: { some: { student_id, status: { in: ['late', 'unregistered_participation'] }, cleared_at: null } } },
+        { hour_records: { some: { student_id, status: 'current', ...approvedOrigin } } },
+      ] },
+    ],
+  };
+}
+
 export async function createAppeal(tx: Tx, input: AppealInput, actor: Actor, now: Date) {
   const student_id = studentId(actor);
   const description = input.description.trim();
@@ -63,9 +78,7 @@ export async function createAppeal(tx: Tx, input: AppealInput, actor: Actor, now
     const day = parseCalendarDate(input.service_date);
     if (!day || input.service_date! > beijingDay(now)) invalid('service_date', '请选择有效且非未来的服务日期');
     const published = await tx.activity.findFirst({
-      where: { id: input.activity_id, OR: [
-        { published_revision: { not: null } }, { registrations: { some: { student_id, status: 'accepted' } } },
-      ] },
+      where: { id: input.activity_id, ...appealActivityScope(student_id) },
       select: { id: true },
     }) ?? invisible();
     resource = { activity_id: published.id, service_date: day };

@@ -1,5 +1,7 @@
-import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import type { AppealDecision, AppealInput } from '@hongyan/contracts/types';
+import { publicActivityStatuses } from '../activities/filters.js';
+import { activityPage } from '../activities/list.js';
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
@@ -7,7 +9,7 @@ import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { denied, envelope, invalid, invisible } from '../http.js';
-import { appealActivity, appealInclude, appealViews, createAppeal, decideAppeal } from './appeals.js';
+import { appealActivity, appealActivityScope, appealInclude, appealViews, createAppeal, decideAppeal } from './appeals.js';
 
 type QueryValues = Record<string, string>;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -23,6 +25,17 @@ export class HourAppealsController {
     if (input.target_type === 'restriction') invalid('target_type', '当前未启用限制规则');
     return this.workflow.run(req, { activityIds: (tx) => appealActivity(tx, input, req.actor) }, 'self',
       (tx, _, actor) => createAppeal(tx, input, actor, req.receivedAt));
+  }
+
+  @Get('me/appeal-activities')
+  @Header('Cache-Control', 'private, no-store')
+  async activities(@Req() req: SessionRequest, @Query() query: QueryValues) {
+    const scope = appealActivityScope(studentId(req.actor));
+    const { status = 'published', q, page, page_size } = query;
+    if (status !== 'archived' && !publicActivityStatuses.includes(status)) invalid('status', '活动状态筛选值无效');
+    if (q !== undefined && (typeof q !== 'string' || q.length > 100)) invalid('q', '搜索词过长或格式无效');
+    const result = await activityPage(this.db, { ...scope, status }, 'public', { q, page, page_size }, { range: undefined });
+    return envelope({ ...result, items: result.items.map(({ id, title, activity_code }) => ({ id, title, activity_code })) });
   }
 
   @Get('me/appeals')

@@ -1,5 +1,5 @@
 import type { ActivityInput, ActivityPublicationContent } from '@hongyan/contracts/types';
-import { activityBounds, campuses, campusName } from '@hongyan/contracts/activity';
+import { activityBounds, campuses, campusName, lastServiceEnd } from '@hongyan/contracts/activity';
 import { BusinessError, invalid } from '../http.js';
 import { issues, validate } from '../validation.js';
 import { prepareRecruitment } from './recruitment.js';
@@ -49,7 +49,8 @@ export function content(value: unknown, publication = false) {
     invalid('registration_closes_at', '报名截止须晚于开放时间');
   if (bounds && a.registration_opens_at && Date.parse(a.registration_opens_at) >= bounds.start)
     invalid('registration_opens_at', '报名开放必须早于活动开始');
-  if (bounds && a.registration_closes_at && Date.parse(a.registration_closes_at) >= bounds.end)
+  const end = lastServiceEnd(schedule);
+  if (end !== undefined && a.registration_closes_at && Date.parse(a.registration_closes_at) >= end)
     invalid('registration_closes_at', '报名截止必须早于活动结束');
   return a;
 }

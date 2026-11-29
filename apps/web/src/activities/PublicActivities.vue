@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { activityBounds, serviceDates, serviceDateText } from '@hongyan/contracts/activity';
+import { activityBounds, lastServiceEnd, serviceDates, serviceDateText } from '@hongyan/contracts/activity';
 import { hasStudentAccess } from '../identity';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -106,6 +106,7 @@ async function load(keepDetail = false) {
     if (route.params.id) {
       const response = await getActivity({
         path: { id: String(route.params.id) },
+        query: { scope: route.query.scope === 'mine' ? 'mine' : undefined },
         throwOnError: true,
       });
       if (index === serial) detail.value = response.data.data;
@@ -167,7 +168,7 @@ watch([detail, rows], ([current, list], _, cleanup) => {
     if (!activity.state_evaluated_at || activity.status !== 'published') continue;
     const now = Date.parse(activity.state_evaluated_at);
     const bounds = activityBounds(activity.schedule);
-    const boundaries = [Date.parse(activity.registration_opens_at ?? ''), Date.parse(activity.registration_closes_at ?? ''), bounds?.start, bounds?.end];
+    const boundaries = [Date.parse(activity.registration_opens_at ?? ''), Date.parse(activity.registration_closes_at ?? ''), bounds?.start, bounds?.end, lastServiceEnd(activity.schedule)];
     for (const at of boundaries) if (at !== undefined && at > now) delay = Math.min(delay, at - now);
   }
   if (delay === Infinity) return;

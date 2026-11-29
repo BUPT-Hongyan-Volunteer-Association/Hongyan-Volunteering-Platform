@@ -23,10 +23,13 @@ export interface Actor {
     status: 'active';
   };
 }
+export function optionalStudentId(actor: Actor) {
+  return actor.roles.some(role => role === 'student' || role === 'organizer') ? actor.student?.id : undefined;
+}
 export function studentId(actor: Actor) {
-  if (!actor.student || !actor.roles.some((role) => role === 'student' || role === 'organizer'))
-    denied();
-  return actor.student.id;
+  const id = optionalStudentId(actor);
+  if (!id) denied();
+  return id;
 }
 
 export interface SessionRequest extends Request {

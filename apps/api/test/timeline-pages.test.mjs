@@ -159,6 +159,18 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       );
       await visible(teacher.getByText('该窗口和筛选条件下没有活动'));
       assert.equal(await teacher.locator('.schedule-list li').count(), 0);
+
+      // 保留旧录取的历史档案允许本人从日程和「我的报名」进入获批详情。
+      await db.activity.update({ where: { id: pair.activity.id }, data: { status: 'archived' } });
+      await student.setViewportSize({ width: 1440, height: 900 });
+      await student.goto(mineAt);
+      await mineRow.getByRole('button').first().click();
+      await link(student, '查看真实获批详情').click();
+      await visible(student.getByRole('heading', { name: title, exact: true }));
+      assert.equal(new URL(student.url()).searchParams.get('scope'), 'mine');
+      await link(student, '我的报名').first().click();
+      await student.locator('.summary-list li').filter({ hasText: title }).getByRole('link', { name: '查看活动详情' }).click();
+      await visible(student.getByRole('heading', { name: title, exact: true }));
     });
 
     await t.test('日程 1-2 报名与交接改变可见范围', async (t) => {

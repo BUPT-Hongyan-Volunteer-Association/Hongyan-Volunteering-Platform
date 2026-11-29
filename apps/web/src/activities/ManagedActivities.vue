@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { activityBounds, isUnpublishedDraft, serviceDateText } from '@hongyan/contracts/activity';
+import { activityBounds, lastServiceEnd, isUnpublishedDraft, serviceDateText } from '@hongyan/contracts/activity';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { ApiError, createCommand, deleteActivityDraft, listManagedActivities, type Activity, type Profile } from '@hongyan/contracts';
 import { useRoute, useRouter } from 'vue-router';
@@ -58,7 +58,7 @@ watch(data, (rows, _previous, cleanup) => {
   const evaluated = Date.parse(rows.items[0].state_evaluated_at ?? '');
   const next = rows.items.flatMap(item => {
     const bounds = activityBounds(item.schedule);
-    return [bounds?.start, bounds?.end, Date.parse(item.registration_opens_at ?? ''), Date.parse(item.registration_closes_at ?? '')];
+    return [bounds?.start, bounds?.end, lastServiceEnd(item.schedule), Date.parse(item.registration_opens_at ?? ''), Date.parse(item.registration_closes_at ?? '')];
   }).filter((time): time is number => typeof time === 'number' && time > evaluated);
   const timer = window.setTimeout(refreshVisible, Math.min(60000, ...next.map(time => time - evaluated + 1)));
   cleanup(() => window.clearTimeout(timer));

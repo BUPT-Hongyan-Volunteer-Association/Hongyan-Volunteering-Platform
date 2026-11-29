@@ -599,6 +599,97 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal(cleared.status, 200);
     for (const key of ['group_qr_id', 'precautions', 'safety_notes'])
       assert.equal(cleared.data[key], undefined);
-    assert.equal((await send()).status, 201);
+    const reviewAtEnd = await send();
+    assert.equal(reviewAtEnd.status, 201);
+    const finish = (actor, expected_version, key) => actor.write('POST', base + '/complete', { expected_version }, key);
+    const finalVersion = await version();
+    t.mock.timers.setTime(Date.parse(at('23:59:59')));
+    assert.equal((await finish(owner, finalVersion)).status, 409);
+    t.mock.timers.tick(1000);
+    const finishKey = randomUUID();
+    const completed = await finish(teacher, finalVersion, finishKey);
+    assert.equal(completed.data?.status, 'completed', JSON.stringify(completed));
+    assert.deepEqual(await finish(teacher, finalVersion, finishKey), completed);
+    const reread = (await owner.request(base)).data.activity;
+    assert.equal(completed.data.revision_state, 'approved');
+    assert.deepEqual({ ...completed.data, state_evaluated_at: reread.state_evaluated_at }, reread);
+    assert.equal((await decide(reviewAtEnd.data, 'approved')).status, 409);
+    assert.equal((await student.request(publicPath)).data.status, 'completed');
+    const myRow = (await other.request('/me/registrations?id=' + b.data.items[0].id)).data.items[0];
+    assert.deepEqual([myRow.status, myRow.activity_status], ['submitted', 'completed']);
+    const event = await db.notificationEvent.findUniqueOrThrow({ where: { event_key: 'activity_completed:' + create.data.id } });
+    assert.equal(event.payload.actor_id, (await teacher.request('/me')).data.account_id);
+    assert.deepEqual(event.payload.recipient_student_ids, [b.data.items[0].student_id]);
+    assert.equal(event.resource_id, create.data.id);
+    assert.equal(event.payload.activity_title, '双校区书籍整理');
+  });
+
+  await t.test('首次待审由协作者取消，旧审批失效，未公开内容对学生不可见', async () => {
+    const created = await owner.write('POST', '/organizer/activities', { ...sample.revisions[0].content, title: '未发布活动收尾' });
+    const url = '/organizer/activities/' + created.data.id;
+    const first = await owner.write('POST', url + '/submit', { expected_version: created.data.version });
+    const draft = (await owner.request(url)).data.activity;
+    const cancel = (actor, expected_version, reason = '场地关闭', key) => actor.write('POST', url + '/cancel', { expected_version, reason }, key);
+    assert.equal((await cancel(student, draft.version)).status, 403);
+    assert.equal((await cancel(other, draft.version)).status, 404);
+    const collaborator = await db.account.findUniqueOrThrow({ where: { username: '0000000003' } });
+    await db.activityMember.create({ data: { activity_id: draft.id, account_id: collaborator.id, member_role: 'collaborator' } });
+    assert.equal((await cancel(other, draft.version - 1)).code, 'version_conflict');
+    assert.equal((await cancel(other, draft.version, '  ')).status, 422);
+    const key = randomUUID();
+    const command = () => cancel(other, draft.version, '场地关闭', key);
+    const [one, two] = await Promise.all([command(), command()]);
+    assert.equal(one.status, 200);
+    assert.deepEqual(two, one);
+    assert.equal(one.data.status, 'cancelled');
+    assert.equal((await decide(first.data, 'approved')).status, 409);
+    const reread = (await teacher.request(url)).data;
+    assert.equal(reread.cancellation_reason, '场地关闭');
+    assert.equal(one.data.revision_state, 'cancelled');
+    assert.deepEqual({ ...one.data, state_evaluated_at: reread.activity.state_evaluated_at }, reread.activity);
+    assert.equal((await student.request('/activities/' + draft.id)).status, 404);
+    assert.equal((await student.request('/activities?status=cancelled&q=' + encodeURIComponent(draft.title))).data.total, 0);
+    assert.equal(await db.auditEvent.count({ where: { resource_id: draft.id, action: 'cancel_activity' } }), 1);
+    assert.equal(await db.notificationEvent.count({ where: { event_key: 'activity_cancelled:' + draft.id } }), 1);
+    await db.activityMember.delete({ where: { activity_id_account_id: { activity_id: draft.id, account_id: collaborator.id } } });
+    assert.equal((await command()).status, 404);
+  });
+
+  await t.test('取消已发布活动与修订审批争用同一版本，保留最后获批快照', async () => {
+    const created = await owner.write('POST', '/organizer/activities', { ...sample.revisions[0].content, title: '修订竞争前' });
+    assert.equal(created.status, 201);
+    const activityId = created.data.id;
+    const url = '/organizer/activities/' + activityId;
+    const send = expected_version => owner.write('POST', url + '/submit', { expected_version });
+    const first = await send(created.data.version);
+    assert.equal((await decide(first.data, 'approved')).status, 200);
+    const published = (await owner.request(url)).data.activity;
+    const changed = await owner.write('PATCH', url, { expected_version: published.version, title: '修订竞争后' });
+    const review = await send(changed.data.version);
+    const pending = (await owner.request(url)).data.activity;
+    const cancel = expected_version => owner.write('POST', url + '/cancel', { expected_version, reason: '服务场地关闭' });
+    const [closed, approved] = await Promise.all([cancel(pending.version), decide(review.data, 'approved')]);
+    assert.deepEqual([closed.status, approved.status].sort(), [200, 409]);
+    const revisionWon = approved.status === 200;
+    if (revisionWon) {
+      assert.equal(closed.code, 'version_conflict');
+      const fresh = (await owner.request(url)).data.activity;
+      assert.equal(fresh.status, 'published');
+      assert.equal((await cancel(fresh.version)).status, 200);
+    }
+    const final = (await student.request('/activities/' + activityId)).data;
+    assert.equal(final.status, 'cancelled');
+    assert.equal(final.title, revisionWon ? '修订竞争后' : '修订竞争前');
+    const managedDetail = (await teacher.request(url)).data;
+    assert.equal(managedDetail.current_review.status, revisionWon ? 'approved' : 'cancelled');
+    assert.equal(managedDetail.current_review.snapshot.revision_state, managedDetail.current_review.status);
+    assert.equal(managedDetail.activity.has_pending_review, false);
+    assert.equal(managedDetail.activity.published_revision, final.schedule_revision);
+    assert.equal(await db.auditEvent.count({ where: { resource_id: review.data.id, action: 'review_activity' } }),
+      revisionWon ? 1 : 0);
+    assert.equal(await db.auditEvent.count({ where: { resource_id: activityId, action: 'cancel_activity' } }), 1);
+    const event = await db.notificationEvent.findUniqueOrThrow({ where: { event_key: 'activity_cancelled:' + activityId } });
+    assert.equal(event.source_revision, final.schedule_revision);
+    assert.equal(event.payload.activity_title, final.title);
   });
 }));

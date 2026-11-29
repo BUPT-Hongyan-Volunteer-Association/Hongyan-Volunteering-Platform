@@ -112,6 +112,7 @@ export class RegistrationController {
           items: rows.map((r) => ({
             ...registrationView(r),
             activity_title: approvals.get(r.activity_id)?.title,
+            activity_status: r.activity.status,
             can_withdraw: canWithdraw(r.activity.status, r.status),
             can_request_exit: !r.exit_requests.length && canRequest('exit', r.activity.status, r.status, approvals.get(r.activity_id), r.item_id),
             can_request_restoration: !r.exit_requests.length && canRequest('restoration', r.activity.status, r.status, approvals.get(r.activity_id), r.item_id),

@@ -60,7 +60,7 @@ async function submit() {
       <h2>{{ type === 'missing_hours' ? '漏记反馈' : type === 'hours' ? '反馈这笔时长' : '异常申诉' }}</h2>
       <fieldset :disabled="busy">
         <template v-if="type === 'missing_hours'">
-          <ActivityChoice v-model="activity" label="服务活动" scope="public" />
+          <ActivityChoice v-model="activity" label="服务活动" scope="appeal" />
           <label>服务日期<input type="date" v-model="day" :max="today" required /></label>
           <label>申报时长（小时，选填）<input type="text" inputmode="decimal" v-model="hours" pattern="(0\.[1-9]|[1-9][0-9]{0,2}(\.[0-9])?)" /></label>
         </template>

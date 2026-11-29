@@ -47,11 +47,15 @@ const rows = computed(() =>
   (displayed.value ?? []).map((row) => ({
     id: row.id,
     activityId: row.activity_id,
+    archived: row.activity_status === 'archived',
+    canViewActivity: row.activity_status !== 'archived' || row.status === 'accepted',
     title: row.activity_title || '活动报名',
     status: registrationLabels[row.status],
     date: row.submitted_at,
     dateLabel: localDateTime(row.submitted_at),
     summary: [
+      row.activity_status === 'cancelled' && '活动已取消',
+      row.activity_status === 'completed' && '活动已结束',
       row.pending_exit_request_id && '退出申请待处理',
       row.pending_restoration_request_id && '恢复申请待处理',
       row.item_label,
@@ -94,9 +98,10 @@ onUnmounted(() => {
       <RecordSummaryList v-if="rows.length" :records="rows" :aria-busy="refreshing" :inert="!result">
         <template #action="{ row }">
           <RouterLink class="button primary compact" v-if="!item" :to="{ path: '/registrations/' + row.id, query: route.query }">办理与进度</RouterLink>
-          <RouterLink class="button compact"
+          <RouterLink class="button compact" v-if="row.canViewActivity"
             :to="{
               path: '/activities/' + row.activityId,
+              query: { scope: row.archived ? 'mine' : undefined },
               state: { registrationReturn: route.fullPath },
             }"
             >查看活动详情</RouterLink
