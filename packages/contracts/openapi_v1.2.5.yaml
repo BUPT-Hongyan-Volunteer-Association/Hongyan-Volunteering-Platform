@@ -2146,7 +2146,7 @@ paths:
     post:
       operationId: publish_notice
       summary: 发送活动站内通知
-      description: 发布独立的普通活动通知（other），发布时设置是否需要确认。按当前活动的有效报名名单冻结接收人快照。accepted 只含已录取人员，all_applicants 包含已提交、候补和已录取人员，selected 须指定其中的学生。所选人员失效时返回 422，details 中的 ineligible_recipient 按请求数组顺序提供从 1 起算的 row。集合源发布和版本替代属于规划功能。
+      description: 普通通知（other）支持 accepted、all_applicants 和 selected。all_applicants 包含已提交、候补和已录取人员，selected 须指定其中的学生。所选人员失效时返回 422，details 中的 ineligible_recipient 按请求数组顺序提供从 1 起算的 row。已发布活动的集合源（gathering）按 accepted 范围冻结去重学生快照，可以为空。首发省略 supersedes_id，替代时须传当前集合源 ID，否则返回 409 version_conflict。替代后信息版本递增，旧源与其补发停止跟进，历史回执保留。
       tags:
       - 通知
       x-requirement: FR03
@@ -2434,7 +2434,7 @@ paths:
       - name: follow_up_only
         in: query
         required: false
-        description: 只筛当前有效、需确认且尚未确认的接收人，包含未读和已读未确认。被替代通知及已退出者的集合催办不计。恢复录取后的补发按新通知跟进。与status同时提供时取交集。
+        description: 只筛当前有效、需确认且尚未确认的接收人，包含未读和已读未确认。被替代通知及已退出者的集合催办不计。当前集合源的跟进合并该版本仍有效的独立补发，回执行的 notice_id 指向实际送达的通知。全部回执仍限原通知的接收人快照。与status同时提供时取交集。
         schema:
           type: boolean
           default: false
@@ -6093,7 +6093,7 @@ paths:
     get:
       operationId: get_current_gathering_notice
       summary: 读取当前有效集合信息
-      description: 当前活动管理者或后台读取当前源集合通知。不存在返回404 notice_not_found。
+      description: 当前活动管理者或授权后台读取本活动最新的集合源通知。尚无集合源时返回 404 notice_not_found。活动取消或结束后保留最后一版，集合回执停止催办。
       tags:
       - FR03
       x-requirement: FR03
@@ -8194,7 +8194,11 @@ components:
             format: uuid
         notice_kind:
           type: string
-          enum: [other]
+          enum: [other, gathering]
+        supersedes_id:
+          type: string
+          format: uuid
+          description: 替代集合源时传当前源 ID。普通通知及集合首发省略此字段。
       additionalProperties: false
       required:
       - title
@@ -8247,7 +8251,7 @@ components:
           format: uuid
         follow_up_closed:
           type: boolean
-          description: 本人已退出该轮录取，历史集合回执停止跟进。
+          description: 本人已退出最后一个录取项，或活动已取消、已结束，该集合回执停止跟进。
         is_current:
           type: boolean
         recipient_count:

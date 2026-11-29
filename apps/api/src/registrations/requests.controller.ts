@@ -14,7 +14,7 @@ import {
   canWithdraw,
   canRequest,
   enabledStudents,
-
+  hasAcceptedRegistration,
   queueGathering,
   recordChanges,
   registrationView,
@@ -185,7 +185,7 @@ export class RecruitmentRequests {
           });
           await recordChanges(tx, [r], [current], new Date(), actor.account_id);
           if (kind === 'restoration') await queueGathering(tx, r.activity_id, [current]);
-          else if (!await tx.registration.count({where:{activity_id:r.activity_id,student_id:r.student_id,status:'accepted'}}))
+          else if (!await hasAcceptedRegistration(tx, r.activity_id, r.student_id))
             await tx.noticeReceipt.updateMany({
               where: {
                 student_id: r.student_id,

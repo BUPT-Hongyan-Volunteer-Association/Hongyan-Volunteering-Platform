@@ -1,5 +1,6 @@
 import { activeRegistrationStatuses, canChangeRegistration, lastServiceEnd, occurrences } from '@hongyan/contracts/activity';
 import { audit } from '../audit.js';
+import { acceptedRegistration, currentGatheringSource } from '../notices/receipts.js';
 import type {
   ActivityPublicationContent,
   Registration as View,
@@ -307,10 +308,17 @@ export async function enabledStudents(tx: Tx, ids: string[]) {
   return new Set(rows.filter((r) => r.active).map((r) => r.id));
 }
 
+export async function hasAcceptedRegistration(tx: Tx, activity_id: string, student_id: string) {
+  const accepted = await tx.registration.findFirst({
+    where: { activity_id, student_id, ...acceptedRegistration }, select: { id: true },
+  });
+  return accepted !== null;
+}
+
 export async function queueGathering(tx: Tx, activity_id: string, rows: Registration[]) {
   const source = await tx.notice.findFirst({
-    where: { activity_id, notice_kind: 'gathering', source_notice_id: null, is_current: true },
-    orderBy: { information_version: 'desc' },
+    where: { activity_id, ...currentGatheringSource },
+    orderBy: { information_version: 'desc' }, select: { id: true },
   });
   if (!source) return;
   await tx.notificationEvent.createMany({
