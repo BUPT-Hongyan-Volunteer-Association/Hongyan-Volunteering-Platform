@@ -1,28 +1,15 @@
 import { Injectable, SetMetadata, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import type { Role } from '../generated/prisma/client.js';
+import type { Profile } from '@hongyan/contracts/types';
 import { Database } from '../database.js';
 import { BusinessError, denied, expired } from '../http.js';
+import { studentView } from '../students/student-profile.js';
 import { cookieHash } from './session.service.js';
 
 export const SessionAccess = (mode: 'anonymous' | 'limited' | 'login') =>
   SetMetadata('session_access', mode);
-export interface Actor {
-  account_id: string;
-  username: string;
-  display_name: string;
-  roles: Role[];
-  must_change_password: boolean;
-  student?: {
-    id: string;
-    account_id: string;
-    name: string;
-    student_no: string;
-    version: number;
-    status: 'active';
-  };
-}
+export type Actor = Profile;
 export function optionalStudentId(actor: Actor) {
   return actor.roles.some(role => role === 'student' || role === 'organizer') ? actor.student?.id : undefined;
 }
@@ -86,13 +73,7 @@ export class SessionGuard implements CanActivate {
       display_name: a.display_name,
       roles: a.roles.map((g) => g.role),
       must_change_password: a.must_change_password,
-      ...(a.student && {
-        student: {
-          ...a.student,
-          name: a.display_name,
-          status: 'active' as const,
-        },
-      }),
+      ...(a.student && { student: studentView({ ...a.student, account: a }) }),
     };
     return true;
   }
