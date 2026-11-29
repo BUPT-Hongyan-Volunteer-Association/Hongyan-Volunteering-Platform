@@ -1,4 +1,4 @@
-import { activeRegistrationStatuses, activityBounds, canChangeRegistration } from '@hongyan/contracts/activity';
+import { activeRegistrationStatuses, canChangeRegistration, lastServiceEnd, occurrences } from '@hongyan/contracts/activity';
 import { audit } from '../audit.js';
 import { acceptedRegistration, currentGatheringSource } from '../notices/receipts.js';
 import type {
@@ -8,7 +8,6 @@ import type {
   RegistrationInput,
 } from '@hongyan/contracts/types';
 import type { Prisma, Registration, QuestionnaireResponse, QuestionnaireAnswer } from '../generated/prisma/client.js';
-import { occurrences } from '../activities/schedule.js';
 import { publishedRevision, type LoadedActivity } from '../activities/read.js';
 import { wrongState, BusinessError, invalid, invisible } from '../http.js';
 import { type Tx } from '../database.js';
@@ -180,8 +179,8 @@ export function canDecide(
   approved: ActivityPublicationContent | undefined,
   now = Date.now(),
 ) {
-  const bounds = activityBounds(approved?.schedule);
-  return activityStatus === 'published' && !!bounds && now < bounds.end;
+  const end = lastServiceEnd(approved?.schedule);
+  return activityStatus === 'published' && end !== undefined && now < end;
 }
 
 export function canRequest(
@@ -223,7 +222,8 @@ export async function apply(
   const closes = Date.parse(approved.registration_closes_at);
   if (!(opens < closes)) wrongState();
   if (received.getTime() < opens) throw new BusinessError(409, 'registration_not_open', '尚未到报名开放时间');
-  if (received.getTime() >= closes) throw new BusinessError(409, 'registration_closed', '报名已截止');
+  if (received.getTime() >= closes || !canDecide(activity.status, approved, received.getTime()))
+    throw new BusinessError(409, 'registration_closed', '报名已截止');
   const ids = input.item_ids?.map((id) => id.toLowerCase()) ?? [];
   const available = new Map(pools(approved, new Set(ids)).map(pool => [pool.id, pool]));
   if (approved.registration_mode === 'batch') {

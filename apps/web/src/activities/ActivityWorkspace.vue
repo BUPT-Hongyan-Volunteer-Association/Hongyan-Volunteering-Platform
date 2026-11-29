@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isUnpublishedDraft, serviceDateText } from '@hongyan/contracts/activity';
+import ActivityLifecycle from '@hongyan/ui/ActivityLifecycle.vue';
 import ActivityMemberListView from '@hongyan/ui/ActivityMemberListView.vue';
 import TransferOwner from './TransferOwner.vue';
 import AddCollaborator from './AddCollaborator.vue';
@@ -52,7 +53,7 @@ const members = computed(() => team.value.items);
 function applyTeam(id: string, next: ActivityMemberList) {
   if (id === route.params.id && next.version >= team.value.version) team.value = next;
 }
-const error = ref('');
+const error = ref(''), lifecycleNotice = ref('');
 const access = ref<'unknown' | 'member' | 'lost' | 'unavailable'>('unknown');
 const inaccessible = computed(() => access.value === 'lost' || access.value === 'unavailable');
 const backSchedule = computed(() => !inaccessible.value && scheduleReturn);
@@ -80,6 +81,7 @@ async function load(clear = true) {
   const turn = ++generation;
   verifying.value = true;
   if (clear) {
+    lifecycleNotice.value = '';
     access.value = 'unknown';
     transferTarget.value = '';
     detail.value = undefined;
@@ -118,6 +120,10 @@ async function load(clear = true) {
   }
 }
 const refresh = () => load(false);
+function refreshLifecycle(notice?: string) {
+  if (notice) lifecycleNotice.value = notice;
+  void refresh();
+}
 watch([() => route.params.id, () => props.profile.account_id], () => load(), { immediate: true });
 onMounted(() => window.addEventListener('focus', refresh));
 onUnmounted(() => {
@@ -153,6 +159,9 @@ onUnmounted(() => {
         >{{ label }}</RouterLink
       >
     </nav>
+    <p v-if="lifecycleNotice" class="notice" role="status">{{ lifecycleNotice }}</p>
+    <ActivityLifecycle v-if="detail && (route.name === 'managed-overview' || route.name === 'activity-edit')" :key="activity.id"
+      :detail="detail" :paused="verifying || !!error" @refresh="refreshLifecycle" />
     <RouterView v-if="route.name === 'activity-edit' || (!editingOnly && route.name !== 'managed-overview')" v-slot="{ Component }">
       <component
         :is="Component"

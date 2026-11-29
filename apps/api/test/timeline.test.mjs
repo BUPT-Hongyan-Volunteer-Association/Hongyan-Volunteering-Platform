@@ -540,6 +540,56 @@ test('活动日程按范围、版本与窗口返回真实安排', { timeout: 180
       const publicPage = await publicQuery();
       assert.equal(publicPage.data.owner_options, undefined);
     });
+
+    await t.test('本人旧录取可看归档安排，公开范围及无关联学生不可见', async () => {
+      const archived = await create('TL-ARCHIVE', '已有录取关联的历史档案', {
+        schedule_type: 'continuous', starts_at: iso(now - day), ends_at: iso(now - day + 3600_000),
+      }, 'archived');
+      await db.registration.create({ data: { activity_id: archived.id, student_id: studentRow.id, status: 'accepted' } });
+      const query = 'q=TL-ARCHIVE&' + window;
+      for (const [scope, actor, total] of [['public', student, 0], ['mine', student, 1], ['mine', outsider, 0], ['managed', owner, 1], ['all', teacher, 1]]) {
+        const result = await timeline(actor, 'scope=' + scope + '&' + query);
+        assert.equal(result.data.total, total, scope);
+      }
+      assert.equal((await student.request('/activities?scope=mine&' + query)).data.total, 1);
+      const path = '/activities/' + archived.id;
+      assert.equal((await student.request(path)).status, 404);
+      assert.equal((await outsider.request(path + '?scope=mine')).status, 404);
+      const own = (await student.request(path + '?scope=mine')).data;
+      assert.equal(own.status, 'archived');
+      assert.equal(own.revision_state, 'approved');
+      assert.equal(own.has_pending_review, undefined);
+      assert.equal(own.registration_phase, 'unavailable');
+      assert.equal((await student.write('POST', path + '/registrations', {})).status, 404);
+    });
+
+    await t.test('精确场次总结束后保留持续日期，草稿和获批版各按本版窗口显示报名阶段', async () => {
+      const duration = { duration_start_date: beijing(now - day), duration_end_date: beijing(now + day) };
+      const earlier = { starts_at: iso(now - day), ends_at: iso(now - day + 3600_000) };
+      const later = { starts_at: iso(now + 3600_000), ends_at: iso(now + 7200_000) };
+      const schedule = { ...duration, schedule_type: 'custom', slots: [earlier] };
+      const created = await create('TL-LAST', '跨场服务档案', schedule);
+      const contents = { ...template, title: '跨场服务档案', registration_opens_at: iso(now - 2 * day),
+        registration_closes_at: iso(now + 1800_000), schedule };
+      await db.activityRevision.update({ where: { activity_id_revision: { activity_id: created.id, revision: 1 } },
+        data: { content: contents } });
+      await db.activity.update({ where: { id: created.id }, data: { working_revision: 2, revisions: { create: {
+        revision: 2, revision_state: 'draft', created_by: ownerId, content: { ...contents, schedule: { ...schedule, slots: [earlier, later] } },
+      } } } });
+      const item = async (scope, actor, extra = '') => (await timeline(actor, 'scope=' + scope + '&q=TL-LAST&' + window + extra)).data.items[0];
+      const shown = await item('public', student);
+      assert.equal(shown.duration_end_date, duration.duration_end_date);
+      assert.equal(shown.is_ongoing, false);
+      assert.equal(shown.registration_phase, 'closed');
+      const draft = await item('managed', owner);
+      assert.equal(draft.is_ongoing, false);
+      assert.equal(draft.registration_phase, 'open');
+      assert.equal((await item('managed', owner, '&revision_scope=published')).registration_phase, 'closed');
+      // 在两个实际场次之间持续进行中。
+      await db.activityRevision.update({ where: { activity_id_revision: { activity_id: created.id, revision: 1 } },
+        data: { content: { ...contents, schedule: { ...schedule, slots: [earlier, later] } } } });
+      assert.equal((await item('public', student)).is_ongoing, true);
+    });
   } finally {
     await app?.close();
   }

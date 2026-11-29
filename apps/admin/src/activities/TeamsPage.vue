@@ -34,7 +34,10 @@ function changePage(page: number) {
 </script>
 
 <template>
-  <h1>活动团队</h1>
+  <header class="page-heading">
+    <h1>活动团队</h1>
+    <RouterLink class="button" :to="{ path: '/manage/teams/historical', query: route.query }">历史活动建档</RouterLink>
+  </header>
   <form class="search" @submit.prevent="search()">
     <label>活动名称或编号<input v-model="query" type="search" /></label>
     <button>查询活动</button>

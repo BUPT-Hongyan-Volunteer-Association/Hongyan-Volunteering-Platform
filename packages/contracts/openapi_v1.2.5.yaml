@@ -265,7 +265,7 @@ paths:
     get:
       operationId: list_activities
       summary: 查询公开活动列表
-      description: 需登录，公开指试点范围。public默认published，可显式查看曾公开的completed/cancelled。mine为本人accepted及退出待处理活动，默认不过滤生命周期状态。均只读取获批版本，省略管理字段。group_join_instructions仅本人已录取时返回。关键词、校区、报名阶段、活动状态、进行中状态及日期窗口与timeline
+      description: 需登录，公开指试点范围。public默认published，可显式查看曾公开的completed/cancelled。mine为本人已录取（含退出待处理）且有获批版本的活动，包含历史档案中本人的旧录取。均只读取获批版本，省略管理字段。group_join_instructions仅本人已录取时返回。关键词、校区、报名阶段、活动状态、进行中状态及日期窗口与timeline
         public/mine一致。from和to须同时提供且from < to，窗口最多31日，按完整服务日期与[from,to)相交筛选。省略时列表不限定窗口。列表与甘特图携带同一窗口时得到相同活动集合。
         owner_account_id与review_status在此公开接口始终返回403，管理筛选使用管理列表。按activity_code、id稳定排序，在权限与筛选完成后分页。
       tags:
@@ -331,7 +331,7 @@ paths:
         required: false
         schema:
           type: boolean
-          description: 省略不筛选，true只返回当前进行中，false只返回当前未进行。按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中。按北京时间解释日期。
+          description: 省略不筛选，true只返回当前进行中，false只返回当前未进行。按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中，最后实际时段结束后不再进行中。日期活动覆盖北京时间末日全天。
       - name: scope
         in: query
         required: false
@@ -362,8 +362,8 @@ paths:
   /activities/{id}:
     get:
       operationId: get_activity
-      summary: 查询公开活动详情
-      description: 只读取已批准公开版本。未公开活动对普通学生返回404。 group_join_instructions仅向本人已录取的活动返回，不能靠客户端隐藏。 点击列表或时间条后重新请求详情，不把列表摘要作为完整详情。提供is_ongoing和state_evaluated_at。
+      summary: 查询活动获批详情
+      description: public只读取曾公开的获批版本。mine仅供本人已录取（含退出待处理）时读取获批版本，包括与本人旧录取关联的历史档案。 group_join_instructions仅向本人已录取的活动返回，不能靠客户端隐藏。 点击列表或时间条后重新请求详情，不把列表摘要作为完整详情。提供is_ongoing和state_evaluated_at。
       tags:
       - 活动
       x-requirement: FR01
@@ -381,6 +381,9 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: scope
+        in: query
+        schema: {type: string, enum: [public, mine], default: public}
       responses:
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -482,7 +485,7 @@ paths:
         required: false
         schema:
           type: boolean
-          description: 省略不筛选，true只返回当前进行中，false只返回当前未进行。按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中。按北京时间解释日期。
+          description: 省略不筛选，true只返回当前进行中，false只返回当前未进行。按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中，最后实际时段结束后不再进行中。日期活动覆盖北京时间末日全天。
       - name: from
         in: query
         required: false
@@ -1097,6 +1100,50 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/member_replacement'
+  /admin/historical-activities/owner-candidates:
+    get:
+      operationId: find_historical_activity_owner
+      summary: 核对历史档案的主负责人
+      description: 按完整登录账号精确查询当前可接任的负责人，无符合条件的账号时返回空列表。
+      tags: [活动]
+      x-requirement: FR04
+      x-acceptance: [AC06]
+      x-roles: [reviewer, tech_admin]
+      parameters:
+      - name: username
+        in: query
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 64}
+      responses:
+        '200':
+          description: 符合条件的负责人
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id]
+                additionalProperties: false
+                properties:
+                  request_id: {type: string, format: uuid}
+                  data:
+                    type: object
+                    required: [items]
+                    additionalProperties: false
+                    properties:
+                      items:
+                        type: array
+                        maxItems: 1
+                        items:
+                          type: object
+                          required: [account_id, display_name]
+                          additionalProperties: false
+                          properties:
+                            account_id: {type: string, format: uuid}
+                            display_name: {type: string}
+                            student_no: {type: string, pattern: '^[0-9]{10}$'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
   /admin/historical-activities:
     post:
       operationId: create_historical_activity
@@ -1141,7 +1188,7 @@ paths:
       operationId: get_timeline
       summary: 查询活动日程时间轴
       description: 按活动分页，page_size默认20最大100，total为活动数。按角色和统一筛选选活动，每项返回所选版本完整的北京时间服务起止日期，含首尾两日。from/to必填，窗口最多31日且from <
-        to。按activity_code、activity_id稳定排序。public默认published，可显式查看曾公开的completed/cancelled。mine为本人accepted及退出待处理活动，默认不过滤生命周期状态。public/mine仅获批版本，不返回管理字段。managed为有效角色且当前成员，all为授权后台，默认不按生命周期或审核状态过滤。managed/all默认working，依次选待审版本、可编辑草稿、获批版本，均不存在时回退最近终态快照且仅供查看。published只选获批版本，没有获批版本则不返回该活动。所有内容字段与服务起止日期取所选版本，revision_state和schedule_revision明确所选版本。review_status按当前工作版本筛选，has_pending_review及current_review_id独立于展示版本。is_ongoing始终按完整获批安排计算，取消活动不计计划重叠。列表与日程共用权限、筛选、窗口及排序语义，禁止前端仅筛当前页。color_index为活动ID标准小写UUID字符串的UTF-8字节FNV-1a
+        to。按activity_code、activity_id稳定排序。public默认published，可显式查看曾公开的completed/cancelled。mine为本人已录取（含退出待处理）且有获批版本的活动，包含历史档案中本人的旧录取。public/mine仅获批版本，不返回管理字段。managed为有效角色且当前成员，all为授权后台，默认不按生命周期或审核状态过滤。managed/all默认working，依次选待审版本、可编辑草稿、获批版本，均不存在时回退最近终态快照且仅供查看。published只选获批版本，没有获批版本则不返回该活动。所有内容字段与服务起止日期取所选版本，revision_state和schedule_revision明确所选版本。review_status按当前工作版本筛选，has_pending_review及current_review_id独立于展示版本。is_ongoing始终按完整获批安排计算，取消活动不计计划重叠。列表与日程共用权限、筛选、窗口及排序语义，禁止前端仅筛当前页。color_index为活动ID标准小写UUID字符串的UTF-8字节FNV-1a
         32位无符号散列模6。甘特图每项绘制一条服务日期，按可见窗口裁剪。无人员名单或异常。 managed在兼任后台时仍限本人有效管理的活动，与管理列表的显式scope相同。每页返回统一的state_evaluated_at，空页也返回此值。
       tags:
       - 日程
@@ -1249,7 +1296,7 @@ paths:
         required: false
         schema:
           type: boolean
-          description: 省略不筛选，true只返回当前进行中，false只返回当前未进行。按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中。按北京时间解释日期。
+          description: 省略不筛选，true只返回当前进行中，false只返回当前未进行。按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中，最后实际时段结束后不再进行中。日期活动覆盖北京时间末日全天。
       responses:
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -1417,6 +1464,7 @@ paths:
     get:
       operationId: list_my_registrations
       summary: 查询本人报名
+      description: 列表与详情均返回当前 activity_status，报名项的 status 保留原决定。
       tags:
       - 报名
       x-requirement: FR02
@@ -4028,6 +4076,56 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '200':
           $ref: '#/components/responses/IncidentPageResponse'
+  /me/appeal-activities:
+    get:
+      operationId: list_my_appeal_activities
+      summary: 查询本人可反馈漏记的活动
+      description: 可选择曾公开的活动，以及本人有参与记录的历史档案。按活动名称或编号搜索。
+      tags: [名单]
+      x-requirement: FR05
+      x-acceptance: [AC08, AC09]
+      x-roles: [student, organizer]
+      parameters:
+      - name: q
+        in: query
+        schema: {type: string, maxLength: 100}
+      - name: status
+        in: query
+        schema: {type: string, enum: [published, completed, cancelled, archived], default: published}
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/page_size'
+      responses:
+        '200':
+          description: 本人可选活动
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id]
+                additionalProperties: false
+                properties:
+                  request_id: {type: string, format: uuid}
+                  data:
+                    type: object
+                    required: [items, page, page_size, total]
+                    additionalProperties: false
+                    properties:
+                      page: {type: integer, minimum: 1}
+                      page_size: {type: integer, minimum: 1, maximum: 100}
+                      total: {type: integer, minimum: 0}
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, title, activity_code]
+                          additionalProperties: false
+                          properties:
+                            id: {type: string, format: uuid}
+                            title: {type: string}
+                            activity_code: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationError'}
   /me/appeals:
     post:
       operationId: create_appeal
@@ -7506,7 +7604,7 @@ components:
         is_ongoing:
           type: boolean
           readOnly: true
-          description: 按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中。按北京时间解释日期。
+          description: 按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中，最后实际时段结束后不再进行中。日期活动覆盖北京时间末日全天。
         state_evaluated_at:
           type: string
           format: date-time
@@ -7828,6 +7926,7 @@ components:
         activity_title:
           type: string
           description: 本人报名列表展示的获批活动名称。
+        activity_status: *id006
         student_id:
           type: string
           format: uuid
@@ -9756,7 +9855,12 @@ components:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/registration'
+            allOf:
+            - $ref: '#/components/schemas/registration'
+            - type: object
+              required: [activity_status]
+              properties:
+                activity_status: *id006
         page:
           type: integer
           minimum: 1
@@ -10413,6 +10517,9 @@ components:
     managed_activity_detail:
       type: object
       properties:
+        cancellation_reason:
+          type: string
+          description: 活动取消时记录的原因，仅管理详情可见。
         activity:
           $ref: '#/components/schemas/activity'
         published_snapshot:
@@ -10654,7 +10761,7 @@ components:
         is_ongoing:
           type: boolean
           readOnly: true
-          description: 按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中。按北京时间解释日期。
+          description: 按服务端时刻与获批活动总起止判断，开始时刻包含、结束时刻不包含。已发布活动在场次间隔仍为进行中，最后实际时段结束后不再进行中。日期活动覆盖北京时间末日全天。
         has_pending_review:
           type: boolean
           readOnly: true
