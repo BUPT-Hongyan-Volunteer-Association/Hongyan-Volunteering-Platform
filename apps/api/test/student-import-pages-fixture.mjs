@@ -1,22 +1,25 @@
 import assert from 'node:assert/strict';
+import { button, fits, link, settleRender } from './page-environment.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
 
 const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const workbook = (rows) =>
   buildWorkbook({ sheets: [rosterSheet(rows)], prefix: true, sharedStrings: true });
 
+async function chooseRoster(page, file) {
+  const picker = page.getByRole('button', { name: /选择或拖入学生建档模板|开始新批次|重新选择文件/ });
+  await picker.waitFor();
+  const chooser = page.waitForEvent('filechooser');
+  await picker.click();
+  await (await chooser).setFiles(file);
+}
+
 /** 老师从后台真实上传名单、按原表行定位错误、修正后确认，并在学生档案中查到新学生。 */
 export async function checkStudentImportPages(page, admin, { fits, pickOption, db, holdResponse }) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const chip = (text) =>
     page.locator('.page-heading .state-chip').filter({ hasText: text }).first();
-  const upload = async file => {
-    const picker = page.getByRole('button', { name: /选择或拖入学生建档模板|开始新批次|重新选择文件/ });
-    await picker.waitFor();
-    const chooser = page.waitForEvent('filechooser');
-    await picker.click();
-    await (await chooser).setFiles(file);
-  };
+  const upload = file => chooseRoster(page, file);
   const profile = ['0000001201', '页面导入学生', '2026', '0000001301'];
   const invalid = workbook([
     { number: 2, values: profile },
@@ -72,13 +75,22 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await page.locator('tr[data-row="102"]').waitFor();
   assert.equal(await retryPage.count(), 0);
 
-  // 修正文件后重新上传，待确认批次可确认
-  await upload({
-    name: '修正名单.xlsx',
-    buffer: fixed,
-    mimeType,
-  });
-  await chip('待确认').waitFor();
+  // 从第 2 页重传时，第 1 页的迟到响应不能替换新批次的明细或改变返回页。
+  const previousPath = new URL(page.url()).pathname;
+  const slowRows = await holdResponse(page, url =>
+    url.pathname.endsWith('/' + previousPath.split('/').at(-1) + '/rows') && url.searchParams.get('page') === '1');
+  await button('上一页').click();
+  try {
+    await slowRows.received;
+    await upload({ name: '修正名单.xlsx', buffer: fixed, mimeType });
+    await chip('待确认').waitFor();
+    await page.locator('tr[data-row="2"]').waitFor();
+  } finally {
+    await slowRows.release();
+  }
+  await settleRender(page);
+  assert.equal(await page.locator('tr[data-row]').count(), 1);
+  assert.equal(await link(page, '查看重传前批次').getAttribute('href'), previousPath + '?page=2');
   await button('确认建档').click();
   await chip('已建档').waitFor();
   await page.getByText('已确认建档，可在学生档案中查到新学生').waitFor();
@@ -258,4 +270,124 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await fits(page);
   // 恢复老师页面的桌面视口，避免影响后续共用该页面的回归。
   await page.setViewportSize({ width: 1440, height: 900 });
+}
+export async function checkProfileCorrectionPages(page, admin) {
+  const number = '0000001501';
+  const original = [number, '建档核对甲', '2026', '0000000301'];
+  const corrected = [number, '杨同学', '2025', '0000000401'];
+  const newcomer = ['0000001502', '建档核对乙', '2026', ''];
+  const nav = page.getByRole('navigation', { name: '后台导航' });
+  const upload = async (name, entries, status) => {
+    const previous = new URL(page.url()).pathname;
+    await chooseRoster(page, {
+      name: name + '.xlsx', mimeType,
+      buffer: workbook(entries.map((values, index) => ({ number: index + 2, values }))),
+    });
+    await page.waitForURL(url => url.pathname !== previous);
+    await page.locator('.page-heading .state-chip').filter({ hasText: status }).waitFor();
+    return new URL(page.url()).pathname;
+  };
+  const commit = async (created, skipped) => {
+    await button(page, '确认建档').click();
+    await page.locator('.page-heading .state-chip').filter({ hasText: '已建档' }).waitFor();
+    assert.match(await page.locator('.batch-summary').innerText(),
+      new RegExp('新建 ' + created + ' 行 · 跳过 ' + skipped + ' 行 · 错误 0 行'));
+  };
+  await page.goto(admin);
+  await link(nav, '学生档案').click();
+  await link(page, '导入学生名单建档').click();
+  const first = await upload('原始建档', [original], '待确认');
+  await commit(1, 0);
+  const conflict = await upload('待核对的班级名单', [corrected, newcomer], '内容有误');
+  const firstRow = page.locator('tr[data-row="2"]');
+  await firstRow.getByRole('link', { name: /修正资料/ }).click();
+  const field = (win, name) => win.getByLabel(name, { exact: true });
+  assert.equal(await field(page, '学号').inputValue(), number);
+  assert.ok(await field(page, '学号').getAttribute('readonly') !== null);
+  assert.equal(await field(page, '姓名').inputValue(), original[1]);
+  await page.getByText('名单值 · ' + corrected[1], { exact: true }).waitFor();
+  await page.getByText('名单值 · ' + corrected[3], { exact: true }).waitFor();
+  await field(page, '姓名').fill(corrected[1]);
+  await field(page, '班级').fill(corrected[3]);
+  const reason = '复核建档姓名及班级';
+  await field(page, '修正原因').fill(reason);
+
+  const other = await page.context().newPage();
+  try {
+    await other.goto(admin);
+    await link(other.getByRole('navigation', { name: '后台导航' }), '学生档案').click();
+    await field(other, '学号或姓名').fill(number);
+    await button(other, '查询').click();
+    const editProfile = other.getByRole('row', { name: new RegExp(number) }).getByRole('link', { name: /修正资料/ });
+    await editProfile.waitFor();
+    const profileReads = [];
+    const trackRead = request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'GET' && /^\/api\/v1\/admin\/(?:students|accounts)(?:\/|$)/.test(path)) profileReads.push(path);
+    };
+    other.on('request', trackRead);
+    await editProfile.click();
+    await other.getByRole('heading', { name: '修正学生资料' }).waitFor();
+    await field(other, '年级').fill(corrected[2]);
+    other.off('request', trackRead);
+    assert.deepEqual(profileReads, ['/api/v1/admin/students/by-number/' + number]);
+    await field(other, '修正原因').fill('复核入学年份');
+    await button(other, '确认保存').click();
+    await other.getByText(/学生资料已保存/).first().waitFor();
+  } finally {
+    await other.close();
+  }
+
+  const patch = () => page.waitForResponse(r => r.request().method() === 'PATCH' &&
+    new URL(r.url()).pathname.startsWith('/api/v1/admin/students/'));
+  const stale = patch();
+  await button(page, '确认保存').click();
+  assert.equal((await stale).status(), 409);
+  const review = button(page, '复核后保存');
+  await review.waitFor();
+  assert.equal(await field(page, '姓名').inputValue(), corrected[1]);
+  assert.equal(await field(page, '班级').inputValue(), corrected[3]);
+  assert.equal(await field(page, '年级').inputValue(), corrected[2]);
+  assert.equal(await field(page, '修正原因').inputValue(), reason);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const saving = patch();
+  await review.click();
+  const saved = await saving;
+  assert.equal(saved.status(), 200);
+  const student = (await saved.json()).data;
+  assert.deepEqual(saved.request().postDataJSON(), {
+    expected_version: student.version - 1, name: corrected[1], class_name: corrected[3], reason,
+  });
+  await page.getByText(/学生资料已保存/).first().waitFor();
+  await link(page, '返回建档预览').click();
+  await page.waitForURL(url => url.pathname === conflict && url.searchParams.get('row') === '2');
+  assert.match(await firstRow.innerText(), /错误/);
+  await upload('已核对的班级名单', [corrected, newcomer], '待确认');
+  await commit(1, 1);
+
+  // 文件内矛盾的两行都留在源表解决。只改文件再确认不能产生资料修正审计。
+  await upload('源表资料有误', [original, newcomer, [newcomer[0], '误填姓名', '2026', '']], '内容有误');
+  await firstRow.getByRole('link', { name: /修正资料/ }).waitFor();
+  for (const index of [3, 4]) {
+    const row = page.locator('tr[data-row="' + index + '"]');
+    assert.match(await row.innerText(), /不一致|矛盾|文件内/);
+    assert.equal(await row.getByRole('link').count(), 0);
+  }
+  await upload('仅修正工作簿', [corrected, newcomer], '待确认');
+  await commit(0, 2);
+  await page.goto(admin + first);
+  assert.match(await firstRow.innerText(), new RegExp(original[1]));
+
+  await link(nav, '审计记录').click();
+  await field(page, '对象 ID').fill(student.id);
+  await button(page, '查询').click();
+  await page.getByText('共 2 条', { exact: true }).waitFor();
+  const audit = page.getByRole('row').filter({ hasText: reason });
+  await audit.getByText('查看变更').click();
+  assert.match(await audit.innerText(), /更新学生档案/);
+  assert.match(await audit.innerText(), /杨＊/);
+  assert.match(await audit.innerText(), /\*{6}0401/);
+  assert.doesNotMatch(await audit.innerText(), /杨同学|0000000401/);
 }

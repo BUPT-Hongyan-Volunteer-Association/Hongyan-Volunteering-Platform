@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { fileHash } from '@hongyan/ui/files';
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { message, noAccess, pageNumber } from '@hongyan/ui/usePageRead';
 import { useRoute, useRouter } from 'vue-router';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
@@ -15,6 +16,7 @@ import {
   type FieldError,
   type StudentImport,
   type StudentImportRow,
+  type StudentImportRowPage,
 } from '@hongyan/contracts';
 import templateUrl from '../../../../packages/contracts/templates/学生建档导入模板_v1.5.xlsx?url';
 
@@ -38,11 +40,7 @@ const picker = ref<HTMLInputElement>();
 const chosenName = ref('');
 const dragging = ref(false);
 const batch = ref<StudentImport>();
-const rows = ref<StudentImportRow[]>([]);
-const rowTotal = ref(0);
-const rowPage = ref(1);
-const requestedRows = 100;
-const rowSize = ref(requestedRows);
+const rowPage = shallowRef<StudentImportRowPage>();
 const rowFailure = ref<{ page: number; message: string }>();
 let rowRequest = 0;
 const loading = ref(false);
@@ -62,6 +60,20 @@ onUnmounted(() => {
 const batchId = computed(() => (route.params.item ? String(route.params.item) : ''));
 const sourceName = computed(() => batchId.value && typeof window.history.state?.importFilename === 'string'
   ? window.history.state.importFilename : '');
+const requestedPage = computed(() => pageNumber(route.query.page));
+const previousImport = computed(() => {
+  const previous = batchId.value && window.history.state?.previousImport;
+  if (previous) return {
+    path: '/manage/imports/' + previous.id,
+    query: { page: previous.page, row: previous.row },
+    state: { importFilename: previous.filename },
+  };
+});
+const confirmationIssues = computed(() => new Map(writeFailure.value?.details.map(issue => [issue.row, issue])));
+function canCorrect(row: StudentImportRow) {
+  return row.student_no && (row.errors?.some(issue => issue.code === 'profile_conflict') ||
+    confirmationIssues.value.get(row.row_number)?.code === 'profile_conflict');
+}
 const statusText = computed(() => (batch.value ? statusLabels[batch.value.status] : ''));
 const canCommit = computed(
   () =>
@@ -69,13 +81,10 @@ const canCommit = computed(
     batch.value.id === batchId.value &&
     batch.value.status === 'ready' &&
     batch.value.error_count === 0 &&
-    rows.value.length > 0 &&
+    !!rowPage.value?.items.length &&
     !loading.value,
 );
 
-function message(reason: unknown) {
-  return reason instanceof Error ? reason.message : '操作失败，请重试';
-}
 function stopPolling() {
   if (pollTimer) {
     clearTimeout(pollTimer);
@@ -92,12 +101,23 @@ function display(
   }
   return row[field] || row.raw_values?.[field] || '—';
 }
-const showCollege = computed(() => rows.value.some(r => display(r, 'college') !== '—'));
+const showCollege = computed(() => rowPage.value?.items.some(r => display(r, 'college') !== '—'));
 function currentRoute(version: number) {
   return !disposed && version === routeVersion;
 }
 function stillCurrent(id: string, serial: number) {
   return !disposed && serial === loadSerial && batchId.value === id;
+}
+function readFailed(reason: unknown, page?: number) {
+  if (noAccess(reason)) {
+    batch.value = undefined;
+    rowPage.value = undefined;
+    writeFailure.value = undefined;
+  } else if (page !== undefined) {
+    rowFailure.value = { page, message: message(reason) };
+    return;
+  }
+  error.value = message(reason);
 }
 async function loadRows(page: number, serial = loadSerial) {
   const current = batch.value;
@@ -108,24 +128,17 @@ async function loadRows(page: number, serial = loadSerial) {
   try {
     const { data } = await getStudentImportRows({
       path: { id: current.id },
-      query: { page, page_size: requestedRows },
+      query: { page, page_size: 100 },
       throwOnError: true,
     });
     if (!isCurrent()) return;
-    rowPage.value = data.data.page;
-    rowSize.value = data.data.page_size;
-    rowTotal.value = data.data.total;
-    rows.value = data.data.items;
-  } catch (reason) {
-    if (!isCurrent()) return;
-    if (reason instanceof ApiError && [401, 403, 404].includes(reason.status ?? 0)) {
-      batch.value = undefined;
-      rows.value = [];
-      writeFailure.value = undefined;
-      error.value = message(reason);
-    } else {
-      rowFailure.value = { page, message: message(reason) };
+    rowPage.value = data.data;
+    if (route.query.row) {
+      await nextTick();
+      if (isCurrent()) document.getElementById('import-row-' + route.query.row)?.focus();
     }
+  } catch (reason) {
+    if (isCurrent()) readFailed(reason, page);
   }
 }
 async function loadBatch(id: string, { quiet = false } = {}) {
@@ -135,21 +148,19 @@ async function loadBatch(id: string, { quiet = false } = {}) {
   if (!quiet) {
     loading.value = !!id;
     batch.value = undefined;
-    rows.value = [];
-    rowTotal.value = 0;
-    rowPage.value = 1;
+    rowPage.value = undefined;
   }
   if (!id) return;
   try {
     const data = (await getStudentImport({ path: { id }, throwOnError: true })).data.data;
     if (!stillCurrent(id, serial)) return;
     batch.value = data;
-    await loadRows(1, serial);
+    await loadRows(requestedPage.value, serial);
     if (!stillCurrent(id, serial)) return;
     if (batch.value && data.status === 'validating') schedulePoll();
     else stopPolling();
   } catch (reason) {
-    if (stillCurrent(id, serial)) error.value = message(reason);
+    if (stillCurrent(id, serial)) readFailed(reason);
   } finally {
     if (stillCurrent(id, serial)) loading.value = false;
   }
@@ -208,7 +219,13 @@ async function uploadFile(source: File) {
     if (!currentRoute(version)) return;
     chosenName.value = '';
     notice.value = '文件已受理，正在校验…';
-    await router.replace({ path: '/manage/imports/' + result.data.data.id, state: { importFilename: source.name } });
+    const page = rowPage.value?.page ?? requestedPage.value;
+    const previous = batch.value && batch.value.status !== 'committed' ? {
+      id: batch.value.id, page, row: page === requestedPage.value ? route.query.row : undefined, filename: sourceName.value,
+    } : null;
+    const target = { path: '/manage/imports/' + result.data.data.id, state: { importFilename: source.name, previousImport: previous } };
+    if (batchId.value) await router.push(target);
+    else await router.replace(target);
   } catch (reason) {
     if (currentRoute(version)) error.value = message(reason);
   } finally {
@@ -270,8 +287,12 @@ async function retry() {
   }
 }
 watch(
-  batchId,
-  (id) => {
+  [batchId, requestedPage],
+  ([id, page], [previousId]) => {
+    if (id && id === previousId) {
+      void loadRows(page);
+      return;
+    }
     routeVersion++;
     stopPolling();
     notice.value = '';
@@ -331,7 +352,7 @@ watch(
         <template v-if="item.row">原表第 {{ item.row }} 行：</template>{{ item.message }}
       </li>
     </ul>
-    <p v-if="writeFailure.details.length">请按原表行号修正文件后重新上传，整批未写入</p>
+    <p v-if="writeFailure.details.length">整批未写入。请按原表行号核对资料，完成修正后重新上传</p>
   </section>
   <p v-if="loading && !batch" role="status">正在读取批次…</p>
   <section v-else-if="batch" class="batch-summary reading-area">
@@ -344,9 +365,12 @@ watch(
       <dd>非空 {{ batch.row_count }} 行 · 新建 {{ batch.created_count }} 行 · 跳过 {{ batch.skipped_count }} 行 · 错误 {{ batch.error_count }} 行</dd>
     </dl>
     <details><summary>技术详情</summary><p class="hash">原文件摘要 {{ batch.source_hash }}</p></details>
-    <button v-if="batch.status !== 'validating'" type="button" :disabled="busy" @click="openPicker">
-      {{ batch.status === 'committed' ? '开始新批次' : '重新选择文件' }}
-    </button>
+    <div class="page-actions">
+      <button v-if="batch.status !== 'validating'" type="button" :disabled="busy" @click="openPicker">
+        {{ batch.status === 'committed' ? '开始新批次' : '重新选择文件' }}
+      </button>
+      <RouterLink v-if="previousImport" class="button compact" :to="previousImport">查看重传前批次</RouterLink>
+    </div>
     <p v-if="batch.error_message" role="alert">{{ batch.error_message }}</p>
     <div v-if="canCommit" class="page-actions">
       <button class="primary" type="button" :disabled="busy || loading" @click="commit">
@@ -358,7 +382,7 @@ watch(
         {{ busy ? '正在重试…' : '重试原批次' }}
       </button>
     </div>
-    <p v-else-if="batch.status === 'invalid'" class="notice">请按原表行号修正文件后重新上传；内容有误的批次不能确认</p>
+    <p v-else-if="batch.status === 'invalid'" class="notice">名单有误请修正源文件，档案有误可从对应行修正资料。核对后重新选择文件上传</p>
     <p v-else-if="batch.status === 'committed'" class="notice">
       已建档 <RouterLink class="button compact" to="/manage/students">查看学生档案</RouterLink>
     </p>
@@ -367,11 +391,11 @@ watch(
     第 {{ rowFailure.page }} 页明细读取失败。{{ rowFailure.message }}
     <button type="button" @click="loadRows(rowFailure.page)">重试第 {{ rowFailure.page }} 页</button>
   </p>
-  <section v-if="batch && rows.length" class="batch-rows">
+  <section v-if="batch && rowPage?.items.length" class="batch-rows">
     <h2>逐行预览</h2>
     <div class="scroll-table">
       <table>
-        <caption>按原表行号；错误行标出字段与原因</caption>
+        <caption>按原表行号核对资料</caption>
         <thead>
           <tr>
             <th scope="col">原表行</th>
@@ -381,14 +405,16 @@ watch(
             <th scope="col">班级</th>
             <th v-if="showCollege" scope="col">学院</th>
             <th scope="col">处理</th>
-            <th scope="col">错误</th>
+            <th scope="col">核对与修正</th>
           </tr>
         </thead>
         <tbody>
           <tr
-            v-for="row in rows"
+            v-for="row in rowPage.items"
             :key="row.row_number"
+            :id="'import-row-' + row.row_number"
             :data-row="row.row_number"
+            tabindex="-1"
             :class="{ 'row-error': row.action === 'error' }"
           >
             <th scope="row">{{ row.row_number }}</th>
@@ -403,18 +429,20 @@ watch(
               </span>
             </td>
             <td class="row-errors">
-              <template v-if="row.errors?.length">
-                <p v-for="(issue, index) in row.errors" :key="(issue.field ?? 'row') + index">
-                  {{ issue.field }}：{{ issue.message }}
-                </p>
-              </template>
-              <template v-else>—</template>
+              <p v-for="(issue, index) in row.errors" :key="index">{{ issue.message }}</p>
+              <p v-if="confirmationIssues.has(row.row_number)">确认时发现：{{ confirmationIssues.get(row.row_number)?.message }}</p>
+              <RouterLink v-if="canCorrect(row)" class="button compact" :to="{
+                path: '/manage/students/' + row.student_no + '/edit',
+                query: { batch: batch.id, row: row.row_number, page: rowPage.page },
+                state: { importFilename: sourceName },
+              }">修正资料</RouterLink>
+              <span v-else-if="!row.errors?.length && !confirmationIssues.has(row.row_number)">—</span>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
-    <Pager v-if="rowTotal > rowSize" :page="rowPage" :size="rowSize" :total="rowTotal" @change="loadRows" />
+    <Pager v-if="rowPage.total > rowPage.page_size" :page="rowPage.page" :size="rowPage.page_size" :total="rowPage.total" @change="router.replace({ query: { ...route.query, page: $event, row: undefined } })" />
   </section>
 </template>
 
@@ -501,6 +529,13 @@ watch(
 }
 .row-errors p {
   margin: 0;
+}
+.row-errors .button {
+  margin-top: 4px;
+}
+.batch-rows tr:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
 }
 .conflict-panel {
   margin: 16px 0;

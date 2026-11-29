@@ -236,13 +236,10 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.equal(currentRows[1][0], aliceStudent.student_no);
 
     for (const [index, account] of synthetic.slice(0, 2).entries()) {
-      await db.student.update({
-        where: { id: account.student.id },
-        data: {
-          grade: '2026', class_name: '0000009' + String(index).padStart(3, '0'),
-          college: '信息与通信工程学院',
-        },
-      });
+      result(await teacher.write('PATCH', '/admin/students/' + account.student.id, {
+        expected_version: account.student.version, reason: '核对本期名单',
+        grade: '2026', class_name: '0000009' + String(index).padStart(3, '0'), college: '信息与通信工程学院',
+      }), 200);
     }
     const expected = result(await teacher.request('/admin/students?grade=2026&q=' + encodeURIComponent('合成学生0') + '&page_size=100'), 200);
     assert.equal(expected.total, 2);
@@ -254,7 +251,9 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     const rows = await sheetRows(file.body, '学生档案');
     assert.deepEqual(rows[0], ['学号', '姓名', '年级', '班级', '学院', '账号状态']);
     assert.deepEqual(rows.slice(1).map((row) => row[0]), expected.items.map((row) => row.student_no));
-    assert.equal(rows.length, 3);
+    assert.deepEqual(rows.slice(1).map(row => row.slice(2, 5)), [
+      ['2026', '0000009000', '信息与通信工程学院'], ['2026', '0000009001', '信息与通信工程学院'],
+    ]);
     assert(rows.slice(1).every((row) => row[1].startsWith('合成学生0') && /^0\d{9}$/.test(row[0])));
     const selectedJob = await createExport(teacher, {
       type: 'admin_students', student_ids: expected.items.slice(0, 2).map((row) => row.id),
@@ -360,13 +359,13 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.equal(adminRows.at(-1)[3], '3');
   });
 
-  await t.test('真实送审批准并更正的账目导出与三端读数一致', async () => {
+  await t.test('学生改名后保留原批准行，新名核名、账目更正和三端导出读数一致', async () => {
     const realActivity = await ledgerActivity(db, ownerAccount.id, '真实更正导出活动');
     const day = ledgerDay(5);
     const student = await db.student.findUniqueOrThrow({
-      where: { id: aliceStudent.id }, include: { account: true },
+      where: { id: bobStudent.id }, include: { account: true },
     });
-    async function upload(mode, hours) {
+    async function preview(mode, hours) {
       const form = new FormData();
       form.set('mode', mode);
       form.set('file', new Blob([await ledgerWorkbook(realActivity, [{ student, day, hours }])],
@@ -377,20 +376,41 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
       });
       let body = await uploaded.json();
       assert.equal(uploaded.status, 202, JSON.stringify(body));
-      const batch = await pollUntil(() => owner.request('/hour-imports/' + body.data.id).then(reply => result(reply, 200)),
+      return pollUntil(() => owner.request('/hour-imports/' + body.data.id).then(reply => result(reply, 200)),
         item => item.status !== 'validating', '时长校验');
+    }
+    async function approve(batch) {
       result(await owner.write('POST', '/hour-imports/' + batch.id + '/submit',
         { expected_version: batch.version, source_hash: batch.source_hash }), 200);
       const pending = result(await teacher.request('/hour-imports/' + batch.id), 200);
       result(await teacher.write('POST', '/admin/hour-imports/' + batch.id + '/decision',
         { expected_version: pending.version, decision: 'approved' }), 200);
     }
-    await upload('new', '2.0');
-    await upload('correction', '3.0');
+    const original = await preview('new', '2.0');
+    await approve(original);
+    const frozenPath = '/hour-imports/' + original.id + '/rows';
+    const frozen = result(await teacher.request(frozenPath), 200).items;
+    assert.equal(frozen[0].student_name, student.account.display_name);
+    const ledgerPath = '/admin/students/' + student.id + '/hours?from_date=' + day + '&to_date=' + day;
+    const ledger = result(await teacher.request(ledgerPath), 200);
+    assert.equal(ledger.total_hours, '2.0');
+    const rename = result(await teacher.write('PATCH', '/admin/students/' + student.id, {
+      expected_version: student.version, name: '核定姓名', reason: '按学院档案修正姓名',
+    }), 200);
+    const current = result(await teacher.request(ledgerPath), 200);
+    assert.deepEqual(current.items, ledger.items.map(entry => ({ ...entry, student_name: rename.name })));
+    assert.equal(current.total_hours, ledger.total_hours);
+    assert.deepEqual(result(await teacher.request(frozenPath), 200).items, frozen);
+    assert.equal(result(await bob.request('/me'), 200).display_name, rename.name);
+    const obsolete = await preview('correction', '3.0');
+    assert.equal(obsolete.status, 'invalid');
+    assert(result(await owner.request('/hour-imports/' + obsolete.id + '/rows'), 200).items[0].errors.some(e => e.field === 'student_name'));
+    student.account.display_name = rename.name;
+    await approve(await preview('correction', '3.0'));
     const query = '?from_date=' + day + '&to_date=' + day + '&include_history=true&page_size=100';
     const activityPage = result(await owner.request('/organizer/activities/' + realActivity.id + '/hours' + query), 200);
-    const minePage = result(await alice.request('/me/hours' + query), 200);
-    const adminPage = result(await teacher.request('/admin/students/' + aliceStudent.id + '/hours' + query), 200);
+    const minePage = result(await bob.request('/me/hours' + query), 200);
+    const adminPage = result(await teacher.request('/admin/students/' + bobStudent.id + '/hours' + query), 200);
     for (const page of [activityPage, minePage, adminPage]) {
       assert.equal(page.total_hours, '3.0');
       assert.equal(page.items.length, 2);
@@ -402,6 +422,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     });
     const file = await download(owner, (await waitExport(owner, job.id)).id);
     const rows = await sheetRows(file.body, '志愿时长');
+    assert.equal(rows[1][0], rename.name);
     assert.equal(rows.at(-1)[5], '3');
     assert.equal(rows.at(-1)[0], '合计（仅当前有效记录）');
     const cells = await sheetCells(file.body, '志愿时长');

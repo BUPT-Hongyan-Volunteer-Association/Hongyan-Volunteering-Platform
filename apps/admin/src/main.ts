@@ -23,6 +23,7 @@ const router = createRouter({
         { path: 'manage/teams/:id', component: () => import('./activities/TeamDetail.vue'), props: true, meta: { section: 'teams' } },
         { path: 'manage/accounts/:item?', component: () => import('./management/AccountLookup.vue'), meta: { section: 'accounts', profile: true } },
         { path: 'manage/students', component: () => import('./management/StudentsPage.vue'), meta: { section: 'students' } },
+        { path: 'manage/students/:studentNo/edit', component: () => import('./management/StudentProfileEdit.vue'), meta: { section: 'students', title: '修正学生资料', profile: true } },
         { path: 'manage/students/:item/hours', component: () => import('./hours/StudentHours.vue'), meta: { section: 'students', title: '学生时长' } },
         { path: 'manage/audit', component: () => import('./management/AuditPage.vue'), meta: { section: 'audit' } },
         { path: 'manage/corrections/:item?', component: () => import('@hongyan/ui/HourCorrectionGroups.vue'), props: { admin: true }, meta: { section: 'corrections', profile: true } },

@@ -5,7 +5,7 @@ import { audit } from '../audit.js';
 import { guardPermanentAdminLoss } from '../auth/account-access.js';
 import type { Actor } from '../auth/session.guard.js';
 
-export function studentView(student: {
+export interface StudentProfileRow {
   id: string;
   version: number;
   student_no: string;
@@ -16,7 +16,9 @@ export function studentView(student: {
   updated_at: Date;
   account_id: string;
   account: { display_name: string; active: boolean };
-}) {
+}
+
+export function studentView(student: StudentProfileRow) {
   return {
     id: student.id,
     version: student.version,

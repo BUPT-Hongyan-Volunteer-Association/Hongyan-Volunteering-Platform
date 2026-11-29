@@ -1,9 +1,27 @@
 import type { StudentPage } from '@hongyan/contracts/types';
+import { excludedAccountRoles } from '../auth/account-access.js';
+import type { Actor } from '../auth/session.guard.js';
 import type { Database } from '../database.js';
 import { pagination } from '../activities/read.js';
-import { invalid } from '../http.js';
-import { studentView } from './student-profile.js';
+import { invalid, invisible } from '../http.js';
+import { studentView, type StudentProfileRow } from './student-profile.js';
 import type { Prisma } from '../generated/prisma/client.js';
+
+export async function getStudentByNumber(db: Database, student_no: string, actor: Actor) {
+  if (!/^\d{10}$/.test(student_no)) invalid('student_no', '学号须为十位数字');
+  const [row] = await db.$queryRaw<StudentProfileRow[]>`
+    SELECT s.id, s.student_no, s.version, s.grade, s.class_name, s.college,
+           s.created_at, s.updated_at, s.account_id,
+           jsonb_build_object('display_name', a.display_name, 'active', a.active) AS account
+    FROM student s JOIN account a ON a.id = s.account_id
+    WHERE s.student_no = ${student_no}::char(10)
+      AND NOT EXISTS (
+        SELECT 1 FROM role_grant g WHERE g.account_id = a.id
+          AND g.role = ANY(${excludedAccountRoles(actor)}::"Role"[])
+      )`;
+  if (!row) invisible();
+  return studentView(row);
+}
 
 /** 学生档案页面与导出共用的搜索、年级和账号状态条件。 */
 export function studentWhere(filters: {

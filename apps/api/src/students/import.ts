@@ -50,6 +50,12 @@ export function profileMatches(
   return fields.every(field => field === 'student_no' || (values[field] ?? '') === (existing[field] ?? ''));
 }
 
+export function importConflict(studentNo: string, hasRecord: boolean): FieldIssue {
+  return hasRecord
+    ? { field: 'student_no', code: 'profile_conflict', message: '学号 ' + studentNo + ' 的已有档案与名单不一致，请核对双方资料' }
+    : { field: 'student_no', code: 'username_conflict', message: '学号 ' + studentNo + ' 已被无学生档案的账号占用，请核对源表学号或联系技术管理员' };
+}
+
 export interface ExistingStudent {
   student_no: string;
   /** 是否已有学生档案；仅有同名账号时不能当作可跳过的已有档案。 */
@@ -145,7 +151,8 @@ function parseRow(row: SheetRow, columns: Map<ImportField, number>): ParsedRow {
   for (const field of importFields) {
     const column = columns.get(field);
     const cell = column === undefined ? undefined : cells.get(column);
-    if (cell) raw_values[field] = cell.text;
+    // 保留列存在但单元格留空的情况，便于和省略学院列的旧模板区分。
+    if (column !== undefined) raw_values[field] = cell?.text ?? '';
     const max = field === 'grade' ? 50 : 100;
     if (field === 'student_no') {
       if (!cell) {
@@ -319,14 +326,7 @@ export function evaluateRows(rows: ParsedRow[], existing: Map<string, ExistingSt
         for (const row of clean) {
           const target = evaluated.get(row.row_number)!;
           target.action = 'error';
-          target.errors = [
-            ...target.errors,
-            {
-              field: 'student_no',
-              code: 'profile_conflict',
-              message: '已有学号 ' + student_no + ' 的学生资料与文件不一致，请在学生档案中修正',
-            },
-          ];
+          target.errors.push(importConflict(student_no, match.has_record));
         }
         continue;
       }

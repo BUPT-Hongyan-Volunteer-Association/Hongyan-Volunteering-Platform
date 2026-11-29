@@ -137,7 +137,7 @@ function goPage(next: number) {
             <th scope="col">班级</th>
             <th scope="col">学院</th>
             <th scope="col">账号状态</th>
-            <th scope="col">时长</th>
+            <th scope="col">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -162,7 +162,10 @@ function goPage(next: number) {
               <RouterLink :id="'account-' + student.account_id" class="button compact account-link" :to="{ path: '/manage/accounts/' + student.account_id, query: { students: route.fullPath } }"
                 :aria-label="'核对' + student.name + '的账号'">核对账号</RouterLink>
             </td>
-            <td><RouterLink :id="'hours-' + student.id" class="button compact" :to="{ path: '/manage/students/' + student.id + '/hours', query: { name: student.name, students: route.fullPath } }">查看时长</RouterLink></td>
+            <td><div class="page-actions">
+              <RouterLink :id="'profile-' + student.student_no" class="button compact" :to="{ path: '/manage/students/' + student.student_no + '/edit', query: { students: route.fullPath } }">修正资料</RouterLink>
+              <RouterLink :id="'hours-' + student.id" class="button compact" :to="{ path: '/manage/students/' + student.id + '/hours', query: { name: student.name, students: route.fullPath } }">查看时长</RouterLink>
+            </div></td>
           </tr>
         </tbody>
       </table>

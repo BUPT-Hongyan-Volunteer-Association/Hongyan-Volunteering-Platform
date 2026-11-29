@@ -273,9 +273,27 @@ test('账号凭证、角色授权与启停', t => withFlowAccounts(t, async ({
     assert.equal(updated.status, 200);
     assert.equal((await other.request('/admin/accounts')).status, 200);
     assert.equal((await other.request('/me/hours')).status, 200);
+    const byNumber = '/admin/students/by-number/';
+    assert.equal((await teacher.request(byNumber + '0000000003')).status, 404);
+    const protectedStudent = (await admin.request(byNumber + '0000000003')).data;
+    const accountPath = '/admin/accounts/' + account_id;
+    const before = (await admin.request(accountPath)).data;
+    assert.equal(protectedStudent.version, before.student_version);
+    const protectedPath = '/admin/students/' + protectedStudent.id;
+    const edit = { expected_version: protectedStudent.version, college: '核定学院', reason: '核对学院名单' };
+    assert.equal((await teacher.write('PATCH', protectedPath, edit)).status, 403);
+    assert.equal((await admin.write('PATCH', protectedPath, edit)).status, 200);
+    const after = (await admin.request(accountPath)).data;
+    assert.equal(after.student_version, before.student_version + 1);
+    assert.equal(after.version, before.version);
+
+    const ordinary = (await other.request(byNumber + '0000000002')).data;
     const restored = await set(updated.data.version, original.roles);
     assert.deepEqual(restored.data.roles, original.roles);
     assert.equal((await other.request('/admin/accounts')).status, 403);
+    assert.equal((await other.request(byNumber + '0000000002')).status, 403);
+    assert.equal((await other.write('PATCH', '/admin/students/' + ordinary.id, { ...edit, expected_version: ordinary.version })).status, 403);
+    assert.equal((await teacher.request(byNumber + '0000000002')).data.version, ordinary.version);
   });
   await t.test('限期、撤权和停用并发时保留一个长期管理员，失败的写入不改变角色或状态', async () => {
     const admin = browser(base);
