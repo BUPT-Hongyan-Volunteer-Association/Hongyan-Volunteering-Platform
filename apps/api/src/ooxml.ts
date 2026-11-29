@@ -60,6 +60,7 @@ async function openPackage(bytes: Buffer, maxEntries: number, maxEntryBytes: num
     reject('工作簿压缩目录损坏');
   }
   return {
+    paths: () => entries.keys(),
     has: (path: string) => entries.has(path),
     close: () => archive.close(),
     async xml(path: string) {
@@ -77,16 +78,17 @@ async function openPackage(bytes: Buffer, maxEntries: number, maxEntryBytes: num
 }
 
 type Package = Awaited<ReturnType<typeof openPackage>>;
+const relationshipsPath = (part: string) => posix.join(posix.dirname(part), '_rels', posix.basename(part) + '.rels');
+const targetPath = (part: string, target: string) => posix.resolve('/', posix.dirname(part), target).slice(1);
 async function relationships(pkg: Package, part: string) {
-  const directory = posix.dirname(part);
-  const path = posix.join(directory, '_rels', posix.basename(part) + '.rels');
+  const path = relationshipsPath(part);
   const links = new Map<string, { type: string; target: string }>();
   if (!pkg.has(path)) return links;
   scan(await pkg.xml(path), { open(tag) {
     if (tag.uri !== packageRels || tag.local !== 'Relationship' || attr(tag, 'TargetMode') === 'External') return;
     const id = attr(tag, 'Id'), type = attr(tag, 'Type'), target = attr(tag, 'Target');
     if (!id || !type || !target || links.has(id)) return reject('工作簿关系无效');
-    links.set(id, { type, target: posix.resolve('/', directory, target).slice(1) });
+    links.set(id, { type, target: targetPath(part, target) });
   } });
   return links;
 }
@@ -100,21 +102,84 @@ async function locateWorkbook(pkg: Package) {
   return reject('工作簿缺少主文档');
 }
 
+async function checkWorkbookType(pkg: Package, book: string) {
+  const defaults = new Map<string, string>(), overrides = new Map<string, string>();
+  scan(await pkg.xml('[Content_Types].xml'), { open(tag) {
+    if (tag.uri !== contentTypes) return;
+    const type = attr(tag, 'ContentType') ?? '';
+    if (/macroEnabled|vbaProject|macrosheet/i.test(type)) reject('不能上传含宏的工作簿');
+    if (tag.local === 'Default') defaults.set(attr(tag, 'Extension')?.toLowerCase() ?? '', type);
+    if (tag.local === 'Override') overrides.set(attr(tag, 'PartName') ?? '', type);
+  } });
+  const typeOf = (part: string) => overrides.get('/' + part) ?? defaults.get(posix.extname(part).slice(1).toLowerCase());
+  if (typeOf(book) !== workbookType) reject('仅接受标准 xlsx 工作簿');
+  return typeOf;
+}
+
+// 证据不使用导入模板。核对真实工作簿、可读工作表，以及包中所有可能携带主动内容的部件。
+export async function checkEvidenceWorkbook(bytes: Buffer) {
+  const pkg = await openPackage(bytes, 4096, 32 * 1024 * 1024);
+  try {
+    const { book, documentRels, spreadsheet } = await locateWorkbook(pkg);
+    const typeOf = await checkWorkbookType(pkg, book);
+    const links = await relationships(pkg, book);
+    const sheets = new Set<string>();
+    scan(await pkg.xml(book), { open(tag) {
+      if (tag.uri !== spreadsheet || tag.local !== 'sheet') return;
+      const id = Object.values(tag.attributes).find(v => v.uri === documentRels && v.local === 'id');
+      const sheet = links.get(id?.value ?? '');
+      if (sheet?.type === documentRels + '/worksheet') sheets.add(sheet.target);
+    } });
+    if (!sheets.size || [...sheets].some(path => !pkg.has(path))) reject('工作簿缺少工作表');
+    const sheetRelationships = new Map([...sheets].map(sheet => [relationshipsPath(sheet), sheet]));
+    const printerSettings = new Set<string>();
+    const active = (): never => reject('不能上传含宏、外部调用或主动内容的工作簿');
+    for (const path of pkg.paths()) {
+      if (/(?:^|\/)(?:activeX|embeddings|externalLinks|queryTables|macrosheets|customUI)(?:\/|$)|\.(?:exe|js|vbs|html?)$/i.test(path)) active();
+      if (!/\.(?:xml|rels)$/i.test(path)) continue;
+      let formula: string | undefined;
+      scan(await pkg.xml(path), {
+        open(tag, parent) {
+          if (!parent && sheets.has(path) && (tag.uri !== spreadsheet || tag.local !== 'worksheet')) reject('工作表格式无效');
+          if (/^(?:oleObject|ddeLink|externalBook|webPr|dbPr|connection|control|script)$/i.test(tag.local)
+              || attr(tag, 'TargetMode')?.toLowerCase() === 'external'
+              || /activeX|oleObject|macroEnabled|vbaProject|macrosheet/i.test(attr(tag, 'ContentType') ?? '')) active();
+          if (tag.uri === packageRels && tag.local === 'Relationship') {
+            const type = attr(tag, 'Type') ?? '', target = attr(tag, 'Target') ?? '';
+            if (/\/(?:vbaProject|xlMacrosheet|xlIntlMacrosheet|oleObject|control|activeXControlBinary|externalLink|attachedTemplate|package)$/i.test(type)) active();
+            if (/\.bin$/i.test(target)) {
+              const sheet = sheetRelationships.get(path);
+              if (!sheet || type !== documentRels + '/printerSettings') return active();
+              printerSettings.add(targetPath(sheet, target));
+            }
+          }
+          if (['f', 'definedName', 'formula', 'formula1', 'formula2'].includes(tag.local)) formula = '';
+        },
+        text(value) { if (formula !== undefined) formula += value; },
+        close(tag) {
+          if (!['f', 'definedName', 'formula', 'formula1', 'formula2'].includes(tag.local)) return;
+          if (/\||\b(?:WEBSERVICE|HYPERLINK|RTD|CALL|REGISTER(?:\.ID)?|EXEC|RUN|IMAGE)\s*\(/i.test(formula ?? '')) active();
+          formula = undefined;
+        },
+      });
+    }
+    for (const part of pkg.paths()) {
+      if (!/\.bin$/i.test(part)) continue;
+      if (!/^xl\/printerSettings\/[^/]+\.bin$/i.test(part) || !printerSettings.has(part)
+          || typeOf(part) !== 'application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings') active();
+    }
+  } finally {
+    pkg.close();
+  }
+}
+
 export async function readSheetParts(bytes: Buffer, name: string, options: { rejectTotals?: boolean; maxEntries?: number; maxEntryBytes?: number } = {}): Promise<{
   date_system: '1900' | '1904'; sheet: string; spreadsheet: string; shared: string | null;
 }> {
   const pkg = await openPackage(bytes, options.maxEntries ?? 4096, options.maxEntryBytes ?? 64 * 1024 * 1024);
   try {
     const { book, documentRels, spreadsheet } = await locateWorkbook(pkg);
-    let defaultType: string | undefined, overrideType: string | undefined;
-    scan(await pkg.xml('[Content_Types].xml'), { open(tag) {
-      if (tag.uri !== contentTypes) return;
-      const type = attr(tag, 'ContentType') ?? '';
-      if (/macroEnabled|vbaProject|macrosheet/i.test(type)) reject('不能上传含宏的工作簿');
-      if (tag.local === 'Default' && attr(tag, 'Extension') === posix.extname(book).slice(1)) defaultType = type;
-      if (tag.local === 'Override' && attr(tag, 'PartName') === '/' + book) overrideType = type;
-    } });
-    if ((overrideType ?? defaultType) !== workbookType) reject('仅接受标准 xlsx 工作簿');
+    await checkWorkbookType(pkg, book);
     let sheetId: string | undefined;
     let date_system: '1900' | '1904' = '1900';
     scan(await pkg.xml(book), { open(tag) {

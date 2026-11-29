@@ -4,6 +4,7 @@ import { usePageRead } from '@hongyan/ui/usePageRead';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError, createCommand, downloadEvidence, getHourBatch, getHourImportErrorReport, retryHourBatchValidation, submitHourBatch } from '@hongyan/contracts';
+import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
 import HourRows from './HourRows.vue';
 import HourUpload from './HourUpload.vue';
 import { beijing, message, modes, noAccess, signed, statuses } from '@hongyan/ui/hourDisplay';
@@ -86,6 +87,10 @@ async function download(report: boolean) {
       <header><h2>{{ batch.source_file_name ?? '时长批次详情' }}</h2><span class="state-chip" role="status">{{ statuses[batch.status] }}</span></header>
       <p class="meta">{{ batch.batch_code }} · {{ beijing(batch.submitted_at ?? batch.created_at) }}（北京时间） · {{ modes[batch.mode] }}</p>
       <p v-if="batch.source_description">批次说明：{{ batch.source_description }}</p>
+      <section v-if="batch.evidence_file_ids?.length">
+        <h3>时长佐证</h3>
+        <EvidenceFiles :ids="batch.evidence_file_ids" :files="batch.evidence_files" label="时长佐证" :disabled="writesPaused" @denied="refresh()" />
+      </section>
       <p v-if="batch.decision_reason">审核意见：{{ batch.decision_reason }}</p>
       <p v-if="batch.previous_batch_id"><RouterLink class="button compact" :to="{name:'hour-batch',params:{id:activityId,item:batch.previous_batch_id},query:route.query}">查看修正前批次</RouterLink></p>
       <p v-if="batch.status === 'validating'" role="status">正在校验工作簿，此页会自动更新</p>

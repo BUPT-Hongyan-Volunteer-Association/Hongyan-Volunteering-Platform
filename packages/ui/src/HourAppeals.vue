@@ -5,6 +5,7 @@ import {
   ApiError, createCommand, decideAppeal, listActivityHourAppeals, listActivityHourBatches, listActivityHourCorrectionGroups,
   listAppeals, listMyAppeals, type Appeal, type AppealDecision,
 } from '@hongyan/contracts';
+import EvidenceFiles from './EvidenceFiles.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
 import RecordWorkspace from './RecordWorkspace.vue';
@@ -155,6 +156,10 @@ async function decide(decision: AppealDecision['decision']) {
           <template v-if="selected.student_no"><dt>申请人</dt><dd>{{ selected.student_name }} · {{ selected.student_no }}</dd></template>
           <template v-if="selected.requested_hours"><dt>申报时长</dt><dd>{{ selected.requested_hours }} 小时</dd></template>
           <dt>学生说明</dt><dd class="note">{{ selected.description }}</dd>
+          <template v-if="selected.evidence_file_ids?.length">
+            <dt>反馈材料</dt><dd><EvidenceFiles :key="selected.id" :ids="selected.evidence_file_ids"
+              :files="selected.evidence_files" label="反馈材料" @denied="loadDetail()" /></dd>
+          </template>
           <dt>提交时间</dt><dd>{{ beijing(selected.created_at) }}</dd>
           <template v-if="selected.resolution"><dt>办理结果</dt><dd class="note">{{ selected.resolution }}</dd></template>
         </dl>

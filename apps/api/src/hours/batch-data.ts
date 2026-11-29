@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { evidenceFileView } from './evidence.js';
 import type { HourImportBatch } from '../generated/prisma/client.js';
 
 export const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -9,8 +10,9 @@ export interface SourceInfo {
   submitted_by_name?: string;
   schedule_revision?: number; previous_batch_id?: string; source_description?: string; evidence_file_ids?: string[];
 }
-export function batchView(batch: HourImportBatch) {
+export function batchView(batch: HourImportBatch & { evidence_files?: Parameters<typeof evidenceFileView>[0][] }) {
   return { ...(batch.metadata as unknown as SourceInfo), ...(batch.summary as object),
+    ...(batch.evidence_files && { evidence_files: batch.evidence_files.map(evidenceFileView) }),
     id: batch.id, activity_id: batch.activity_id, ...(batch.source_file_id && { source_file_id: batch.source_file_id }), mode: batch.mode,
     status: batch.status, version: batch.version, retry_count: batch.retry_count, submitted_by: batch.submitted_by,
     ...(batch.submitted_at && { submitted_at: batch.submitted_at.toISOString() }),

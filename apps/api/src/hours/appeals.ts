@@ -7,12 +7,14 @@ import { studentId, type Actor } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import type { HourAppeal, Prisma } from '../generated/prisma/client.js';
 import { enqueueHourNotices } from './events.js';
+import { bindEvidence, evidenceFileView, withEvidenceFiles } from './evidence.js';
 import { approvedOrigin, approvedTitles } from './read-ledger.js';
 import { dateText } from './ledger-data.js';
 import { beijingDay } from './values.js';
 
 export const openAppealStates = ['pending', 'in_review'];
 export const appealInclude = {
+  ...withEvidenceFiles,
   student: { select: { student_no: true, account: { select: { display_name: true } } } },
   activity: { select: { activity_code: true, published_revision: true } },
 } satisfies Prisma.HourAppealInclude;
@@ -24,6 +26,7 @@ export async function appealViews(tx: Tx, rows: IncludedAppeal[], own: boolean):
   })));
   return rows.map((row) => ({
     id: row.id, version: row.version, student_id: row.student_id, activity_id: row.activity_id,
+    evidence_file_ids: row.evidence_files.map(file => file.id), evidence_files: row.evidence_files.map(evidenceFileView),
     target_type: row.target_type as Appeal['target_type'], status: row.status as Appeal['status'],
     description: row.description, service_date: dateText(row.service_date),
     activity_title: title(row.activity_id, row.activity.published_revision) ?? row.activity.activity_code,
@@ -71,7 +74,6 @@ export async function createAppeal(tx: Tx, input: AppealInput, actor: Actor, now
   const student_id = studentId(actor);
   const description = input.description.trim();
   if (!description) invalid('description', '请说明需要核实的情况');
-  if (input.evidence_file_ids?.length) invalid('evidence_file_ids', '此入口暂不支持上传证据');
   const missing = input.target_type === 'missing_hours';
   let resource: { activity_id: string; service_date: Date };
   if (missing) {
@@ -96,8 +98,13 @@ export async function createAppeal(tx: Tx, input: AppealInput, actor: Actor, now
     ...resource, student_id, target_type: input.target_type, target_id: input.target_id,
     description, requested_hours: input.requested_hours,
   }, include: appealInclude });
+  const evidence_files = await bindEvidence(tx, input.evidence_file_ids, {
+    purpose: 'appeal_evidence', accountId: actor.account_id, activityId: row.activity_id,
+    businessId: row.id, targetId: input.target_id,
+  });
   await audit(tx, { actor_id: actor.account_id, action: 'submit', resource_type: 'hour_appeal', resource_id: row.id,
-    after: { status: row.status, target_type: row.target_type, activity_id: row.activity_id, service_date: dateText(row.service_date) } });
+    after: { status: row.status, target_type: row.target_type, activity_id: row.activity_id, service_date: dateText(row.service_date),
+      evidence_file_ids: evidence_files.map(file => file.id) } });
   const recipients = await tx.student.findMany({
     where: { id: { not: student_id }, account: { active: true,
       members: { some: { activity_id: row.activity_id } },
@@ -108,7 +115,7 @@ export async function createAppeal(tx: Tx, input: AppealInput, actor: Actor, now
     student_id: id, activity_id: row.activity_id, title: '有新的活动反馈',
     body: '该活动收到新的本人记录反馈，请进入活动工作区核实',
   })));
-  return (await appealViews(tx, [row], true))[0];
+  return (await appealViews(tx, [{ ...row, evidence_files }], true))[0];
 }
 
 async function resolutionFor(tx: Tx, appeal: HourAppeal, input: AppealDecision) {

@@ -459,8 +459,15 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
   await t.test('失权、换账号、过期均不能下载，学生不能取他人时长', async () => {
     assert.equal((await alice.write('POST', '/exports',
       { type: 'admin_student_hours', student_id: bobStudent.id }, randomUUID())).status, 403);
+    const missingFile = randomUUID();
+    assert.equal((await alice.request('/files/' + missingFile + '/download')).status, 404);
+    assert.equal(await db.auditEvent.count({ where: { resource_id: missingFile, resource_type: 'export' } }), 0);
     const myJob = await createExport(alice, { type: 'my_hours' });
     await waitExport(alice, myJob.id);
+    const generic = await alice.raw('/files/' + myJob.id + '/download');
+    assert.equal(generic.status, 200);
+    assert.deepEqual(Buffer.from(await generic.arrayBuffer()), (await download(alice, myJob.id)).body);
+    assert.equal((await bob.request('/files/' + myJob.id + '/download')).status, 404);
     assert.equal((await bob.request('/exports/' + myJob.id)).status, 404);
     assert.equal((await bob.request('/exports/' + myJob.id + '/download')).status, 404);
 
@@ -472,6 +479,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.equal((await owner.request('/exports/' + job.id)).status, 404);
     const denied = await owner.request('/exports/' + job.id + '/download');
     assert.equal(denied.status, 404);
+    assert.equal((await owner.request('/files/' + job.id + '/download')).status, 404);
     await db.activityMember.create({
       data: { activity_id: hoursActivity.id, account_id: ownerAccount.id, member_role: 'owner' },
     });
@@ -483,6 +491,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.equal(expired.status, 'expired');
     const expiredDownload = await owner.request('/exports/' + expiring.id + '/download');
     assert.equal(expiredDownload.status, 409);
+    assert.equal((await owner.request('/files/' + expiring.id + '/download')).status, 409);
 
     for (const [resource, actor, code] of [
       [myJob.id, bobStudent.account_id, 'not_found'],
@@ -492,8 +501,8 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
       const events = result(await teacher.request('/admin/audit-events?resource_id=' + resource +
         '&actor_id=' + actor), 200).items;
       const denied = events.filter((event) => event.action === 'download');
-      assert.equal(denied.length, 1);
-      assert.deepEqual(JSON.parse(denied[0].after), { result: 'denied', error: code });
+      assert.equal(denied.length, 2);
+      for (const event of denied) assert.deepEqual(JSON.parse(event.after), { result: 'denied', error: code });
     }
   });
 

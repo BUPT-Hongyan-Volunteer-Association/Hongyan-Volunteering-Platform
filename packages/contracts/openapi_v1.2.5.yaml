@@ -4467,7 +4467,7 @@ paths:
     post:
       operationId: upload_evidence
       summary: 上传受控依据附件
-      description: 按用途核验活动或本人对象归属。白名单pdf/png/jpg/xlsx，最多5MB，私有存储，真实类型校验，拒绝宏和主动内容。普通证据只对上传者及有权处理者可见。redacted_evidence仅reviewer/tech_admin可上传，必须有target_id和source_file_id，源文件属于同一incident。上传不自动授予学生访问权，须student-evidence接口确认。批次说明和时长附件均选填。
+      description: 按用途核验活动或本人对象归属。时长佐证和异常原件需活动 ID。申诉已有记录需本人目标 ID，漏记反馈需活动 ID。允许 PDF、PNG、JPG 和 XLSX，单文件最多 5242880 字节，私有存储，真实类型校验，拒绝宏和主动内容。普通证据只对上传者及有权处理者可见。redacted_evidence仅reviewer/tech_admin可上传，必须有target_id和source_file_id，源文件属于同一incident。上传不自动授予学生访问权，须student-evidence接口确认。批次说明和时长附件均选填。
       tags:
       - 文件
       x-requirement: FR05
@@ -4525,12 +4525,7 @@ paths:
                   type: string
                   format: binary
                 purpose:
-                  type: string
-                  enum:
-                  - hours_evidence
-                  - incident_evidence
-                  - appeal_evidence
-                  - redacted_evidence
+                  $ref: '#/components/schemas/evidence_purpose'
                 activity_id:
                   type: string
                   format: uuid
@@ -4549,7 +4544,7 @@ paths:
     get:
       operationId: download_evidence
       summary: 按权限下载附件
-      description: 逐次验证当前账号、活动和对象权限。仅以学生权限访问时，可下载本人主动上传附件、本人已获准查看的处理后异常附件及本人导出。具有有效活动管理授权的负责人或后台另按管理范围访问来源文件与证据。不得仅因原始证据包含本人就开放原文件，禁止永久公共链接。
+      description: 逐次验证当前账号、活动和对象权限。下载导出文件时传作业 ID，与专用导出下载入口共用发起人、业务范围及过期校验。仅以学生权限访问时，可下载本人主动上传附件、本人已获准查看的处理后异常附件及本人导出。具有有效活动管理授权的负责人或后台另按管理范围访问来源文件与证据。不得仅因原始证据包含本人就开放原文件，禁止永久公共链接。
       tags:
       - 文件
       x-requirement: FR05
@@ -8567,6 +8562,10 @@ components:
         previous_batch_id:
           type: string
           format: uuid
+        evidence_files:
+          type: array
+          items:
+            $ref: '#/components/schemas/file_resource'
         evidence_file_ids:
           type: array
           items:
@@ -9028,6 +9027,10 @@ components:
           - confirmed
           - rejected
           - revoked
+        evidence_files:
+          type: array
+          items:
+            $ref: '#/components/schemas/file_resource'
         evidence_file_ids:
           type: array
           items:
@@ -9044,6 +9047,13 @@ components:
         revoked_at:
           type: string
           format: date-time
+        student_evidence_note:
+          type: string
+          description: 面向当事学生的材料说明，包含未展示或撤换原因。
+        student_visible_files:
+          type: array
+          items:
+            $ref: '#/components/schemas/file_resource'
         student_visible_file_ids:
           type: array
           items:
@@ -9209,6 +9219,16 @@ components:
           format: uuid
         description:
           type: string
+        evidence_files:
+          type: array
+          items:
+            $ref: '#/components/schemas/file_resource'
+        evidence_file_ids:
+          type: array
+          description: 当前有权查看的本人提交材料，下载时再次校验权限。
+          items:
+            type: string
+            format: uuid
         status:
           type: string
           enum:
@@ -9410,6 +9430,13 @@ components:
       - effective_at
       - expires_at
       - reason
+    evidence_purpose:
+      type: string
+      enum:
+      - hours_evidence
+      - incident_evidence
+      - appeal_evidence
+      - redacted_evidence
     file_resource:
       type: object
       properties:
@@ -11292,6 +11319,7 @@ components:
           uniqueItems: true
         reason:
           type: string
+          description: 向本人展示的说明，须先遮蔽第三方信息。空清单说明不展示的原因。
           minLength: 1
           maxLength: 2000
       additionalProperties: false
