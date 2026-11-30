@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import PublicActivities from './activities/PublicActivities.vue';
+const PublicActivities = () => import('./activities/PublicActivities.vue');
 export const studentNav = [
   { to: '/', label: '活动发现', icon: 'Search' },
   { to: '/schedule', label: '活动日程', icon: 'Calendar' },

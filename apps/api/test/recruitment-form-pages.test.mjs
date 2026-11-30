@@ -80,6 +80,21 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
     const nav = owner.getByRole('navigation',{name:'活动工作区'});
     await link(nav,'报名名单').click();
     await visible(owner.locator('.capacity'));
+    const searches = [];
+    const queried = req => {
+      const url = new URL(req.url());
+      if (url.pathname.endsWith('/registrations') && url.searchParams.get('q')) searches.push(url.searchParams.get('q'));
+    };
+    owner.on('request', queried);
+    const search = owner.getByLabel('姓名或学号');
+    const searched = owner.waitForResponse(r => new URL(r.url()).searchParams.get('q') === '验收搜索');
+    await search.fill('验'); await search.fill('验收'); await search.fill('验收搜索');
+    await searched;
+    owner.off('request', queried);
+    assert.deepEqual(searches, ['验收搜索']);
+    const restored = owner.waitForResponse(r => new URL(r.url()).pathname.endsWith('/registrations') && !new URL(r.url()).searchParams.has('q'));
+    await search.fill('');
+    await restored;
     const heading = await owner.getByRole('heading',{name:'报名名单'}).boundingBox();
     const capacity = await owner.locator('.capacity').boundingBox();
     assert.ok(capacity.x >= heading.x && capacity.x < heading.x + heading.width + 40);

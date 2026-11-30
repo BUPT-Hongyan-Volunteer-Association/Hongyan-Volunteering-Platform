@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { downloadBlob } from '@hongyan/ui/files';
 import { usePageRead } from '@hongyan/ui/usePageRead';
-import { computed, onScopeDispose, ref, watch } from 'vue';
+import { useJobPoll } from '@hongyan/ui/useJobPoll';
+import { computed, onScopeDispose, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError, createCommand, downloadEvidence, getHourBatch, getHourImportErrorReport, retryHourBatchValidation, submitHourBatch } from '@hongyan/contracts';
 import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
@@ -24,11 +25,21 @@ const {data:batch,error,loading,refresh} = usePageRead(() => id, async (signal) 
 }, () => emit('denied'));
 const canReplace = computed(() => batch.value?.mode !== 'void' &&
   ['invalid', 'rejected', 'ready'].includes(batch.value?.status ?? ''));
-watch(batch,(current,_,cleanup) => {
-  if (current?.status !== 'validating') return;
-  const timer = window.setTimeout(() => void refresh(false),1000);
-  cleanup(() => clearTimeout(timer));
-});
+const pollNow = useJobPoll(() => batch.value?.status === 'validating' ? batch.value.id : undefined, 1000,
+  async (batchId, signal) => {
+    try {
+      const result = (await getHourBatch({ path: { id: batchId }, signal, throwOnError: true })).data.data;
+      if (result.activity_id !== activityId) throw new Error('该批次不属于当前活动');
+      if (!signal.aborted) { batch.value = result; error.value = ''; }
+      return true;
+    } catch (reason) {
+      if (!signal.aborted) {
+        error.value = message(reason);
+        if (noAccess(reason)) { batch.value = undefined; emit('denied'); }
+      }
+      return false;
+    }
+  });
 async function submit() {
   const current = batch.value;
   if (props.writesPaused || busy.value || current?.status !== 'ready' || !current.source_hash || !current.valid_count) return;
@@ -81,7 +92,7 @@ async function download(report: boolean) {
   <section class="hour-detail">
     <RouterLink class="back-link" :to="{name:'hour-batches',params:{id:activityId},query:route.query}">返回时长批次</RouterLink>
     <p v-if="feedback" role="status">{{ feedback }}</p>
-    <p v-if="error" role="alert">{{ error }} <button @click="refresh()">重读批次</button></p>
+    <p v-if="error" role="alert">{{ error }} <button @click="batch?.status === 'validating' ? pollNow() : refresh()">重读批次</button></p>
     <p v-else-if="!batch && loading" role="status">正在读取批次…</p>
     <template v-if="batch">
       <header><h2>{{ batch.source_file_name ?? '时长批次详情' }}</h2><span class="state-chip" role="status">{{ statuses[batch.status] }}</span></header>
