@@ -1,6 +1,8 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { Database } from '../database.js';
-import { exportBuffer, exportContent, exportMime, exportedScope } from './export-data.js';
+import { WorkbookCpu } from '../jobs/workbook-cpu.js';
+import { withExportRows, writeExportRows } from './row-file.js';
+import { exportContent, exportMime, exportedScope } from './export-data.js';
 
 const expiryMs = 24 * 60 * 60 * 1000;
 const pollMs = 2000;
@@ -15,7 +17,7 @@ export class ExportWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private active?: Promise<void>;
   private stopped = false;
 
-  constructor(private db: Database) {}
+  constructor(private db: Database, private cpu: WorkbookCpu) {}
 
   onApplicationBootstrap() {
     this.timer = setInterval(() => this.wake(), pollMs);
@@ -57,17 +59,21 @@ export class ExportWorker implements OnApplicationBootstrap, OnModuleDestroy {
       });
       if (!claim) return;
       try {
-        const content = await this.db.$transaction(
-          (tx) => exportContent(tx, exportedScope(claim)),
-          { isolationLevel: 'RepeatableRead' },
-        );
-        const buffer = exportBuffer(content.sheet);
+        const { buffer, fileName } = await withExportRows(async file => {
+          const content = await this.db.$transaction(tx => exportContent(tx, exportedScope(claim), file),
+            { isolationLevel: 'RepeatableRead', timeout: 60000 });
+          if (content.sheet.rows.length) {
+            await writeExportRows(file, content.sheet.rows);
+            content.sheet.rows = [];
+          }
+          return { buffer: await this.cpu.run('export', content.sheet, file.fd), fileName: content.fileName };
+        });
         await this.db.exportJob.updateMany({
           where: { id: claim.id, status: 'running', version: claim.version },
           data: {
             status: 'ready',
             version: { increment: 1 },
-            file_name: content.fileName,
+            file_name: fileName,
             content_type: exportMime,
             size: buffer.length,
             contents: buffer,

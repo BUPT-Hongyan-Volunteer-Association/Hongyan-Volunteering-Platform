@@ -10,7 +10,7 @@ import { serviceDate } from './values.js';
 
 export async function previewActivityHours(
   tx: Tx, actor: Actor, activityId: string,
-  source: { name: string; contents: Uint8Array }, options: PreviewOptions,
+  source: { name: string; contents: Uint8Array } | { book: Awaited<ReturnType<typeof parseHourWorkbook>> }, options: PreviewOptions,
 ) {
   const activity = await tx.activity.findFirst({
     where: { id: activityId, ...managedScope(actor) },
@@ -18,7 +18,7 @@ export async function previewActivityHours(
       revisions: { where: { revision_state: 'approved' }, select: { revision: true, content: true } } },
   });
   if (!activity) return invisible();
-  const book = await parseHourWorkbook(source.name, Buffer.from(source.contents));
+  const book = 'book' in source ? source.book : await parseHourWorkbook(source.name, Buffer.from(source.contents));
   const numbers = new Set(book.rows.flatMap(({ student_no }) =>
     student_no?.type === 'text' && /^\d{10}$/.test(student_no.value) ? [student_no.value] : []));
   const students = await tx.student.findMany({

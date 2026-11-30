@@ -1,22 +1,24 @@
-import { createHash } from 'node:crypto';
-import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
+import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { Prisma, StudentImportBatch } from '../generated/prisma/client.js';
 import { hashPassword } from '../auth/password.js';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { pagination } from '../activities/read.js';
-import { Database } from '../database.js';
+import { Database, type Tx } from '../database.js';
 import { BusinessError, invalid, invisible, checkVersion } from '../http.js';
 import {
   counts,
   evaluateRows,
   importConflict,
   maxImportBytes,
-  parseImportWorkbook,
   profileMatches,
   type EvaluatedRow,
   type ExistingStudent,
   type FieldIssue,
 } from './import.js';
+import { audit } from '../audit.js';
+import { WorkbookCpu } from '../jobs/workbook-cpu.js';
+import { ImportValidationQueue, type ImportClaim } from '../jobs/import-queue.js';
 import { Workflow } from '../workflow.js';
 
 export interface UploadedStudentFile {
@@ -94,24 +96,20 @@ function rowView(row: {
 }
 
 @Injectable()
-export class StudentImportService implements OnApplicationBootstrap {
-  constructor(private readonly db: Database, private readonly workflow: Workflow) {}
-
-  /** 服务重启后恢复上传事务已提交、但校验回调尚未执行的批次。 */
-  async onApplicationBootstrap() {
-    const pending = await this.db.studentImportBatch.findMany({
-      where: { status: 'validating' },
-      select: { id: true },
-    });
-    if (!pending.length) return;
-    Logger.log('恢复 ' + pending.length + ' 个未完成的学生建档校验');
-    for (const batch of pending) this.schedule(batch.id);
+export class StudentImportService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly queue: ImportValidationQueue;
+  constructor(private readonly db: Database, private readonly workflow: Workflow, private readonly cpu: WorkbookCpu) {
+    this.queue = new ImportValidationQueue(db, 'student_import_batch', claim => this.validate(claim), claim =>
+      db.studentImportBatch.updateMany({ where: { ...claim, status: 'validating' }, data: { status: 'failed',
+        error_message: '系统校验失败，请重试或重新上传', version: { increment: 1 }, validation_lease_until: null } }));
   }
+  onApplicationBootstrap() { this.queue.start(); }
+  onModuleDestroy() { return this.queue.stop(); }
 
-  private async loadExisting(student_nos: string[]) {
+  private async loadExisting(tx: Tx, student_nos: string[]) {
     const unique = [...new Set(student_nos)];
     const existing = new Map<string, ExistingStudent>();
-    const records = await this.db.student.findMany({
+    const records = await tx.student.findMany({
       where: { student_no: { in: unique } },
       select: { student_no: true, grade: true, class_name: true, college: true,
         account: { select: { display_name: true, active: true } } },
@@ -125,7 +123,7 @@ export class StudentImportService implements OnApplicationBootstrap {
         college: record.college,
         status: record.account.active ? 'active' : 'inactive',
       });
-    const accounts = await this.db.account.findMany({
+    const accounts = await tx.account.findMany({
       where: { username: { in: unique }, student: null },
       select: { username: true },
     });
@@ -165,78 +163,58 @@ export class StudentImportService implements OnApplicationBootstrap {
       },
       undefined, { source_hash, source_name },
     );
-    if (batchId) this.schedule(batchId);
+    if (batchId) this.queue.wake();
     return response;
   }
 
-  private schedule(batchId: string) {
-    setImmediate(() => {
-      void this.validate(batchId).catch((error) => Logger.error(error));
-    });
-  }
-
-  private async validate(batchId: string) {
-    try {
-      const batch = await this.db.studentImportBatch.findUnique({ where: { id: batchId }, select: { status: true, source_data: true } });
-      if (!batch || batch.status !== 'validating') return;
-      const parsed = await parseImportWorkbook(Buffer.from(batch.source_data));
+  private async validate(claim: ImportClaim) {
+    const batchId = claim.id;
+    const batch = await this.db.studentImportBatch.findFirst({ where: { ...claim, status: 'validating' }, select: { source_data: true } });
+    if (!batch) return;
+    const parsed = await this.cpu.run('student', batch.source_data);
+    await this.db.$transaction(async tx => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM student_import_batch WHERE id=${batchId}::uuid AND status='validating'
+        AND version=${claim.version} AND validation_lease_until=${claim.validation_lease_until} FOR UPDATE`;
+      if (!locked.length) return;
       let evaluated: EvaluatedRow[] = [];
       let summary = { created_count: 0, skipped_count: 0, error_count: 0 };
       if (parsed.rows.length) {
-        const existing = await this.loadExisting(
+        const existing = await this.loadExisting(tx,
           parsed.rows.flatMap((row) => (row.values.student_no ? [row.values.student_no] : [])),
         );
         evaluated = evaluateRows(parsed.rows, existing);
         summary = counts(evaluated);
       }
-      await this.db.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'student-import-validate:' + batchId},0))`;
-        const current = await tx.studentImportBatch.findUnique({ where: { id: batchId }, select: { status: true } });
-        if (!current || current.status !== 'validating') return;
-        await tx.studentImportRow.deleteMany({ where: { batch_id: batchId } });
-        if (evaluated.length)
-          await tx.studentImportRow.createMany({
-            data: evaluated.map((row) => ({
-              batch_id: batchId,
-              row_number: row.row_number,
-              action: row.action,
-              student_no: row.values.student_no ?? null,
-              name: row.values.name ?? null,
-              grade: row.values.grade ?? null,
-              class_name: row.values.class_name ?? null,
-              college: row.values.college ?? null,
-              raw_values: row.raw_values as Prisma.InputJsonValue,
-              errors: row.errors as unknown as Prisma.InputJsonValue,
-              resulting_account_status: row.resulting_account_status ?? null,
-            })),
-          });
-        const status = parsed.file_error || summary.error_count ? 'invalid' : 'ready';
-        await tx.studentImportBatch.update({
-          where: { id: batchId }, select: { id: true },
-          data: {
-            status,
-            version: { increment: 1 },
-            row_count: parsed.row_count,
-            ...summary,
-            error_message: parsed.file_error ?? null,
-          },
+      await tx.studentImportRow.deleteMany({ where: { batch_id: batchId } });
+      if (evaluated.length)
+        await tx.studentImportRow.createMany({
+          data: evaluated.map((row) => ({
+            batch_id: batchId,
+            row_number: row.row_number,
+            action: row.action,
+            student_no: row.values.student_no ?? null,
+            name: row.values.name ?? null,
+            grade: row.values.grade ?? null,
+            class_name: row.values.class_name ?? null,
+            college: row.values.college ?? null,
+            raw_values: row.raw_values as Prisma.InputJsonValue,
+            errors: row.errors as unknown as Prisma.InputJsonValue,
+            resulting_account_status: row.resulting_account_status ?? null,
+          })),
         });
-      }, { timeout: 60_000 });
-    } catch (error) {
-      Logger.error({
-        message: '学生建档校验失败',
-        batch_id: batchId,
-        error: error instanceof Error ? error.stack ?? error.name : 'UnknownError',
-      });
-      await this.db.studentImportBatch.updateMany({
-        where: { id: batchId, status: 'validating' },
+      const status = parsed.file_error || summary.error_count ? 'invalid' : 'ready';
+      await tx.studentImportBatch.update({
+        where: { id: batchId }, select: { id: true },
         data: {
-          status: 'failed',
-          error_message: '系统校验失败，请重试或重新上传',
+          status, validation_lease_until: null,
           version: { increment: 1 },
+          row_count: parsed.row_count,
+          ...summary,
+          error_message: parsed.file_error ?? null,
         },
       });
-    }
+    }, { isolationLevel: 'RepeatableRead', timeout: 60_000 });
   }
 
   async get(id: string) {
@@ -299,65 +277,39 @@ export class StudentImportService implements OnApplicationBootstrap {
         ...new Set(rows.flatMap((row) => (row.student_no ? [row.student_no] : []))),
       ].sort();
       // 同一学号在不同批次间串行处理：先写入的批次建档，后写入的批次按相同资料跳过。
-      for (const student_no of numbers)
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'student-import:' + student_no},0))`;
+      await tx.$executeRaw`
+        SELECT pg_advisory_xact_lock(hashtextextended('student-import:' || student_no, 0))
+        FROM unnest(${numbers}::text[]) WITH ORDINALITY AS keys(student_no, ordinal)
+        ORDER BY ordinal`;
+      const accounts = await tx.account.findMany({
+        where: { username: { in: numbers } }, select: { username: true, display_name: true, student: true },
+      });
+      const profiles = new Map<string, { name: string; grade: string | null; class_name: string | null; college: string | null } | null>(
+        accounts.map(account => [account.username, account.student && { ...account.student, name: account.display_name }]));
+      const additions: { id: string; student_no: string; name: string; grade: string | null;
+        class_name: string | null; college: string | null; password_hash: string }[] = [];
       const conflicts: (FieldIssue & { row?: number })[] = [];
-      let created = 0;
       let skipped = 0;
       for (const row of rows) {
         const student_no = row.student_no;
         if (!student_no) {
-          conflicts.push({
-            field: 'student_no',
-            row: row.row_number,
-            code: 'invalid_row',
-            message: '缺少可导入的学号',
-          });
+          conflicts.push({ field: 'student_no', row: row.row_number, code: 'invalid_row', message: '缺少可导入的学号' });
           continue;
         }
-        const account = await tx.account.findUnique({
-          where: { username: student_no },
-          include: { student: true },
-        });
-        if (account) {
-          if (
-            account.student &&
-            profileMatches(row, { ...account.student, name: account.display_name }, row.raw_values as Record<string, string>)
-          ) {
-            skipped += 1;
-            continue;
-          }
-          conflicts.push({ row: row.row_number, ...importConflict(student_no, !!account.student) });
+        const existing = profiles.get(student_no);
+        if (existing !== undefined) {
+          if (existing && profileMatches(row, existing, row.raw_values as Record<string, string>)) skipped++;
+          else conflicts.push({ row: row.row_number, ...importConflict(student_no, !!existing) });
           continue;
         }
-        if (!row.name) {
-          conflicts.push({
-            field: 'name',
-            row: row.row_number,
-            code: 'invalid_row',
-            message: '缺少姓名',
-          });
+        const password_hash = hashes.get(student_no);
+        if (!row.name || !password_hash) {
+          conflicts.push({ field: 'student_no', row: row.row_number, code: 'profile_conflict', message: '建档条件已变化，请重新核对名单' });
           continue;
         }
-        await tx.account.create({
-          data: {
-            username: student_no,
-            display_name: row.name,
-            password_hash: hashes.get(student_no)!,
-            must_change_password: true,
-            active: true,
-            roles: { create: { role: 'student' } },
-            student: {
-              create: {
-                student_no,
-                grade: row.grade,
-                class_name: row.class_name,
-                college: row.college,
-              },
-            },
-          },
-        });
-        created += 1;
+        const profile = { name: row.name, grade: row.grade, class_name: row.class_name, college: row.college };
+        profiles.set(student_no, profile);
+        additions.push({ ...profile, id: randomUUID(), student_no, password_hash });
       }
       if (conflicts.length)
         throw new BusinessError(
@@ -366,6 +318,19 @@ export class StudentImportService implements OnApplicationBootstrap {
           '存在 ' + conflicts.length + ' 行学生资料冲突，整批未写入',
           conflicts.slice(0, 200),
         );
+      for (let offset = 0; offset < additions.length; offset += 500) {
+        const chunk = additions.slice(offset, offset + 500);
+        await tx.account.createMany({ data: chunk.map(a => ({
+          id: a.id, username: a.student_no, display_name: a.name, password_hash: a.password_hash, must_change_password: true,
+        })) });
+        await tx.roleGrant.createMany({ data: chunk.map(a => ({ account_id: a.id, role: 'student' })) });
+        await tx.student.createMany({ data: chunk.map(a => ({
+          account_id: a.id, student_no: a.student_no, grade: a.grade, class_name: a.class_name, college: a.college,
+        })) });
+      }
+      const created = additions.length;
+      await audit(tx, { actor_id: req.actor.account_id, action: 'commit', resource_type: 'student_import_batch', resource_id: id,
+        before: { status: current.status }, after: { status: 'committed', created_count: created, skipped_count: skipped } });
       const updated = await tx.studentImportBatch.update({
         where: { id }, omit: omitWorkbook,
         data: {
@@ -407,7 +372,7 @@ export class StudentImportService implements OnApplicationBootstrap {
       scheduled = true;
       return importView(updated);
     });
-    if (scheduled) this.schedule(id);
+    if (scheduled) this.queue.wake();
     return response;
   }
 }

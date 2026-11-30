@@ -12,7 +12,7 @@ import { ExportService } from '../exports/export.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { digest, mime } from './batch-data.js';
 import { evidenceFileView, evidenceMetadata } from './evidence.js';
-import { evidenceContentType } from './evidence-format.js';
+import { WorkbookCpu } from '../jobs/workbook-cpu.js';
 import { appealActivityScope } from './appeals.js';
 import { approvedOrigin } from './read-ledger.js';
 
@@ -83,7 +83,7 @@ function readableEvidence(actor: Actor, id: string): Prisma.EvidenceFileWhereInp
 
 @Controller('files')
 export class EvidenceController {
-  constructor(private db: Database, private workflow: Workflow, private exports: ExportService) {}
+  constructor(private db: Database, private workflow: Workflow, private exports: ExportService, private cpu: WorkbookCpu) {}
 
   @Post() @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5242881, files: 1, fields: 5, fieldSize: 128 } }))
   async upload(@Req() req: SessionRequest, @UploadedFile() file: Upload | undefined, @Body() body: Record<string, unknown>) {
@@ -93,7 +93,7 @@ export class EvidenceController {
     const self = input.purpose === 'appeal_evidence', copy = input.purpose === 'redacted_evidence';
     const activity_id = await uploadActivity(this.db, req.actor, input);
     if (!self && !copy && !await this.db.activity.count({ where: { id: activity_id, ...managedScope(req.actor) } })) invisible();
-    const content_type = await evidenceContentType(name, file.buffer, file.mimetype);
+    const content_type = await this.cpu.run('evidence', name, file.buffer, file.mimetype);
     return this.workflow.run(req, { activityId: activity_id }, self ? 'self' : copy ? 'review' : 'manage', async (tx, _, actor) => {
       if (self || copy) await uploadActivity(tx, actor, input);
       const row = await tx.evidenceFile.create({ data: { ...input, activity_id, uploaded_by: actor.account_id, name,

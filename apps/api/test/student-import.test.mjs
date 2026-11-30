@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createApp } from '../dist/app.js';
 import { Database } from '../dist/database.js';
+import { WorkbookCpu } from '../dist/jobs/workbook-cpu.js';
 import { validate } from '../dist/validation.js';
 import { prepareTestDatabase } from './prepare-test-database.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
@@ -1126,6 +1127,38 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal((await leaving.request('/admin/students')).status, 401);
     });
 
+    await t.test('租约被另一实例接管后旧校验的失败回写不能覆盖就绪状态', async () => {
+      const cpu = app.get(WorkbookCpu), originalRun = cpu.run.bind(cpu);
+      const entered = Promise.withResolvers(), release = Promise.withResolvers();
+      let second;
+      cpu.run = async (kind, ...args) => {
+        if (kind !== 'student') return originalRun(kind, ...args);
+        entered.resolve();
+        await release.promise;
+        throw new Error('模拟旧认领的失败');
+      };
+      try {
+        const accepted = await upload(workbook([{ number: 2, values: ['0000000911', '认领复核学生', '', ''] }]));
+        assert.equal(accepted.status, 202);
+        await entered.promise;
+        const id = accepted.data.id;
+        await db.studentImportBatch.update({ where: { id }, data: { validation_lease_until: new Date(Date.now() - 1000) } });
+        second = await createApp();
+        await second.listen(0, '127.0.0.1');
+        const ready = await waitImport(teacher, id);
+        assert.equal(ready.status, 'ready');
+        release.resolve();
+        await second.close();
+        second = undefined;
+        const final = await db.studentImportBatch.findUniqueOrThrow({ where: { id } });
+        assert.equal(final.status, 'ready');
+        assert.equal(final.validation_lease_until, null);
+        assert.equal(await db.studentImportRow.count({ where: { batch_id: id } }), 1);
+      } finally {
+        release.resolve(); cpu.run = originalRun; await second?.close();
+      }
+    });
+
     await t.test('服务启动时恢复已受理但未完成校验的批次', async () => {
       const bytes = workbook([{ number: 2, values: ['0000000901', '重启恢复学生', '', ''] }]);
       const teacherAccount = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
@@ -1135,6 +1168,7 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
           version: 1,
           source_hash: createHash('sha256').update(bytes).digest('hex'),
           source_name: '重启恢复.xlsx',
+          validation_lease_until: new Date(Date.now() + 60_000),
           source_data: new Uint8Array(bytes),
           created_by: teacherAccount.id,
         },
@@ -1142,6 +1176,10 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       const recoveryApp = await createApp();
       await recoveryApp.listen(0, '127.0.0.1');
       try {
+        const leased = await db.studentImportBatch.findUniqueOrThrow({ where: { id: stuck.id } });
+        assert.equal(leased.status, 'validating');
+        assert.equal(leased.version, stuck.version);
+        await db.studentImportBatch.update({ where: { id: stuck.id }, data: { validation_lease_until: new Date(Date.now() - 1000) } });
         const result = await waitImport(teacher, stuck.id);
         assert.equal(result.status, 'ready');
         assert.equal(result.created_count, 1);
@@ -1160,4 +1198,33 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
   } finally {
     await app?.close();
   }
+});
+
+test('正常停机等候在途校验保存后才断开数据库', async t => {
+  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: randomUUID() });
+  const db = new Database();
+  const other = await createApp(), database = other.get(Database), cpu = other.get(WorkbookCpu);
+  const entered = Promise.withResolvers(), release = Promise.withResolvers(), order = [];
+  const run = cpu.run.bind(cpu), disconnect = database.$disconnect.bind(database);
+  cpu.run = async (...args) => {
+    entered.resolve(); await release.promise;
+    return run(...args);
+  };
+  database.$disconnect = async () => { order.push('disconnect'); await disconnect(); };
+  const bytes = workbook([{ number: 2, values: ['0000000921', '停机核对学生', '', ''] }]);
+  const creator = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
+  const batch = await db.studentImportBatch.create({ data: { created_by: creator.id, source_name: '停机.xlsx',
+    source_data: bytes, source_hash: createHash('sha256').update(bytes).digest('hex') } });
+  let closing;
+  try {
+    await other.listen(0, '127.0.0.1');
+    await entered.promise;
+    closing = other.close();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.deepEqual(order, []);
+    release.resolve();
+    await closing;
+    assert.deepEqual(order, ['disconnect']);
+    assert.equal((await db.studentImportBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'ready');
+  } finally { release.resolve(); await (closing ?? other.close()); await db.$disconnect(); }
 });

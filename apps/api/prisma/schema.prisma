@@ -82,6 +82,7 @@ model Student {
 }
 
 model StudentImportBatch {
+  validation_lease_until DateTime? @db.Timestamptz(3)
   id            String             @id @default(uuid()) @db.Uuid
   version       Int                @default(1)
   status        String             @default("validating")
@@ -464,6 +465,7 @@ model HourImportFile {
 }
 
 model HourImportBatch {
+  validation_lease_until DateTime? @db.Timestamptz(3)
   evidence_files EvidenceFile[]
   id             String   @id @default(uuid()) @db.Uuid
   activity_id    String   @db.Uuid
