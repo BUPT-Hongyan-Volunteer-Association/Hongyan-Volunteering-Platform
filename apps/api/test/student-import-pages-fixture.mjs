@@ -40,11 +40,43 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await page.getByRole('button', { name: '选择或拖入学生建档模板' }).waitFor();
 
   // 相同资料的第二行在 G 列多填一项：预览必须保留该行错误并阻止确认
+  let statusReads = 0, rowReads = 0, publish = false;
+  const pollRoute = url => /\/admin\/student-imports\/[a-f0-9-]+$/.test(url.pathname);
+  const countRows = req => { if (/\/student-imports\/[a-f0-9-]+\/rows\?/.test(req.url())) rowReads++; };
+  const holdValidation = async route => {
+    const response = await route.fetch();
+    if (!response.ok() || publish) return route.fulfill({ response });
+    const json = await response.json();
+    json.data.status = 'validating'; statusReads++;
+    await route.fulfill({ response, json });
+  };
+  page.on('request', countRows);
+  await page.route(pollRoute, holdValidation);
   await upload({
     name: '含错误名单.xlsx',
     buffer: invalid,
     mimeType,
   });
+  try {
+    await page.waitForFunction(() => document.querySelector('.page-heading .state-chip')?.textContent?.includes('校验'));
+    while (statusReads < 3) await page.waitForResponse(response => pollRoute(new URL(response.url())), { timeout: 5000 });
+    assert.equal(rowReads, 1);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const before = statusReads;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    assert.equal(statusReads, before);
+    publish = true;
+    await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+    await chip('内容有误').waitFor();
+    await page.locator('tr[data-row="3"]').waitFor();
+    assert.equal(rowReads, 2);
+  } finally {
+    await page.unroute(pollRoute, holdValidation);
+    page.off('request', countRows);
+  }
   await chip('内容有误').waitFor();
   const errorRow = page.locator('tr[data-row="3"]');
   await errorRow.waitFor();

@@ -5,8 +5,25 @@ import { browser } from './api-client.mjs';
 import { withFlowAccounts } from './flow-accounts-fixture.mjs';
 
 test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持一致', t => withFlowAccounts(t, async ({
-  db, base, student, owner, other, teacher, sample, staffPassword,
+  db, base, student, owner, other, teacher, sample, staffPassword, adminPassword,
 }) => {
+  await t.test('两类审核员待办与领域队列一致，学生和普通负责人不可读', async () => {
+    for (const client of [student, owner]) assert.equal((await client.request('/admin/task-overview')).status, 403);
+    const dual = browser(base);
+    const tech = browser(base);
+    await Promise.all([dual.signIn('demo.dual', staffPassword), tech.signIn('demo.admin', adminPassword)]);
+    for (const client of [teacher, dual, tech]) {
+      const overview = (await client.request('/admin/task-overview')).data;
+      const lists = { activity_reviews: 'activity-reviews?status=pending', hour_batches: 'hour-imports?status=pending_review',
+        correction_groups: 'hour-correction-groups?status=pending_review', incidents: 'incidents?status=pending', appeals: 'appeals?status=pending' };
+      for (const [key, path] of Object.entries(lists)) {
+        const page = (await client.request('/admin/'+path+'&page_size=3')).data;
+        assert.equal(overview[key], page.total);
+        if (key === 'activity_reviews') assert.deepEqual(overview.items,
+          page.items.map(review => ({ id: review.id, title: review.snapshot.content.title, revision: review.revision })));
+      }
+    }
+  });
   const created = await owner.write('POST', '/organizer/activities', {
     ...sample.revisions[0].content,
     title: '回归测试',

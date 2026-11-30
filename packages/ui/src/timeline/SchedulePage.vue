@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { serviceDateText } from '@hongyan/contracts/activity';
 import UiSelect from '../UiSelect.vue';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { onPageReturn } from '../onPageReturn';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   getTimeline,
@@ -29,7 +30,7 @@ import {
   unitArrows,
 } from './scheduleOptions';
 import ScheduleDatePicker from './ScheduleDatePicker.vue';
-import TimelineChart from './TimelineChart.vue';
+const TimelineChart = defineAsyncComponent(() => import('./TimelineChart.vue'));
 
 type Query = GetTimelineData['query'];
 type LoadMode = Exclude<RangeIntent['kind'], 'focus'>;
@@ -286,11 +287,10 @@ watch(() => route.query.item, () => {
   if (needsBackfill()) void load('refresh');
   else applySelection();
 });
+onPageReturn(refresh);
 onMounted(() => {
   media.addEventListener('change', resized);
   window.addEventListener('keydown', keydown);
-  window.addEventListener('focus', refresh);
-  document.addEventListener('visibilitychange', refresh);
   timer = window.setInterval(refresh, 60000);
 });
 onUnmounted(() => {
@@ -298,8 +298,6 @@ onUnmounted(() => {
   window.clearInterval(timer);
   media.removeEventListener('change', resized);
   window.removeEventListener('keydown', keydown);
-  window.removeEventListener('focus', refresh);
-  document.removeEventListener('visibilitychange', refresh);
 });
 </script>
 
@@ -505,7 +503,7 @@ onUnmounted(() => {
               ></small
             >
           </div>
-          <div v-show="chart">
+          <div v-if="chart">
             <TimelineChart
               :rows="rows"
               :unit="unit"
@@ -516,7 +514,7 @@ onUnmounted(() => {
               @choose="choose"
             />
           </div>
-          <ul v-show="!chart" class="schedule-list">
+          <ul v-else class="schedule-list">
             <li
               v-for="r in rows"
               :key="r.activity_id"
