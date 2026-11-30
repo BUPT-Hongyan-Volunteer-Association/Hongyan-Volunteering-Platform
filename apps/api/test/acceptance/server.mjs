@@ -3,6 +3,7 @@ import { cpus, totalmem, platform, release } from 'node:os';
 import { createInterface } from 'node:readline';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { Logger } from '@nestjs/common';
+import { businessFingerprint } from './fingerprint.mjs';
 import { createApp } from '../../dist/app.js';
 
 // A launcher can start this same process via SSH. Credentials travel only over its input pipe.
@@ -17,7 +18,7 @@ const loop = monitorEventLoopDelay({ resolution: 10 });
 loop.enable();
 const report = data => process.stdout.write('ACCEPTANCE ' + JSON.stringify(data) + '\n');
 try {
-  report({ base: await app.getUrl() + '/api/v1', os: platform() + ' ' + release(), cpu: cpus()[0]?.model,
+  report({ businessSha256: businessFingerprint(), base: await app.getUrl() + '/api/v1', os: platform() + ' ' + release(), cpu: cpus()[0]?.model,
     logicalCpus: cpus().length, memoryGiB: totalmem() / 2 ** 30, node: process.version });
   for await (const message of lines) {
     if (message === 'reset') loop.reset();

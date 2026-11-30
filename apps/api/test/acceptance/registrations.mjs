@@ -10,7 +10,7 @@ const profiles = {
   burst: { users: 3000, students: 5000, activities: 500, history: 100000, seconds: 60, rate: 200 },
 };
 function percentile(values, q) {
-  return values.length ? Math.round([...values].sort((a, b) => a - b)[Math.ceil(q * values.length) - 1]) : null;
+  return values.length ? [...values].sort((a, b) => a - b)[Math.ceil(q * values.length) - 1] : null;
 }
 async function concurrent(count, limit, work) {
   let next = 0;
@@ -102,7 +102,7 @@ export async function registrations({ db, base, scenario, report, metrics: apiMe
   const elapsedMs = performance.now() - start;
   const server = await apiMetrics.stats();
   const metrics = Object.fromEntries(Object.entries(latency).map(([kind, times]) => [
-    kind, { requests: times.length, p95Ms: percentile(times, 0.95), maxMs: times.length ? Math.round(Math.max(...times)) : null },
+    kind, { requests: times.length, p95Ms: times.length ? Number(percentile(times, 0.95).toFixed(3)) : null, maxMs: times.length ? Math.round(Math.max(...times)) : null },
   ]));
   const buckets = Array(config.seconds).fill(0);
   for (const arrival of arrivals) buckets[Math.min(config.seconds - 1, Math.floor(arrival / 1000))]++;
@@ -137,6 +137,6 @@ export async function registrations({ db, base, scenario, report, metrics: apiMe
   assert.equal(finalCount, config.history + expected.size);
   assert.equal(dropped, 0, '未达到请求发出目标');
   assert.ok(unexpected / planned <= 0.01, '非预期错误超过 1%');
-  assert.ok((metrics.list.p95Ms ?? 0) <= 1000 && (metrics.detail.p95Ms ?? 0) <= 1000);
-  assert.ok(metrics.registration.p95Ms <= (burst ? 3000 : 1500));
+  assert.ok((percentile(latency.list, 0.95) ?? 0) <= 1000 && (percentile(latency.detail, 0.95) ?? 0) <= 1000);
+  assert.ok(percentile(latency.registration, 0.95) <= (burst ? 3000 : 1500));
 }

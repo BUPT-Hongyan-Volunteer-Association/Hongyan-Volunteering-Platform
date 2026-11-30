@@ -37,8 +37,8 @@ export async function imports({ db, base, staffPassword, report }) {
     const uploadMs = Math.round(performance.now() - start);
     const batch = await pollUntil(async () => ok(await client.request(path + '/' + accepted.id), 200),
       b => b.status !== 'validating', label, 120000);
-    const totalMs = Math.round(performance.now() - start);
-    report(label, { batch: accepted.id, uploadStatus: 202, uploadMs, uploadToPreviewMs: totalMs,
+    const totalMs = performance.now() - start;
+    report(label, { batch: accepted.id, uploadStatus: 202, uploadMs, uploadToPreviewMs: Number(totalMs.toFixed(3)),
       status: batch.status, rows: batch.row_count, errors: batch.error_count, skipped: batch.skipped_count,
       warnings: batch.warnings?.length });
     if (totalMs > 60000) failures.push(label + '超过 60 秒');

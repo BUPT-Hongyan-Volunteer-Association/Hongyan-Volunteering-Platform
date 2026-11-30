@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import { cpus, totalmem, platform, release } from 'node:os';
 import { Database } from '../../dist/database.js';
 import { prepareTestDatabase } from '../prepare-test-database.mjs';
+import { businessFingerprint } from './fingerprint.mjs';
 import { registrations } from './registrations.mjs';
 
 const scenario = process.argv[2] ?? 'smoke';
@@ -36,7 +37,9 @@ try {
   child.stdin.write(JSON.stringify({ databaseUrl: process.env.DATABASE_URL, port: Number(process.env.ACCEPTANCE_API_PORT ?? 0) }) + '\n');
   const { base, ...serverEnvironment } = await nextMessage();
   assert.equal(new URL(base).hostname, '127.0.0.1');
-  report('server-environment', serverEnvironment);
+  const expectedBusinessSha256 = businessFingerprint();
+  report('server-environment', { ...serverEnvironment, expectedBusinessSha256 });
+  assert.equal(serverEnvironment.businessSha256, expectedBusinessSha256, 'API 进程加载目录的业务构建与发压端不同');
   const metrics = { reset: () => child.stdin.write('reset\n'), stats: () => { child.stdin.write('stats\n'); return nextMessage(); } };
   if (scenario === 'imports') {
     const { imports } = await import('./imports.mjs');
