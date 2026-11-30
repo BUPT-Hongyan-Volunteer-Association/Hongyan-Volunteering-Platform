@@ -40,6 +40,7 @@ import { HourCorrectionsController } from './hours/corrections.controller.js';
 import { HourIncidentsController } from './hours/incidents.controller.js';
 import { HourAppealsController } from './hours/appeals.controller.js';
 import { StudentController } from './students/student.controller.js';
+import { WorkbookCpu } from './jobs/workbook-cpu.js';
 import { ExportController } from './exports/export.controller.js';
 import { ExportService } from './exports/export.service.js';
 import { ExportWorker } from './exports/export.worker.js';
@@ -119,6 +120,7 @@ class HttpErrorFilter implements ExceptionFilter {
   ],
   providers: [
     Database,
+    WorkbookCpu,
     Workflow,
     SessionService,
     SessionGuard,

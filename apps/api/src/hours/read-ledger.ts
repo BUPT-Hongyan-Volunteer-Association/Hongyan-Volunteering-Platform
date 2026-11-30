@@ -110,14 +110,27 @@ export async function readHourLedgerWithScope(
   scopeWhere: Pick<Prisma.HourRecordWhereInput, 'activity_id' | 'student_id'>,
   filters: HourLedgerFilters,
   page?: ReturnType<typeof pagination>,
+  consume?: (rows: HourView[]) => Promise<void>,
 ) {
   const where = { ...scopeWhere, ...approvedOrigin, service_date: ledgerDateRange(filters),
     ...(!filters.include_history && { status: 'current' }) };
-  const records = await tx.hourRecord.findMany({
-    where, include: hourRecordInclude,
-    ...(page && { skip: page.skip, take: page.page_size }),
+  const read = (window: { skip?: number; take?: number; cursor?: { id: string } }) => tx.hourRecord.findMany({
+    where, include: hourRecordInclude, ...window,
     orderBy: [{ service_date: 'desc' }, { created_at: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
   });
+  if (consume) {
+    let cursor: { id: string } | undefined, total = 0, hours = new Prisma.Decimal(0);
+    for (;;) {
+      const chunk = await read({ take: 500, ...(cursor && { cursor, skip: 1 }) });
+      total += chunk.length;
+      for (const row of chunk) if (row.status === 'current') hours = hours.plus(row.hours);
+      if (chunk.length) await consume(await hourRecordViews(tx, chunk));
+      if (chunk.length < 500) break;
+      cursor = { id: chunk[chunk.length - 1]!.id };
+    }
+    return { items: [], total, total_hours: hours.toFixed(1) };
+  }
+  const records = await read(page ? { skip: page.skip, take: page.page_size } : {});
   const items = await hourRecordViews(tx, records);
   if (!page) {
     const hours = records.reduce((sum, row) => row.status === 'current' ? sum.plus(row.hours) : sum, new Prisma.Decimal(0));

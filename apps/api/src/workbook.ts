@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, Zip, ZipDeflate } from 'fflate';
 
 const sheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const relNs = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -54,13 +54,12 @@ export interface ExportSheet {
   total?: { label: ExportCell; value: ExportCell; valueIndex: number };
 }
 
-export function exportWorkbook(sheet: ExportSheet) {
-  const rows: string[] = [];
+function* worksheetRows(sheet: ExportSheet, rows: Iterable<ExportCell[]>) {
   let row = 0;
-  for (const note of sheet.notes ?? []) rows.push(rowXml(++row, [note]));
-  if (sheet.notes?.length) rows.push('<row r="' + ++row + '"></row>');
-  rows.push(rowXml(++row, sheet.headers));
-  for (const item of sheet.rows) rows.push(rowXml(++row, item));
+  for (const note of sheet.notes ?? []) yield rowXml(++row, [note]);
+  if (sheet.notes?.length) yield '<row r="' + ++row + '"></row>';
+  yield rowXml(++row, sheet.headers);
+  for (const item of rows) yield rowXml(++row, item);
   if (sheet.total) {
     const cells: ExportCell[] = Array.from(
       { length: Math.max(sheet.headers.length, sheet.total.valueIndex + 1) },
@@ -68,8 +67,11 @@ export function exportWorkbook(sheet: ExportSheet) {
     );
     cells[0] = sheet.total.label;
     cells[sheet.total.valueIndex] = sheet.total.value;
-    rows.push(rowXml(++row, cells));
+    yield rowXml(++row, cells);
   }
+}
+
+export function exportWorkbook(sheet: ExportSheet, rows: Iterable<ExportCell[]> = sheet.rows) {
   const worksheet = sheet.worksheet ?? 'export';
   const widths = sheet.widths ?? sheet.headers.map(() => 18);
   const cols = '<cols>' + widths.map((width, index) =>
@@ -86,8 +88,28 @@ export function exportWorkbook(sheet: ExportSheet) {
       escapeText(sheet.name) + '" sheetId="1" r:id="sheet"/></sheets></workbook>',
     'xl/_rels/workbook.xml.rels':
       '<Relationships xmlns="' + relNs + '"><Relationship Id="sheet" Type="' + docNs + '/worksheet" Target="worksheets/' + worksheet + '.xml"/></Relationships>',
-    ['xl/worksheets/' + worksheet + '.xml']:
-      '<worksheet xmlns="' + sheetNs + '">' + cols + '<sheetData>' + rows.join('') + '</sheetData></worksheet>',
   };
-  return zipSync(Object.fromEntries(Object.entries(files).map(([name, xml]) => [name, strToU8(xml)])));
+  const compressed: Uint8Array[] = [];
+  const zip = new Zip((err, bytes) => {
+    if (err) throw err;
+    compressed.push(bytes);
+  });
+  for (const [name, xml] of Object.entries(files)) {
+    const part = new ZipDeflate(name);
+    zip.add(part);
+    part.push(strToU8(xml), true);
+  }
+  const part = new ZipDeflate('xl/worksheets/' + worksheet + '.xml');
+  zip.add(part);
+  let chunk = '<worksheet xmlns="' + sheetNs + '">' + cols + '<sheetData>';
+  for (const xml of worksheetRows(sheet, rows)) {
+    chunk += xml;
+    if (chunk.length >= 65536) {
+      part.push(strToU8(chunk), false);
+      chunk = '';
+    }
+  }
+  part.push(strToU8(chunk + '</sheetData></worksheet>'), true);
+  zip.end();
+  return Buffer.concat(compressed);
 }

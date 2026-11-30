@@ -9,7 +9,9 @@ import { denied, invalid, invisible } from '../http.js';
 import { approvedOrigin, authorizeHourLedger, ledgerDateRange, readHourLedgerWithScope } from '../hours/read-ledger.js';
 import { receiptWhere, type ReceiptStatus } from '../notices/receipts.js';
 import { receiptListQuery, receiptRowStatus } from '../notices/notice.js';
-import { exportWorkbook, type ExportSheet } from '../workbook.js';
+import type { FileHandle } from 'node:fs/promises';
+import { writeExportRows } from './row-file.js';
+import type { ExportCell, ExportSheet } from '../workbook.js';
 
 export const exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -199,63 +201,65 @@ function workbookDate() {
   return dateText(new Date());
 }
 
-async function rosterContent(tx: Tx, scope: StoredScope): Promise<ExportContent> {
-  const activity_id = scope.activity_id!;
-  const activity = await tx.activity.findUnique({
-    where: { id: activity_id }, select: { activity_code: true },
-  });
-  if (!activity) return invisible();
-  const rows = await tx.registration.findMany({
-    where: rosterWhere({
-      activity_id,
-      q: scope.q,
-      status: scope.registration_status,
-      item_id: scope.item_id,
-      answer_filters: scope.answer_filters,
-      registration_ids: scope.registration_ids,
-    }),
-    include: { ...includeResponse, student: { select: { student_no: true, account: { select: { display_name: true } } } } },
-    orderBy: rosterOrderBy,
-  });
-  const columns = new Map<string, string>();
-  const values = rows.map(row => {
-    const applied = registrationView(row);
-    const cells = new Map<string, string>();
-    function addAnswers(answers: SurveyAnswer[], previous = 0) {
-      for (const answer of answers) {
-        const key = JSON.stringify([previous, answer.question_id, answer.type, answer.title]);
-        const title = previous ? `历史答卷 ${previous} · ${answer.title}` : answer.title;
-        columns.set(key, title);
-        cells.set(key, answer.text ?? answer.labels?.join('、') ?? '');
-      }
-    }
-    addAnswers(applied.answers ?? []);
-    for (const [index, version] of (applied.answer_history ?? []).entries()) {
-      const previous = index + 1;
-      const key = 'submitted_at_' + previous;
-      columns.set(key, `历史答卷 ${previous} · 提交时间`);
-      cells.set(key, dateTimeText(new Date(version.submitted_at)));
-      addAnswers(version.answers, previous);
-    }
-    return cells;
-  });
-  const keys = [...columns.keys()];
-  return {
-    fileName: '报名名单_' + fileNamePart(activity.activity_code) + '_' + workbookDate() + '.xlsx',
-    sheet: {
-      name: '报名名单',
-      headers: ['姓名', '学号', '申请时间', '当前报名状态', '报名项', ...columns.values()],
-      widths: [18, 18, 22, 20, 32, ...keys.map(() => 28)],
-      rows: rows.map((row, index) => [
-        row.student.account.display_name, row.student.student_no, dateTimeText(row.submitted_at),
-        registrationLabels[row.status] ?? row.status, row.item_label ?? '整批报名',
-        ...keys.map(key => values[index].get(key) ?? ''),
-      ]),
-    },
-  };
+const chunkSize = 500;
+async function* pages<T>(read: (last?: T) => Promise<T[]>) {
+  let last: T | undefined;
+  for (;;) {
+    const page = await read(last);
+    if (page.length) yield page;
+    if (page.length < chunkSize) return;
+    last = page[page.length - 1];
+  }
 }
 
-async function receiptContent(tx: Tx, scope: StoredScope): Promise<ExportContent> {
+async function rosterContent(tx: Tx, scope: StoredScope, file: FileHandle): Promise<ExportContent> {
+  const activity_id = scope.activity_id!;
+  const activity = await tx.activity.findUnique({ where: { id: activity_id }, select: { activity_code: true } });
+  if (!activity) return invisible();
+  const where = rosterWhere({ activity_id, q: scope.q, status: scope.registration_status, item_id: scope.item_id,
+    answer_filters: scope.answer_filters, registration_ids: scope.registration_ids });
+  const columns = new Map<string, number>();
+  const headers = ['姓名', '学号', '申请时间', '当前报名状态', '报名项'];
+  function put(cells: ExportCell[], key: string, label: string, value: string) {
+    let index = columns.get(key);
+    if (index === undefined) {
+      index = headers.length;
+      headers.push(label);
+      columns.set(key, index);
+    }
+    while (cells.length < index) cells.push('');
+    cells[index] = value;
+  }
+  const read = (last?: { id: string }) => tx.registration.findMany({ where,
+    include: { ...includeResponse, student: { select: { student_no: true, account: { select: { display_name: true } } } } },
+    orderBy: rosterOrderBy, take: chunkSize, ...(last && { cursor: { id: last.id }, skip: 1 }),
+  });
+  for await (const page of pages<Awaited<ReturnType<typeof read>>[number]>(read)) {
+    await writeExportRows(file, page.map(row => {
+      const applied = registrationView(row);
+      const cells: ExportCell[] = [row.student.account.display_name, row.student.student_no, dateTimeText(row.submitted_at),
+        registrationLabels[row.status] ?? row.status, row.item_label ?? '整批报名'];
+      function addAnswers(answers: SurveyAnswer[], previous = 0) {
+        for (const answer of answers) {
+          const key = JSON.stringify([previous, answer.question_id, answer.type, answer.title]);
+          put(cells, key, previous ? `历史答卷 ${previous} · ${answer.title}` : answer.title,
+            answer.text ?? answer.labels?.join('、') ?? '');
+        }
+      }
+      addAnswers(applied.answers ?? []);
+      for (const [index, version] of (applied.answer_history ?? []).entries()) {
+        const previous = index + 1;
+        put(cells, 'submitted_at_' + previous, `历史答卷 ${previous} · 提交时间`, dateTimeText(new Date(version.submitted_at)));
+        addAnswers(version.answers, previous);
+      }
+      return cells;
+    }));
+  }
+  return { fileName: '报名名单_' + fileNamePart(activity.activity_code) + '_' + workbookDate() + '.xlsx',
+    sheet: { name: '报名名单', headers, widths: [18, 18, 22, 20, 32, ...Array<number>(columns.size).fill(28)], rows: [] } };
+}
+
+async function receiptContent(tx: Tx, scope: StoredScope, file: FileHandle): Promise<ExportContent> {
   const notice_id = scope.notice_id!;
   const notice = await tx.notice.findUnique({
     where: { id: notice_id },
@@ -267,7 +271,17 @@ async function receiptContent(tx: Tx, scope: StoredScope): Promise<ExportContent
   });
   if (!notice) return invisible();
   const where = receiptWhere(notice, { status: scope.receipt_status, follow_up_only: scope.follow_up_only ?? false });
-  const rows = where ? await tx.noticeReceipt.findMany({ where, ...receiptListQuery }) : [];
+  if (where) {
+    const read = (last?: { notice_id: string; student_id: string }) => tx.noticeReceipt.findMany({
+      where, ...receiptListQuery, take: chunkSize, ...(last && { skip: 1,
+        cursor: { notice_id_student_id: { notice_id: last.notice_id, student_id: last.student_id } } }),
+    });
+    for await (const page of pages<Awaited<ReturnType<typeof read>>[number]>(read)) {
+      await writeExportRows(file, page.map(row => [row.student.student_no, row.student.account.display_name,
+        receiptLabels[receiptRowStatus(row)], row.read_at ? dateTimeText(row.read_at) : '',
+        row.acknowledged_at ? dateTimeText(row.acknowledged_at) : '']));
+    }
+  }
   return {
     fileName: '通知回执_' + fileNamePart(notice.activity.activity_code) + '_' + workbookDate() + '.xlsx',
     sheet: {
@@ -275,13 +289,7 @@ async function receiptContent(tx: Tx, scope: StoredScope): Promise<ExportContent
       notes: ['通知：' + notice.title, '版本：第 ' + notice.information_version + ' 版'],
       headers: ['学号', '姓名', '回执状态', '已读时间', '确认时间'],
       widths: [18, 18, 18, 22, 22],
-      rows: rows.map((row) => [
-        row.student.student_no,
-        row.student.account.display_name,
-        receiptLabels[receiptRowStatus(row)],
-        row.read_at ? dateTimeText(row.read_at) : '',
-        row.acknowledged_at ? dateTimeText(row.acknowledged_at) : '',
-      ]),
+      rows: [],
     },
   };
 }
@@ -326,7 +334,7 @@ async function selectedSummaryContent(tx: Tx, scope: StoredScope): Promise<Expor
   };
 }
 
-async function hoursContent(tx: Tx, scope: StoredScope): Promise<ExportContent> {
+async function hoursContent(tx: Tx, scope: StoredScope, file: FileHandle): Promise<ExportContent> {
   if (scope.student_ids?.length) return selectedSummaryContent(tx, scope);
   const single = scope.type === 'my_hours' || scope.type === 'admin_student_hours';
   const student_id = scope.student_id!;
@@ -346,6 +354,15 @@ async function hoursContent(tx: Tx, scope: StoredScope): Promise<ExportContent> 
       to_date: scope.to_date,
       include_history: scope.include_history ?? false,
     },
+    undefined,
+    rows => writeExportRows(file, rows.map((row) => [
+        ...(single ? [] : [row.student_name ?? '', row.student_no ?? '']),
+        row.activity_title ?? '',
+        row.activity_code,
+        row.service_date,
+        Number(row.credited_hours),
+        hourStatusLabels[row.status] ?? row.status,
+      ])),
   );
   const activity = single
     ? undefined
@@ -371,14 +388,7 @@ async function hoursContent(tx: Tx, scope: StoredScope): Promise<ExportContent> 
       ...(note && { notes: note }),
       headers,
       widths: single ? [28, 16, 16, 16, 14] : [18, 18, 28, 16, 16, 16, 14],
-      rows: result.items.map((row) => [
-        ...(single ? [] : [row.student_name ?? '', row.student_no ?? '']),
-        row.activity_title ?? '',
-        row.activity_code,
-        row.service_date,
-        Number(row.credited_hours),
-        hourStatusLabels[row.status] ?? row.status,
-      ]),
+      rows: [],
       total: {
         label: '合计（仅当前有效记录）',
         value: Number(result.total_hours),
@@ -388,39 +398,25 @@ async function hoursContent(tx: Tx, scope: StoredScope): Promise<ExportContent> 
   };
 }
 
-async function studentsContent(tx: Tx, scope: StoredScope): Promise<ExportContent> {
-  const rows = await tx.student.findMany({
-    where: studentWhere({ q: scope.q, grade: scope.grade, status: scope.account_status, student_ids: scope.student_ids }),
-    include: { account: { select: { display_name: true, active: true } } },
-    orderBy: { student_no: 'asc' },
+async function studentsContent(tx: Tx, scope: StoredScope, file: FileHandle): Promise<ExportContent> {
+  const where = studentWhere({ q: scope.q, grade: scope.grade, status: scope.account_status, student_ids: scope.student_ids });
+  const read = (last?: { student_no: string }) => tx.student.findMany({
+    where, include: { account: { select: { display_name: true, active: true } } },
+    orderBy: { student_no: 'asc' }, take: chunkSize, ...(last && { skip: 1, cursor: { student_no: last.student_no } }),
   });
-  return {
-    fileName: '学生档案_' + workbookDate() + '.xlsx',
-    sheet: {
-      name: '学生档案',
-      headers: ['学号', '姓名', '年级', '班级', '学院', '账号状态'],
-      widths: [18, 18, 12, 18, 24, 12],
-      rows: rows.map((row) => [
-        row.student_no,
-        row.account.display_name,
-        row.grade ?? '',
-        row.class_name ?? '',
-        row.college ?? '',
-        row.account.active ? '启用' : '停用',
-      ]),
-    },
-  };
+  for await (const page of pages<Awaited<ReturnType<typeof read>>[number]>(read)) {
+    await writeExportRows(file, page.map(row => [row.student_no, row.account.display_name, row.grade ?? '',
+      row.class_name ?? '', row.college ?? '', row.account.active ? '启用' : '停用']));
+  }
+  return { fileName: '学生档案_' + workbookDate() + '.xlsx',
+    sheet: { name: '学生档案', headers: ['学号', '姓名', '年级', '班级', '学院', '账号状态'], widths: [18,18,12,18,24,12], rows: [] } };
 }
 
-export async function exportContent(tx: Tx, scope: StoredScope): Promise<ExportContent> {
-  if (scope.type === 'activity_roster') return rosterContent(tx, scope);
-  if (scope.type === 'notice_receipts') return receiptContent(tx, scope);
-  if (scope.type === 'admin_students') return studentsContent(tx, scope);
-  return hoursContent(tx, scope);
-}
-
-export function exportBuffer(sheet: ExportSheet) {
-  return Buffer.from(exportWorkbook(sheet));
+export async function exportContent(tx: Tx, scope: StoredScope, file: FileHandle): Promise<ExportContent> {
+  if (scope.type === 'activity_roster') return rosterContent(tx, scope, file);
+  if (scope.type === 'notice_receipts') return receiptContent(tx, scope, file);
+  if (scope.type === 'admin_students') return studentsContent(tx, scope, file);
+  return hoursContent(tx, scope, file);
 }
 
 /** 导出输入只允许契约中的字段；用于拒绝未知筛选参数。 */

@@ -190,6 +190,28 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
   });
 
   let rosterExportId;
+  await t.test('后续数据块首次出现的答卷列进入同一个工作簿', async () => {
+    const activity = await ledgerActivity(db, ownerAccount.id, '跨块问卷导出');
+    const student = synthetic[0].student;
+    const question = { id: randomUUID(), type: 'text', title: '后续数据块的题目', required: true };
+    const response = await db.questionnaireResponse.create({ data: {
+      activity_id: activity.id, student_id: student.id, questions: [question], questionnaire_version: 'late',
+      answers: { create: { position: 0, question_id: question.id, title: question.title, type: 'text',
+        text: '后页答案', option_ids: [], labels: [] } },
+    } });
+    await db.registration.createMany({ data: Array.from({ length: 501 }, (_, i) => ({
+      activity_id: activity.id, student_id: student.id, status: 'submitted', item_id: randomUUID(),
+      item_label: '岗位'+i, submitted_at: new Date(1700000000000+i), response_id: i === 500 ? response.id : null,
+    })) });
+    const job = await createExport(owner, { type: 'activity_roster', activity_id: activity.id });
+    const file = await download(owner, (await waitExport(owner, job.id)).id);
+    const rows = await sheetRows(file.body, '报名名单');
+    assert.equal(rows.length, 502);
+    assert.equal(rows[0].at(-1), question.title);
+    assert.equal(rows[1][4], '岗位0');
+    assert.equal(rows[501].at(-1), '后页答案');
+  });
+
   await t.test('跨页名单按筛选导出、逐行核对并限制发起人', async () => {
     const job = await createExport(owner, { type: 'activity_roster', activity_id: rosterActivity.id, registration_status: 'accepted' });
     rosterExportId = job.id;
