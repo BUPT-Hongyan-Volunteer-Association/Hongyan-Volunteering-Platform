@@ -818,6 +818,25 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal((await rawValues(changed)).college, '');
     });
 
+    await t.test('旧预览缺少年级原始键时，确认仍复核已推导的年级', async () => {
+      const studentNo = '2026999102';
+      const row = [studentNo, '旧预览学生', '', '2026000101'];
+      const uploadRows = values => uploadImport(teacher,
+        workbook([{ number: 2, values }], { includeCollege: false }));
+      const confirm = batch => teacher.write('POST', '/admin/student-imports/' + batch.id + '/commit', commitBody(batch));
+      const pending = await uploadRows(row);
+      await db.studentImportRow.update({
+        where: { batch_id_row_number: { batch_id: pending.id, row_number: 2 } },
+        data: { raw_values: { student_no: studentNo, name: row[1], class_name: row[3] } },
+      });
+      const registered = await uploadRows([studentNo, row[1], '2025', row[3]]);
+      assert.equal((await confirm(registered)).status, 200);
+      const conflict = await confirm(pending);
+      assert.equal(conflict.status, 409);
+      assert(conflict.details.some(issue => issue.row === 2 && issue.code === 'profile_conflict'));
+      assert.equal((await db.studentImportBatch.findUniqueOrThrow({ where: { id: pending.id } })).status, 'ready');
+    });
+
     await t.test('年级缺省取学号前四位，统一保存为 YYYY 并支持年级筛选', async () => {
       const batch = await uploadImport(
         teacher,

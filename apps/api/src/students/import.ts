@@ -1,12 +1,12 @@
 import { BusinessError } from '../http.js';
 import { readXlsxSheet, type SheetCell, type SheetRow } from './xlsx.js';
 
-export const importSheetName = '学生建档';
+const importSheetName = '学生建档';
 export const maxImportBytes = 5_242_880;
-export const maxImportRows = 5_000;
+const maxImportRows = 5_000;
 
-export const importFields = ['student_no', 'name', 'grade', 'class_name', 'college'] as const;
-export type ImportField = (typeof importFields)[number];
+const importFields = ['student_no', 'name', 'grade', 'class_name', 'college'] as const;
+type ImportField = (typeof importFields)[number];
 
 export interface FieldIssue {
   field: string;
@@ -14,10 +14,10 @@ export interface FieldIssue {
   message: string;
 }
 
-export type ImportAction = 'create' | 'skip_identical' | 'error';
+type ImportAction = 'create' | 'skip_identical' | 'error';
 
 /** 规范化字段只在通过本字段格式校验时保留。 */
-export interface NormalizedValues {
+interface NormalizedValues {
   student_no?: string;
   name?: string;
   grade?: string;
@@ -34,7 +34,7 @@ export interface EvaluatedRow {
   resulting_account_status?: 'active' | 'inactive';
 }
 
-export interface ProfileValues {
+interface ProfileValues {
   name?: string | null;
   grade?: string | null;
   class_name?: string | null;
@@ -45,9 +45,10 @@ export interface ProfileValues {
 export function profileMatches(
   values: ProfileValues,
   existing: ProfileValues,
-  fields: readonly ImportField[],
+  rawValues: Record<string, string>,
 ) {
-  return fields.every(field => field === 'student_no' || (values[field] ?? '') === (existing[field] ?? ''));
+  return importFields.every(field => field === 'student_no' || (field === 'college' && !Object.hasOwn(rawValues, field))
+    || (values[field] ?? '') === (existing[field] ?? ''));
 }
 
 export function importConflict(studentNo: string, hasRecord: boolean): FieldIssue {
@@ -56,19 +57,11 @@ export function importConflict(studentNo: string, hasRecord: boolean): FieldIssu
     : { field: 'student_no', code: 'username_conflict', message: '学号 ' + studentNo + ' 已被无学生档案的账号占用，请核对源表学号或联系技术管理员' };
 }
 
-export interface ExistingStudent {
-  student_no: string;
-  /** 是否已有学生档案；仅有同名账号时不能当作可跳过的已有档案。 */
-  has_record: boolean;
-  name: string;
-  grade: string;
-  class_name: string;
-  college: string;
-  status: 'active' | 'inactive';
-}
+export type ExistingStudent =
+  | { has_record: false }
+  | (ProfileValues & { has_record: true; status: 'active' | 'inactive' });
 
 interface ParsedImport {
-  fields?: ImportField[];
   /** 文件级问题：工作表、表头、行数或工作簿结构。 */
   file_error?: string;
   rows: ParsedRow[];
@@ -97,7 +90,7 @@ const importFieldByHeader = new Map<string, ImportField>(
 const requiredImportFields: ImportField[] = ['student_no', 'name', 'grade', 'class_name'];
 
 /** 学号前四位为入学年份；非 19xx/20xx 开头时不推断。 */
-export function gradeFromStudentNo(student_no: string) {
+function gradeFromStudentNo(student_no: string) {
   return /^((?:19|20)\d{2})/.exec(student_no)?.[1];
 }
 
@@ -227,13 +220,6 @@ function importColumns(rows: SheetRow[]) {
   if (requiredImportFields.every(field => columns.has(field))) return columns;
 }
 
-/** 确认时从原文件读取实际表头，兼容此前已预览的批次。 */
-export async function readImportFields(buffer: Buffer) {
-  const columns = importColumns((await readXlsxSheet(buffer, importSheetName, true)).rows);
-  if (!columns) throw new Error('已就绪批次的原文件表头无效');
-  return [...columns.keys()];
-}
-
 /** 解析工作簿结构、工作表、表头和数据行；只做文件与行内格式校验。 */
 export async function parseImportWorkbook(buffer: Buffer): Promise<ParsedImport> {
   let rows: SheetRow[];
@@ -260,7 +246,7 @@ export async function parseImportWorkbook(buffer: Buffer): Promise<ParsedImport>
     return { file_error: '未找到可导入的数据行，请使用空白模板填写后重新上传', rows: [], row_count: 0 };
   if (parsed.length > maxImportRows)
     return { file_error: '数据行超过 5,000 条上限，请拆分后重新上传', rows: [], row_count: parsed.length };
-  return { fields: [...columns.keys()], rows: parsed, row_count: parsed.length };
+  return { rows: parsed, row_count: parsed.length };
 }
 
 const signatureOf = (row: ParsedRow) =>
@@ -275,7 +261,7 @@ const signatureOf = (row: ParsedRow) =>
  * 依据文件内同键去重与已有学生档案判定每行动作。
  * 文件内同键不同资料的所有行都报冲突；完全相同的后续行跳过。
  */
-export function evaluateRows(rows: ParsedRow[], existing: Map<string, ExistingStudent>, fields: ImportField[]): EvaluatedRow[] {
+export function evaluateRows(rows: ParsedRow[], existing: Map<string, ExistingStudent>): EvaluatedRow[] {
   const evaluated = new Map<number, EvaluatedRow>();
   for (const row of rows) {
     evaluated.set(row.row_number, {
@@ -318,7 +304,7 @@ export function evaluateRows(rows: ParsedRow[], existing: Map<string, ExistingSt
     let status: 'active' | 'inactive' = 'active';
     const match = existing.get(student_no);
     if (match) {
-      const same = match.has_record && profileMatches(first.values, match, fields);
+      const same = match.has_record && profileMatches(first.values, match, first.raw_values);
       if (same) {
         action = 'skip_identical';
         status = match.status;
