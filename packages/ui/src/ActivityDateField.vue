@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { ElConfigProvider, ElTimePicker } from 'element-plus';
-import zhCn from 'element-plus/es/locale/lang/zh-cn';
-import 'element-plus/es/components/time-picker/style/css';
+import { computed, defineAsyncComponent } from 'vue';
 import ScheduleDatePicker from './timeline/ScheduleDatePicker.vue';
 import { localDate } from './activityDisplay';
+const ActivityTimePicker = defineAsyncComponent(() => import('./ActivityTimePicker.vue'));
 const props = defineProps<{
   modelValue: string;
   label: string;
@@ -27,21 +25,8 @@ function select(date: string) {
       :label="withTime ? label + '日期' : label"
       @select="select"
     />
-    <ElConfigProvider v-if="withTime" :locale="zhCn">
-      <ElTimePicker
-        :model-value="clock"
-        format="HH:mm"
-        value-format="HH:mm"
-        :clearable="false"
-        :editable="false"
-        :save-on-blur="false"
-        :aria-label="label + '时分'"
-        :disabled="disabled || !day"
-        placeholder="时:分"
-        popper-class="activity-clock"
-        @update:model-value="(time: string) => time && emit('update:modelValue', day + 'T' + time)"
-      />
-    </ElConfigProvider>
+    <ActivityTimePicker v-if="withTime" :model-value="clock" :label="label + '时分'" :disabled="disabled || !day"
+      @update:model-value="time => emit('update:modelValue', day + 'T' + time)" />
     <button
       v-if="day && !disabled"
       type="button"
@@ -69,35 +54,8 @@ function select(date: string) {
   justify-content: space-between;
   min-width: 8.5em;
 }
-.activity-date :deep(.el-date-editor) {
-  width: 7.5rem;
-  --el-input-height: var(--date-field-height);
-}
-.activity-date :deep(input.el-input__inner) {
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  min-height: 0;
-  outline: 0;
-}
 .clear-date {
   font-size: 12px;
   padding-inline: 4px;
-}
-</style>
-<style>
-.activity-clock {
-  --el-color-primary: var(--brand);
-}
-.activity-clock .el-time-spinner__item.is-active {
-  color: var(--brand);
-  background: var(--surface);
-  font-weight: 700;
-}
-@media (max-width: 700px), (pointer: coarse) {
-  .activity-clock .el-time-panel__footer { height: auto; padding: 0 6px; }
-  .activity-clock .el-time-panel__btn { min-height: 44px; min-width: 52px; }
 }
 </style>
