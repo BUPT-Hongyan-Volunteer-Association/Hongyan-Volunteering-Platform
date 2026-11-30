@@ -129,7 +129,7 @@ export async function fits(page) {
   assert.deepEqual(underlined, [], page.url());
 }
 
-export async function withPages(t, run) {
+export async function withPages(t, run, roles = ['student', 'owner', 'joined', 'helper', 'teacher', 'tech']) {
   const password = 'T1' + randomUUID();
   const adminPassword = 'A2' + randomUUID();
   await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: password, DEMO_ADMIN_PASSWORD: adminPassword });
@@ -157,12 +157,13 @@ export async function withPages(t, run) {
     }
     const [web, admin] = servers.map((s) => 'https://127.0.0.1:' + s.httpServer.address().port);
     browser = await launchBrowser({ headless: true });
-    const student = await signIn(browser, web, '0000000001', password, 390);
-    const owner = await signIn(browser, web, '0000000002', password, 390);
-    const joined = await signIn(browser, web, '0000000003', password, 1440);
-    const helper = await signIn(browser, web, '0000000004', password, 390);
-    const teacher = await signIn(browser, admin, 'demo.teacher', password, 1440);
-    const tech = await signIn(browser, admin, 'demo.admin', adminPassword, 1440);
+    const accounts = {
+      student: [web, '0000000001', password, 390], owner: [web, '0000000002', password, 390],
+      joined: [web, '0000000003', password, 1440], helper: [web, '0000000004', password, 390],
+      teacher: [admin, 'demo.teacher', password, 1440], tech: [admin, 'demo.admin', adminPassword, 1440],
+    };
+    const pages = {};
+    for (const role of roles) pages[role] = await signIn(browser, ...accounts[role]);
     const db = api.get(Database);
     const first = await db.activity.findUniqueOrThrow({ where: { activity_code: demoActivities.open.code } });
     const firstStart = (
@@ -173,7 +174,7 @@ export async function withPages(t, run) {
     const firstDate = new Date(Date.parse(firstStart) + 8 * 3600_000).toISOString().slice(0, 10);
 
 
-    await run({ password, adminPassword, web, admin, api, browser, student, owner, joined, helper, teacher, tech, db, first, firstDate });
+    await run({ password, adminPassword, web, admin, api, browser, ...pages, db, first, firstDate });
   } finally {
     try {
       await browser?.close();

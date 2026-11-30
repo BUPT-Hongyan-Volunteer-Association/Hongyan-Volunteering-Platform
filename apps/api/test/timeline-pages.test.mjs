@@ -743,5 +743,5 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await visible(student.locator('.schedule-list li').first());
       assert.equal(await alert.count(), 0);
     });
-  });
+  }, ['student', 'owner', 'helper', 'teacher']);
 });
