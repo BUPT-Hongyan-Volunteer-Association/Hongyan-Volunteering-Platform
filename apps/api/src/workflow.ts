@@ -9,6 +9,7 @@ import { includeView, managedScope, staff, teamManagerScope, workspaceScope, typ
 export type Reauthorize = () => Promise<Actor>;
 export type Target =
   | { activityId: string }
+  | { rosterId: string }
   | { teamId: string }
   | { activityIds: (tx: Tx) => Promise<string[]> }
   | { reviewId: string }
@@ -21,6 +22,7 @@ type Write = () => Promise<unknown>;
 
 async function targetActivityId(tx: Tx, target: Exclude<Target, { activityIds: unknown } | { teamId: string } | null>) {
   if ('activityId' in target) return target.activityId;
+  if ('rosterId' in target) return target.rosterId;
   if ('requestId' in target) {
     const request = await tx.exitRequest.findUnique({ where: { id: target.requestId }, select: { registration: { select: { activity_id: true } } } });
     if (!request) invisible();
@@ -98,8 +100,14 @@ export class Workflow {
       } else if (target) {
         const id = await targetActivityId(tx, target);
         // Enrollment, promotion and restoration compete for the same item capacity.
-        await tx.$queryRaw`SELECT id FROM activity WHERE id=${id}::uuid FOR UPDATE`;
-        row = await tx.activity.findUnique({ where: { id }, include: includeView });
+        const [locked] = await tx.$queryRaw<{ id: string; published_revision: number | null }[]>
+          `SELECT id, published_revision FROM activity WHERE id=${id}::uuid FOR UPDATE`;
+        if (!locked) invisible();
+        const recruitment = access === 'apply' || 'registrationId' in target || 'requestId' in target || 'rosterId' in target;
+        const revision = locked.published_revision ?? -1;
+        row = await tx.activity.findUnique({ where: { id }, include: recruitment ? {
+          ...includeView, revisions: { where: { revision, revision_state: 'approved' } }, reviews: { take: 0 },
+        } : includeView });
         if (!row || (row.deleted_at && access !== 'deleteDraft')) invisible();
       }
       if (access === 'tech' && !target)

@@ -494,7 +494,10 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.deepEqual(oneItem.item_availability,unfiltered.item_availability);
     const changed = await roster('item_id='+role+'&answer_filters='+filters);
     assert.equal(changed.items.find(r=>r.id!==bRow.id).answers[0].title,'培训');
-    assert.equal(changed.question_versions.length,2);
+    const slim = await roster('item_id='+role+'&answer_filters='+filters+'&include_question_versions=false');
+    const { question_versions, ...withoutDefinitions } = changed;
+    assert.deepEqual(slim, withoutDefinitions);
+    assert.equal(question_versions.length,2);
     assert.deepEqual(changed.question_versions.map(q=>[q.questionnaire_version,q.is_current]),[[newVersion,true],[version,false]]);
     const byVersion = v => encodeURIComponent(JSON.stringify([{questionnaire_version:v,question_id:single,option_id:opt.id}]));
     assert.deepEqual((await roster('item_id='+role+'&answer_filters='+byVersion(newVersion))).items.map(r=>r.id),[bRow.id]);

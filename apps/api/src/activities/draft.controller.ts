@@ -44,10 +44,18 @@ export class DraftController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.db.$transaction(async tx => {
-      const row = await tx.activity.findFirst({
-        where: { id, ...managedScope(req.actor) }, include: includeView,
+      const activity = await tx.activity.findFirst({
+        where: { id, ...managedScope(req.actor) }, include: { members: includeView.members },
       });
-      if (!row) invisible();
+      if (!activity) invisible();
+      const reviews = await tx.activityReview.findMany({
+        where: { activity_id: id, OR: [{ revision: activity.working_revision }, { status: 'pending' }] },
+      });
+      const pointers = [activity.published_revision, activity.working_revision, ...reviews.map(r => r.previous_revision)];
+      const revisions = await tx.activityRevision.findMany({
+        where: { activity_id: id, revision: { in: pointers.filter((v): v is number => v !== null) } },
+      });
+      const row = { ...activity, reviews, revisions };
       const cancellation = row.status === 'cancelled' && await tx.auditEvent.findFirst({
         where: { resource_type: 'activity', resource_id: id, action: 'cancel_activity' }, select: { reason: true },
       });

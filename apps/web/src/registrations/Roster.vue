@@ -100,17 +100,22 @@ async function closeDetail() {
 let serial = 0;
 let filterVersion = 0;
 let mounted = true;
-async function load(background = false) {
+let versionsActivity: string | undefined;
+async function load(background = false, paging = false) {
   const turn = ++serial;
+  const activity = String(route.params.id);
+  const previous = paging && versionsActivity === activity ? result.value?.question_versions : undefined;
+  if (!paging) versionsActivity = undefined;
   const reviewing = refreshRequired.value;
   if (!background || readError.value) changingPage.value = true;
   if (!background) inspected.value = undefined;
   readError.value = '';
   try {
     const { data } = await listActivityRegistrations({
-      path: { id: String(route.params.id) },
+      path: { id: activity },
       query: {
         scope: 'managed',
+        include_question_versions: previous ? false : undefined,
         ...queryFilters.value,
         q: q.value.trim() || undefined,
         status: state.value || undefined,
@@ -125,7 +130,8 @@ async function load(background = false) {
       page.value = lastPage;
       return;
     }
-    result.value = data.data;
+    result.value = { ...data.data, question_versions: data.data.question_versions ?? previous };
+    versionsActivity = activity;
     if (background && inspected.value) inspected.value = data.data.items.find(row => row.id === inspected.value?.id);
     if (reviewing && changingPage.value) refreshRequired.value = false;
   } catch (e) {
@@ -259,7 +265,7 @@ function clear() {
   page.value = 1;
 }
 watch([q, state, itemId, answerFilters, () => route.params.id], clear, { flush: 'sync' });
-watch([() => route.params.id, q, state, itemId, answerFilters, page], () => load(), { immediate: true });
+watch([() => route.params.id, q, state, itemId, answerFilters, page], () => load(false, true), { immediate: true });
 watch(() => route.params.id, (id, _, cleanup) => {
   const events = new EventSource('/api/v1/organizer/activities/' + encodeURIComponent(String(id)) + '/registration-events?scope=managed');
   const sync = () => { if (!saving.value) void load(true); };

@@ -1,10 +1,10 @@
 import type { ActivityWindow } from './filters.js';
 import type { Activity as View } from '@hongyan/contracts/types';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import type { Database, Tx } from '../database.js';
 import { denied, invalid } from '../http.js';
 import { eligibleOrganizer, includeView, pagination, project, workingRevision, type PageRow } from './read.js';
-import { matchesCampus, serviceWindow } from '@hongyan/contracts/activity';
+import { campusValues, matchesCampus, serviceWindow } from '@hongyan/contracts/activity';
 
 type Query = Record<string, string>;
 type Scope = 'public' | 'working' | 'published';
@@ -35,6 +35,36 @@ function contentFilter(
   };
 }
 
+// Keep the existing role/owner predicate in Prisma. Only identifiers cross the boundary before SQL
+// selects the exact page; revision JSON, owners and registrations are fetched for that page alone.
+async function filterVersionPage(tx: Tx, where: Prisma.ActivityWhereInput, scope: Scope, q: Query,
+  skip: number, take: number) {
+  const accessible = await tx.activity.findMany({ where, select: { id: true } });
+  if (!accessible.length) return { ids: [] as string[], total: 0 };
+  const useWorking = Prisma.sql`(w.revision_state IN ('draft','pending_review') OR p.revision IS NULL)`;
+  const content = scope === 'working'
+    ? Prisma.sql`(CASE WHEN ${useWorking} THEN w.content ELSE p.content END)` : Prisma.sql`p.content`;
+  const conditions = [scope === 'working' ? Prisma.sql`(p.revision IS NOT NULL OR w.revision IS NOT NULL)`
+    : Prisma.sql`p.revision IS NOT NULL`];
+  if (q.q) conditions.push(Prisma.sql`(strpos(${content}->>'title', ${q.q}) > 0 OR strpos(a.activity_code, ${q.q}) > 0)`);
+  if (q.campus) conditions.push(Prisma.sql`COALESCE(${content}->>'campus','') = ANY(${campusValues(q.campus)}::text[])`);
+  if (q.review_status) conditions.push(Prisma.sql`CASE WHEN ${useWorking} THEN w.revision_state
+    ELSE p.revision_state END = ${q.review_status}`);
+  const workingJoin = scope === 'working' || q.review_status
+    ? Prisma.sql`LEFT JOIN activity_revision w ON w.activity_id=a.id AND w.revision=a.working_revision`
+    : Prisma.empty;
+  const [result] = await tx.$queryRaw<{ ids: string[]; total: number }[]>`
+    WITH filtered AS MATERIALIZED (
+      SELECT a.id, a.activity_code FROM activity a
+      LEFT JOIN activity_revision p ON p.activity_id=a.id AND p.revision=a.published_revision AND p.revision_state='approved'
+      ${workingJoin}
+      WHERE a.id = ANY(${accessible.map(a => a.id)}::uuid[]) AND ${Prisma.join(conditions, ' AND ')}
+    )
+    SELECT (SELECT count(*)::int FROM filtered) AS total,
+      ARRAY(SELECT id FROM filtered ORDER BY activity_code,id LIMIT ${take} OFFSET ${skip}) AS ids`;
+  return result!;
+}
+
 /**
  * 先按权限与筛选限定范围，再在同一数据库快照内计数、取页。
  * 列表与日程共用这一实现，保证同一范围、窗口和筛选下结果一致。
@@ -49,14 +79,6 @@ export async function activityViews(
 ) {
   const { page, page_size, skip } = pagination(q);
   const matches = contentFilter(q, range, outsideWindow);
-  const derived = !!(
-    q.q ||
-    q.campus ||
-    q.registration_phase ||
-    q.is_ongoing ||
-    q.from ||
-    q.review_status
-  );
   const management = scope !== 'public';
   const now = new Date();
   const availableOwner: Prisma.ActivityMemberWhereInput = { member_role: 'owner', account: eligibleOrganizer(now) };
@@ -66,8 +88,14 @@ export async function activityViews(
     const members = q.owner_unavailable === 'true' ? { none: availableOwner } : { some: availableOwner };
     where = { AND: [where, { members }] };
   }
+  const byVersion = !!(q.q || q.campus || q.review_status);
+  const byTime = !!(q.registration_phase || q.is_ongoing || range);
+  const filtered = byVersion && !byTime && !onView
+    ? await filterVersionPage(tx, where, scope, q, skip, page_size) : undefined;
+  if (filtered) where = { id: { in: filtered.ids } };
+  const derived = byTime || (byVersion && !filtered);
   const items: View[] = [];
-  let total = derived ? 0 : await tx.activity.count({ where });
+  let total = filtered?.total ?? (derived ? 0 : await tx.activity.count({ where }));
   const take = derived ? 100 : page_size;
   let cursor: string | undefined;
   // Simple lists can go straight to the requested page. Derived filters must count every match.
@@ -76,7 +104,7 @@ export async function activityViews(
       where,
       orderBy: [{ activity_code: 'asc' }, { id: 'asc' }],
       take,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: derived ? 0 : skip }),
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: derived || filtered ? 0 : skip }),
       include: {
         members: includeView.members,
         _count: showOwnerAvailability && { select: { members: { where: availableOwner } } },

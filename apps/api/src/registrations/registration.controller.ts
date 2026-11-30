@@ -143,6 +143,9 @@ export class RegistrationController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() q: Record<string, string>,
   ) {
+    if (q.include_question_versions !== undefined && !['true', 'false'].includes(q.include_question_versions))
+      invalid('include_question_versions', '请选择是否读取问卷版本');
+    const includeVersions = q.include_question_versions !== 'false';
     const scope = workspaceScope(req.actor, q.scope);
     return this.db.$transaction(
       async (tx) => {
@@ -191,7 +194,7 @@ export class RegistrationController {
           : await tx.student.count({where: {registrations: {some: where}}});
         const currentQuestions = content?.questions ?? [];
         const currentVersion = questionnaireVersion(currentQuestions);
-        const schemas = answersVisible ? await tx.$queryRaw<{
+        const schemas = answersVisible && includeVersions ? await tx.$queryRaw<{
           questionnaire_version: string; questions: unknown; submitted_at: Date | null;
         }[]>`
           SELECT v.questionnaire_version, response.questions, v.submitted_at FROM (
@@ -207,7 +210,7 @@ export class RegistrationController {
           questionnaire_version: s.questionnaire_version, questions: s.questions,
           submitted_at: s.submitted_at?.toISOString(), is_current: s.questionnaire_version === currentVersion,
         }));
-        if (currentQuestions.length) {
+        if (includeVersions && currentQuestions.length) {
           const i = question_versions.findIndex(s => s.is_current);
           const current = i < 0 ? {
             questionnaire_version: currentVersion, questions: currentQuestions, is_current: true, submitted_at: undefined,
@@ -238,7 +241,7 @@ export class RegistrationController {
           capacity: visiblePools.reduce((n, p) => n + p.capacity, 0),
           item_availability: inventory,
           unique_student_count,
-          question_versions,
+          ...(includeVersions && { question_versions }),
           can_decide: canDecide(activity.status, content),
           items: rows.map((r) => ({
             ...registrationView(r),
@@ -277,7 +280,7 @@ export class RegistrationController {
   @Post('organizer/activities/:id/registration-decisions') @HttpCode(200)
   bulk(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string,
        @Body() body: unknown, @Query('scope') scope?: string) {
-    return this.workflow.run(req, { activityId: id }, 'workspace', async (tx, activity, actor) => {
+    return this.workflow.run(req, { rosterId: id }, 'workspace', async (tx, activity, actor) => {
       const items = await decideBatch(tx, activity!, actor.account_id, validate<BulkRegistrationDecision>('bulk_registration_decision', body));
       const accepted_count = await tx.registration.count({ where: { activity_id: id, status: 'accepted' } });
       return { items, affected_count: items.length, accepted_count };
