@@ -63,8 +63,6 @@ macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_
 
 在仓库根目录运行 `pnpm typecheck` 检查类型，运行 `pnpm test:pages` 构建并执行浏览器回归。页面回归和身份选择页均可使用已安装的 Chrome 或 Edge。[页面回归入口](apps/api/test/pages.test.mjs) · [问卷与分批报名用例](apps/api/test/recruitment-form-pages.test.mjs) · [时长办理用例](apps/api/test/hour-ledger-pages.mjs) · [建档页面用例](apps/api/test/student-import-pages-fixture.mjs)
 
-[第 17 章性能验收](docs/performance-acceptance.md)提供独立库冒烟、常规、突发和两类导入的复测命令。
-
 本地与 CI 共用三组入口。运行 `pnpm build` 后，在 `@hongyan/api` 下用 `test:offline`、`test:database`、`test:pages` 分别运行离线、数据库与浏览器回归。
 
 单项 API 测试使用 `pnpm --filter @hongyan/api <脚本名>`。页面回归和下表的数据库回归会创建独立测试库，数据库账号须有建库权限。
