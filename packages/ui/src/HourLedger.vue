@@ -14,6 +14,7 @@ const props = defineProps<{ scope: { type: 'my_hours' } | { type: 'activity_hour
 const emit = defineEmits<{ denied: [] }>();
 const route = useRoute(), router = useRouter();
 const size = 20;
+const record = computed(() => typeof route.query.record === 'string' ? route.query.record : undefined);
 const page = computed(() => pageNumber(route.query.hour_page));
 const filters = computed(() => ({
   from_date: typeof route.query.from_date === 'string' ? route.query.from_date : undefined,
@@ -33,8 +34,8 @@ function goPage(next: number) {
   void router.push({ query: { ...route.query, hour_page: String(next) } });
 }
 const { data, error, loading, refresh, clear } = usePageRead(
-  () => [props.scope, page.value, filters.value], async (signal) => {
-    const query = { ...filters.value, page: page.value, page_size: size };
+  () => [props.scope, page.value, filters.value, record.value], async (signal) => {
+    const query = { ...filters.value, record_id: record.value, page: record.value ? 1 : page.value, page_size: size };
     const scope = props.scope;
     const options = { query, signal, throwOnError: true as const };
     if (scope.type === 'my_hours') return (await listMyHours(options)).data.data;
@@ -75,6 +76,13 @@ defineExpose({ refresh, clear });
       <component :is="scope.type === 'activity_hours' ? 'h2' : 'h1'">{{ title }}</component>
     </div>
     <slot name="links" />
+    <div v-if="record" class="page-actions">
+      <span>关联台账记录</span>
+      <RouterLink v-if="typeof route.query.appeal_id === 'string'" class="back-link"
+        :to="{ path: (scope.type === 'my_hours' ? '/mine/feedback/' : '/manage/appeals/') + route.query.appeal_id,
+          query: { appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status } }">返回关联反馈</RouterLink>
+      <RouterLink :to="{ path: route.path, query: { ...route.query, record: undefined, hour_page: undefined } }">查看完整台账</RouterLink>
+    </div>
     <form class="hour-filters" @submit.prevent="applyFilters">
       <div>起始日期<ActivityDateField label="起始日期" v-model="from" /></div>
       <div>结束日期<ActivityDateField label="结束日期" v-model="to" /></div>
@@ -88,7 +96,7 @@ defineExpose({ refresh, clear });
         <p>筛选范围内累计 <strong>{{ data.total_hours }} 小时</strong></p>
         <span class="meta-line">共 {{ data.total }} 条记录</span>
       </template>
-      <template v-if="scope.type === 'activity_hours'">
+      <template v-if="!record && scope.type === 'activity_hours'">
         <span class="meta-line">已选 {{ selected.size }} 名学生</span>
         <ExportButton
           :input="exportInput"
@@ -105,7 +113,7 @@ defineExpose({ refresh, clear });
           @recheck="refresh(false)"
         />
       </template>
-      <ExportButton v-else :input="exportInput" :disabled="loading || !data" @recheck="refresh(false)" />
+      <ExportButton v-else-if="!record" :input="exportInput" :disabled="loading || !data" @recheck="refresh(false)" />
     </div>
     <template v-if="data">
       <p v-if="!data.items.length">当前条件下没有时长记录</p>

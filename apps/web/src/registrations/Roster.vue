@@ -3,6 +3,9 @@
 let selectionClearedOnLeave = false;
 </script>
 <script setup lang="ts">
+import { inject } from 'vue';
+import { listActivityParticipants } from '@hongyan/contracts';
+import { peopleHandoff, type PeoplePurpose, type Participant } from './people-handoff';
 import RegistrationAnswers from './RegistrationAnswers.vue';
 import AnswerFilters from './AnswerFilters.vue';
 import StatusFilter from '@hongyan/ui/StatusFilter.vue';
@@ -167,6 +170,33 @@ watch(() => [...selected.value], ids => {
 type Decision = RegistrationDecision['decision'];
 const actions = { accepted: '录取', waitlisted: '设为候补', rejected: '不录取' } as const;
 const paused = computed(() => rowsUnavailable.value || saving.value || refreshRequired.value || props.writesPaused || !result.value?.can_decide);
+const handoff = inject(peopleHandoff);
+const transferring = ref(false);
+const handoffPaused = computed(() => transferring.value || rowsUnavailable.value || saving.value || refreshRequired.value || props.writesPaused || !result.value);
+async function moveSelection(purpose: PeoplePurpose) {
+  if (!handoff || handoffPaused.value) return;
+  const ids = [...new Set(batch.value.map(row => row.student_id))];
+  const activityId = String(route.params.id), generation = filterVersion;
+  const selection = [...selected.value].sort().join(',');
+  transferring.value = true; writeError.value = '';
+  try {
+    const people: Participant[] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data } = await listActivityParticipants({ path: { id: activityId },
+        query: { student_ids: ids.slice(i, i + 100).join(','), page_size: 100 }, throwOnError: true });
+      if (!mounted || generation !== filterVersion || activityId !== route.params.id ||
+        selection !== [...selected.value].sort().join(',')) return;
+      people.push(...data.data.items.filter(p => purpose === 'attendance' || p.has_active_registration));
+    }
+    if (!people.length) { writeError.value = '所选人员已不在本次可办理范围，请重新核对名单'; return; }
+    await handoff.open(purpose, { people, removed: ids.length - people.length });
+  } catch (error) {
+    if (mounted && generation === filterVersion) {
+      if (noAccess(error)) discardRoster();
+      else writeError.value = '未能核对所选人员，请重试';
+    }
+  } finally { transferring.value = false; }
+}
 function allowed(decision: Decision, rows: Registration[]) {
   if (!result.value || !rows.length || rows.length > 100 || rows.some(r => !canChangeRegistration(r.status, decision))) return false;
   if (decision === 'rejected') return true;
@@ -319,6 +349,8 @@ onUnmounted(() => {
       :disabled="rowsUnavailable || saving || writesPaused || !result" create-label="导出名单" download-label="下载名单文件" @recheck="load()" />
   </div>
   <div v-if="selected.size" class="page-actions roster-batch" aria-label="批量办理">
+    <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('notice')">通知所选学生</button>
+    <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('attendance')">为所选学生登记现场</button>
     <span class="state-chip attention">已选 {{ selected.size }} {{ hasItems ? '项' : '人' }}</span>
     <label v-if="batchActions.length">所选人员的处理说明（选填）<input v-model="batchReason" maxlength="1000" /></label>
     <button v-for="key in batchActions" :key="key" :disabled="paused || !allowed(key, batch)"

@@ -166,6 +166,20 @@ async function decide(decision: AppealDecision['decision']) {
           <dt>提交时间</dt><dd>{{ beijing(selected.created_at) }}</dd>
           <template v-if="selected.resolution"><dt>办理结果</dt><dd class="note">{{ selected.resolution }}</dd></template>
         </dl>
+        <div v-if="mode !== 'self' && selected.target_type !== 'incident'" class="page-actions">
+          <RouterLink v-if="selected.correction_batch_id" class="button compact" :to="{ path: mode === 'admin'
+            ? '/hours/' + selected.correction_batch_id : '/managed/' + selected.activity_id + '/batches/' + selected.correction_batch_id,
+            query: { appeal_id: selected.id, ...listQuery } }">查看批准批次</RouterLink>
+          <RouterLink v-if="selected.correction_group_id" class="button compact" :to="{ path: (mode === 'admin' ? '/manage/corrections/'
+            : '/managed/' + selected.activity_id + '/corrections/') + selected.correction_group_id,
+            query: { appeal_id: selected.id, ...listQuery } }">查看批准修复组</RouterLink>
+          <RouterLink v-if="mode === 'admin' && selected.target_type === 'hours' && selected.target_id" class="button compact"
+            :to="{ path: '/manage/students/' + selected.student_id + '/hours',
+              query: { include_history: 'true', record: selected.target_id, appeal_id: selected.id, ...listQuery } }">查看反馈原始台账</RouterLink>
+          <RouterLink v-for="(record, index) in mode === 'admin' ? selected.result_hour_record_ids : []" :key="record" class="button compact"
+            :to="{ path: '/manage/students/' + selected.student_id + '/hours', query: { include_history: 'true', record,
+              appeal_id: selected.id, ...listQuery } }">查看结案记录{{ (selected.result_hour_record_ids?.length ?? 0) > 1 ? ' ' + (index + 1) : '' }}</RouterLink>
+        </div>
         <RouterLink v-if="mode === 'admin' && selected.target_type === 'incident' && selected.target_id" class="button compact"
           :to="{ path: '/manage/incidents', query: { incident_id: selected.target_id, appeal_id: selected.id } }">查看申诉关联异常</RouterLink>
         <div class="page-actions" v-if="mode === 'organizer' && ['pending', 'in_review'].includes(selected.status)">
@@ -174,7 +188,7 @@ async function decide(decision: AppealDecision['decision']) {
             query: { new: '1', appeal_id: selected.id, source_record: selected.target_id, source_date: selected.service_date } }">新建关联修复组</RouterLink>
         </div>
         <RouterLink class="button compact" v-if="mode === 'self' && selected.result_hour_record_ids?.length" :to="{ path: '/mine/hours', query: {
-          include_history: 'true', record: selected.result_hour_record_ids[0],
+          include_history: 'true', record: selected.result_hour_record_ids[0], appeal_id: selected.id, ...listQuery,
         } }">查看本人时长记录</RouterLink>
         <p v-if="result" role="status">{{ result }}</p>
         <p v-if="problem" role="alert">{{ problem }}</p>

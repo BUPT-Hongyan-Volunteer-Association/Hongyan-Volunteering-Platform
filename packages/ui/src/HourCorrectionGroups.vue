@@ -140,6 +140,9 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
         <p v-else-if="detailLoading && !group" role="status">正在读取修复快照…</p>
         <template v-if="group">
           <div class="page-title"><h2>修复组 {{ group.id.slice(0, 8) }}</h2><span class="state-chip">{{ labels[group.status] }}</span></div>
+          <RouterLink v-if="group.appeal_id || $route.query.appeal_id" class="back-link"
+            :to="{ path: (admin ? '/manage/appeals/' : '/managed/' + activityId + '/appeals/') + ($route.query.appeal_id || group.appeal_id),
+              query: { appeal_page: $route.query.appeal_page, appeal_status: $route.query.appeal_status } }">返回关联反馈</RouterLink>
           <p>送审 {{ beijing(group.created_at) }} · 共 {{ group.items.length }} 对</p>
           <p>{{ group.reason }}</p>
           <p v-if="group.decision_reason">处理意见：{{ group.decision_reason }}</p>

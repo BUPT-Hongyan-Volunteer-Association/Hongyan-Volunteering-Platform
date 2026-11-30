@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { PeopleSelection } from '../registrations/people-handoff';
 import { computed, ref } from 'vue';
 import { listActivityParticipants } from '@hongyan/contracts';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
-const props = defineProps<{ activityId: string; purpose: 'attendance' | 'notice' | 'incident' }>();
+const props = defineProps<{ activityId: string; carried?: PeopleSelection; purpose: 'attendance' | 'notice' | 'incident' }>();
 const single = computed(() => props.purpose === 'incident');
 const emit = defineEmits<{ denied: [] }>();
 const studentIds = defineModel<string[]>({ required: true });
@@ -42,6 +43,11 @@ function choose(ids: string[], event: Event) {
 </script>
 
 <template>
+  <details v-if="carried" class="carried-people" open>
+    <summary>核对从报名名单带入的学生</summary>
+    <ul><li v-for="p in carried.people.filter(p => selected.has(p.student_id))" :key="p.student_id">{{ p.student_name }} · {{ p.student_no }}</li></ul>
+    <p v-if="carried.removed">已排除 {{ carried.removed }} 位不符合本次办理条件的学生。</p>
+  </details>
   <div class="page-actions roster-search">
     <input
       type="search"

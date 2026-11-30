@@ -83,6 +83,8 @@ const back = computed(() => {
     query: { page: route.query.page, row: route.query.row },
     state: { returnFocus: 'import-row-' + route.query.row, importFilename: window.history.state?.importFilename },
   };
+  if (student.value && route.query.workspace === student.value.id)
+    return { path: '/manage/students/' + student.value.id + '/detail', query: { students: route.query.students } };
   const origin = route.query.students;
   return {
     path: '/manage/students',

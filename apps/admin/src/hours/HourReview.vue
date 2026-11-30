@@ -170,6 +170,8 @@ async function decide(decision: 'approved' | 'rejected') {
     </template>
   </section>
   <article v-else class="hour-review">
+    <RouterLink v-if="typeof $route.query.appeal_id === 'string'" class="back-link"
+      :to="{ path: '/manage/appeals/' + $route.query.appeal_id, query: { appeal_page: $route.query.appeal_page, appeal_status: $route.query.appeal_status } }">返回关联反馈</RouterLink>
     <RouterLink class="back-link" :to="{ path: '/hours', query: route.query }">返回时长审核</RouterLink>
     <p v-if="detailError" role="alert">{{ detailError }} <button @click="loadBatch()">重读批次</button></p>
     <p v-else-if="detailLoading && !batch" role="status">正在读取审核详情…</p>

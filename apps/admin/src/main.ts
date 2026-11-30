@@ -24,7 +24,10 @@ const router = createRouter({
         { path: 'manage/accounts/:item?', component: () => import('./management/AccountLookup.vue'), meta: { section: 'accounts', profile: true } },
         { path: 'manage/students', component: () => import('./management/StudentsPage.vue'), meta: { section: 'students' } },
         { path: 'manage/students/:studentNo/edit', component: () => import('./management/StudentProfileEdit.vue'), meta: { section: 'students', title: '修正学生资料', profile: true } },
-        { path: 'manage/students/:item/hours', component: () => import('./hours/StudentHours.vue'), meta: { section: 'students', title: '学生时长' } },
+        ...[['detail', 'profile', '学生详情'], ['account', 'account', '学生账号'], ['hours', 'hours', '学生时长']].map(([path, studentTab, title]) => ({
+          path: 'manage/students/:item/' + path, component: () => import('./management/StudentWorkspace.vue'),
+          meta: { section: 'students', title, studentTab, profile: true },
+        })),
         { path: 'manage/audit', component: () => import('./management/AuditPage.vue'), meta: { section: 'audit' } },
         { path: 'manage/corrections/:item?', component: () => import('@hongyan/ui/HourCorrectionGroups.vue'), props: { admin: true }, meta: { section: 'corrections', profile: true } },
         { path: 'manage/appeals/:item?', component: () => import('@hongyan/ui/HourAppeals.vue'), props: { mode: 'admin' }, meta: { section: 'appeals' } },

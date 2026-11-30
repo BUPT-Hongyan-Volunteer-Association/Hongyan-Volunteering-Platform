@@ -1,0 +1,54 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { getStudentWorkspace, type Profile } from '@hongyan/contracts';
+import HourLedger from '@hongyan/ui/HourLedger.vue';
+import { usePageRead } from '@hongyan/ui/usePageRead';
+import AccountLookup from './AccountLookup.vue';
+
+const props = defineProps<{ profile: Profile }>();
+const route = useRoute(), router = useRouter();
+const id = computed(() => String(route.params.item));
+const tab = computed(() => route.meta.studentTab);
+const back = computed(() => {
+  const origin = route.query.students;
+  return typeof origin === 'string' && /^\/manage\/students(?:\?|$)/.test(origin) ? origin : '/manage/students';
+});
+const returnLink = computed(() => ({ path: '/manage/students', query: router.resolve(back.value).query,
+  state: { returnFocus: (tab.value === 'hours' ? 'hours-' : 'student-') + id.value } }));
+const { data, error, refresh } = usePageRead(() => [id.value, props.profile.account_id, props.profile.roles.join('/')],
+  async signal => (await getStudentWorkspace({ path: { id: id.value }, signal, throwOnError: true })).data.data,
+  () => window.dispatchEvent(new Event('hongyan-roles-changed')));
+const person = computed(() => data.value?.student);
+function section(name: string) {
+  return { path: '/manage/students/' + id.value + '/' + name, query: { students: back.value } };
+}
+</script>
+<template>
+  <RouterLink class="back-link" :to="returnLink">返回学生档案</RouterLink>
+  <p v-if="error" role="alert">{{ error }} <button @click="refresh()">重读档案</button></p>
+  <section v-else-if="person && data" class="reading-area">
+    <h1>{{ person.name }} · 学生详情</h1>
+    <p>{{ person.student_no }} · {{ person.status === 'active' ? '账号启用' : '账号停用' }}</p>
+    <nav class="section-nav" aria-label="学生详情分区">
+      <RouterLink :to="section('detail')">档案资料</RouterLink>
+      <RouterLink v-if="data.can_manage" :to="section('account')">账号与角色</RouterLink>
+      <RouterLink :to="section('hours')">时长台账</RouterLink>
+    </nav>
+    <template v-if="tab === 'profile'">
+      <dl class="detail-fields">
+        <dt>年级</dt><dd>{{ person.grade ? person.grade + '级' : '—' }}</dd>
+        <dt>班级</dt><dd>{{ person.class_name || '—' }}</dd>
+        <dt>学院</dt><dd>{{ person.college || '—' }}</dd>
+      </dl>
+      <RouterLink v-if="data.can_manage" class="button" :to="{ path: '/manage/students/' + person.student_no + '/edit',
+        query: { students: back, workspace: person.id } }">修正资料</RouterLink>
+    </template>
+    <AccountLookup v-else-if="tab === 'account' && data.can_manage" :key="person.account_id"
+      :profile="profile" :embedded-account-id="person.account_id" />
+    <HourLedger v-else-if="tab === 'hours'" :key="person.id" :scope="{ type: 'admin_student_hours', student_id: person.id }"
+      :title="person.name + ' · 时长台账'" batch-base="/hours" group-base="/manage/corrections" @denied="refresh()" />
+    <p v-else role="alert">当前身份无法办理该账号。</p>
+  </section>
+  <p v-else role="status">正在读取学生档案…</p>
+</template>

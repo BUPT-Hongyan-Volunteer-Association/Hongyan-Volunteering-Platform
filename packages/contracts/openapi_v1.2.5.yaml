@@ -1586,6 +1586,10 @@ paths:
         in: path
         required: true
         schema: {type: string, format: uuid}
+      - name: student_ids
+        in: query
+        description: 以逗号分隔的最多 100 个学生 UUID，将名单所选对象与本活动现有参与范围取交集。
+        schema: {type: string, maxLength: 3699}
       - name: purpose
         in: query
         description: 默认只列报名人员。异常上报还列出未撤销的现场补登和已有本活动获批时长的人员。
@@ -3152,6 +3156,10 @@ paths:
       - student
       - organizer
       parameters:
+      - name: record_id
+        in: query
+        description: 仅定位本范围内的指定台账记录，历史记录须同时请求 include_history。
+        schema: {type: string, format: uuid}
       - name: from_date
         in: query
         required: false
@@ -3205,6 +3213,10 @@ paths:
       - reviewer
       - tech_admin
       parameters:
+      - name: record_id
+        in: query
+        description: 仅定位本范围内的指定台账记录，历史记录须同时请求 include_history。
+        schema: {type: string, format: uuid}
       - name: id
         in: path
         required: true
@@ -3262,6 +3274,10 @@ paths:
       - reviewer
       - tech_admin
       parameters:
+      - name: record_id
+        in: query
+        description: 仅定位本范围内的指定台账记录，历史记录须同时请求 include_history。
+        schema: {type: string, format: uuid}
       - name: id
         in: path
         required: true
@@ -3586,6 +3602,42 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
   /admin/students/{id}:
+    get:
+      operationId: get_student_workspace
+      summary: 读取学生档案及当前审核身份可办理的学生管理分区
+      tags: [账号]
+      x-requirement: FR06
+      x-acceptance: [AC01, AC02, AC08]
+      x-roles: [reviewer, tech_admin]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: 与档案目录相同的学生资料和按服务端管理范围计算的入口
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id]
+                properties:
+                  request_id: {type: string, format: uuid}
+                  data:
+                    type: object
+                    required: [student, can_manage]
+                    properties:
+                      student: {$ref: '#/components/schemas/student'}
+                      can_manage: {type: boolean}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
     patch:
       operationId: update_student
       summary: 修正或停用学生档案

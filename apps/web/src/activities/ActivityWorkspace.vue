@@ -4,7 +4,8 @@ import ActivityLifecycle from '@hongyan/ui/ActivityLifecycle.vue';
 import ActivityMemberListView from '@hongyan/ui/ActivityMemberListView.vue';
 import TransferOwner from './TransferOwner.vue';
 import AddCollaborator from './AddCollaborator.vue';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { peopleHandoff, type PeopleSelection, type PeoplePurpose } from '../registrations/people-handoff';
+import { computed, provide, onMounted, onUnmounted, ref, watch } from 'vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 
 import { useRoute, useRouter } from 'vue-router';
@@ -38,16 +39,30 @@ function showDetail(next: ManagedActivityDetail) {
   )
     detail.value = next;
 }
-const sections = [
-  ['', '活动团队'],
-  ['edit', '编辑与送审'],
-  ['roster', '报名名单'],
-  ['requests', '退出与恢复'],
-  ['notices', '通知与回执'],
-  ['attendance', '现场人员记录'],
-  ['batches', '时长批次'],
-  ['hours', '时长台账'],
-];
+const groups = [
+  { name: '活动设置', links: [['', '活动团队'], ['edit', '编辑与送审']] },
+  { name: '人员管理', links: [['roster', '报名名单'], ['requests', '退出与恢复'], ['attendance', '现场人员记录']] },
+  { name: '通知与回执', links: [['notices', '通知与回执']] },
+  { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账']] },
+] as const;
+let handoff: { purpose: PeoplePurpose; activityId: string; actorId: string; selection: PeopleSelection } | undefined;
+provide(peopleHandoff, {
+  async open(purpose, selection) {
+    if (!self.value || !activity.value || verifying.value || error.value) return;
+    handoff = { purpose, activityId: activity.value.id, actorId: props.profile.account_id, selection };
+    try {
+      await router.push({ path: base.value + (purpose === 'notice' ? '/notices' : '/attendance'),
+        query: { ...sourceQuery.value, ...(purpose === 'notice' && { compose: '1' }) } });
+    } catch (error) { handoff = undefined; throw error; }
+  },
+  take(purpose) {
+    const next = handoff;
+    handoff = undefined;
+    if (next?.purpose === purpose && next.activityId === route.params.id && next.actorId === props.profile.account_id)
+      return next.selection;
+  },
+});
+watch([() => route.params.id, () => props.profile.account_id], () => { handoff = undefined; }, { flush: 'sync' });
 const team = ref<ActivityMemberList>({ items: [], version: 0 });
 const members = computed(() => team.value.items);
 function applyTeam(id: string, next: ActivityMemberList) {
@@ -71,6 +86,7 @@ const transferMessage = computed(() => {
 });
 let generation = 0;
 function denyAccess() {
+  handoff = undefined;
   access.value = access.value === 'member' || access.value === 'lost' ? 'lost' : 'unavailable';
   detail.value = undefined;
   team.value = { items: [], version: 0 };
@@ -150,14 +166,15 @@ onUnmounted(() => {
       ><span><UiIcon name="Calendar" />{{ serviceDateText(activity.schedule) }}</span>
     </p>
     <nav v-if="!editingOnly" class="section-nav" aria-label="活动工作区">
-      <RouterLink
-        v-for="[path, label] in sections"
-        :key="path"
-        :class="{ current: (route.meta.area ?? '') === path }"
-        :aria-current="(route.meta.area ?? '') === path ? 'page' : undefined"
-        :to="{ path: path ? base + '/' + path : base, query: sourceQuery }"
-        >{{ label }}</RouterLink
-      >
+      <div v-for="group in groups" :key="group.name" class="nav-group" role="group" :aria-label="group.name">
+        <span>{{ group.name }}</span>
+        <div>
+          <RouterLink v-for="[path, label] in group.links" :key="path"
+            :class="{ current: (route.meta.area ?? '') === path }"
+            :aria-current="(route.meta.area ?? '') === path ? 'page' : undefined"
+            :to="{ path: path ? base + '/' + path : base, query: sourceQuery }">{{ label }}</RouterLink>
+        </div>
+      </div>
     </nav>
     <p v-if="lifecycleNotice" class="notice" role="status">{{ lifecycleNotice }}</p>
     <ActivityLifecycle v-if="detail && (route.name === 'managed-overview' || route.name === 'activity-edit')" :key="activity.id"
@@ -215,6 +232,15 @@ onUnmounted(() => {
   text-decoration: none;
 }
 .section-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
   margin-bottom: 16px;
+}
+.nav-group > span { font-weight: 650; font-size: 14px; }
+.nav-group > div { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.nav-group a { padding-inline: 0; }
+@media (max-width: 850px) {
+  .section-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

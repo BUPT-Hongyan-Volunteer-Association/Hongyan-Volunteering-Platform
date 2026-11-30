@@ -101,11 +101,15 @@ export class AttendanceController {
     const { page, page_size, skip } = pagination(query);
     const q = query.q?.trim();
     if (query.purpose !== undefined && query.purpose !== 'incident') invalid('purpose', '选人用途无效');
+    const selected = typeof query.student_ids === 'string' ? query.student_ids.split(',') : undefined;
+    if (query.student_ids !== undefined && (!selected || selected.length > 100 ||
+      selected.some(id => !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))))
+      invalid('student_ids', '每次可核对最多 100 个有效学生编号');
     const population = query.purpose === 'incident' ? incidentParticipants(activity_id) : { registrations: { some: { activity_id } } };
     return this.db.$transaction(async tx => {
       if (!await tx.activity.findFirst({ where: { id: activity_id, ...scope }, select: { id: true } })) invisible();
       const where = {
-        ...population,
+        ...population, ...(selected && { id: { in: selected } }),
         ...(q && { AND: { OR: [{ student_no: { contains: q } }, { account: { display_name: { contains: q } } }] } }),
       };
       const total = await tx.student.count({ where });

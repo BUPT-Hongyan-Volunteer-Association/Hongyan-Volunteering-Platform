@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { peopleHandoff } from '../registrations/people-handoff';
+import { inject, computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   ApiError,
@@ -30,12 +31,13 @@ const options = Object.entries(labels).map(([value, label]) => ({ value: value a
 const managed = { scope: 'managed' } as const;
 const listQuery = ref({ date: '', page: 1 });
 const notice = ref('');
-const visibleForm = ref(false);
+const carried = inject(peopleHandoff)?.take('attendance');
+const visibleForm = ref(!!carried);
 const editing = ref<Attendance>();
 const serviceDate = ref('');
 const status = ref<AttendanceStatus>('late');
 const reason = ref('');
-const selected = ref<string[]>([]);
+const selected = ref<string[]>(carried?.people.map(p => p.student_id) ?? []);
 const blankIdentity = () => ({ student_no: '', student_name: '' });
 const identities = ref<AttendanceStudentIdentity[]>([]);
 const writeError = ref('');
@@ -185,7 +187,7 @@ onUnmounted(() => { mounted = false; });
         </div>
         <fieldset v-if="!editing && status !== 'unregistered_participation'" class="person-fieldset">
           <legend>报名人员</legend>
-          <AttendanceRoster purpose="attendance" v-model="selected" :activity-id="path.id" @denied="denied" />
+          <AttendanceRoster :carried="carried" purpose="attendance" v-model="selected" :activity-id="path.id" @denied="denied" />
         </fieldset>
         <fieldset v-else-if="!editing" class="person-fieldset">
           <legend>未报名人员</legend>
