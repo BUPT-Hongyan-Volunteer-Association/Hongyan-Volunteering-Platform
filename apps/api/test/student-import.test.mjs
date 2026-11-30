@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createApp } from '../dist/app.js';
 import { Database } from '../dist/database.js';
+import { StudentImportService } from '../dist/students/import.service.js';
 import { WorkbookCpu } from '../dist/jobs/workbook-cpu.js';
 import { validate } from '../dist/validation.js';
 import { prepareTestDatabase } from './prepare-test-database.mjs';
@@ -1142,9 +1143,23 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
         assert.equal(accepted.status, 202);
         await entered.promise;
         const id = accepted.data.id;
-        await db.studentImportBatch.update({ where: { id }, data: { validation_lease_until: new Date(Date.now() - 1000) } });
+        const waiting = await Promise.all([2, 3].map(n => upload(workbook([
+          { number: 2, values: ['000000093' + n, '排队学生' + n, '', ''] },
+        ]))));
+        assert.ok(waiting.every(response => response.status === 202));
         second = await createApp();
         await second.listen(0, '127.0.0.1');
+        const queue = second.get(StudentImportService).queue;
+        await queue.wake();
+        assert.equal(await db.studentImportBatch.count({ where: { status: 'validating', validation_lease_until: { gt: new Date() } } }), 1);
+        for (const response of waiting) {
+          const next = await db.studentImportBatch.findUniqueOrThrow({ where: { id: response.data.id } });
+          assert.equal(next.validation_lease_until, null);
+          assert.equal(next.status, 'validating');
+        }
+        await db.studentImportBatch.update({ where: { id }, data: { validation_lease_until: new Date(Date.now() - 1000) } });
+        await queue.wake();
+        for (const response of waiting) assert.equal((await waitImport(teacher, response.data.id)).status, 'ready');
         const ready = await waitImport(teacher, id);
         assert.equal(ready.status, 'ready');
         release.resolve();

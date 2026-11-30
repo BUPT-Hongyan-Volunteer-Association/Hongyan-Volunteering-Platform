@@ -5,7 +5,7 @@ import { Prisma } from '../generated/prisma/client.js';
 export type ImportClaim = { id: string; version: number; validation_lease_until: Date };
 type Table = 'student_import_batch' | 'hour_import_batch';
 
-// One validation per kind and process. A crashed process relinquishes its batch after two
+// One live lease per kind across all application instances. A crashed process relinquishes its batch after two
 // minutes. Every final write fences on the exact lease and version returned by PostgreSQL.
 export class ImportValidationQueue {
   private timer?: NodeJS.Timeout;
@@ -23,9 +23,10 @@ export class ImportValidationQueue {
   }
 
   wake() {
-    if (this.stopped || this.active) return;
+    if (this.stopped || this.active) return this.active;
     this.active = this.drain().catch(error => Logger.error({ worker: this.table, error: error.name }))
       .finally(() => { this.active = undefined; });
+    return this.active;
   }
 
   async stop() {
@@ -37,12 +38,20 @@ export class ImportValidationQueue {
   private async drain() {
     const table = Prisma.raw(this.table);
     while (!this.stopped) {
-      const [claim] = await this.db.$queryRaw<ImportClaim[]>`
-        UPDATE ${table} AS batch SET validation_lease_until=clock_timestamp()+interval '2 minutes'
-        FROM (SELECT id FROM ${table} WHERE status='validating'
-          AND (validation_lease_until IS NULL OR validation_lease_until <= clock_timestamp())
-          ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) AS next
-        WHERE batch.id=next.id RETURNING batch.id,batch.version,batch.validation_lease_until`;
+      const claim = await this.db.$transaction(async tx => {
+        // Serialize allocation of this kind only. READ COMMITTED gives the claim statement a
+        // fresh snapshot after a competing allocator commits. Parsing holds no transaction.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'import-validation-slot/' + this.table}, 0))`;
+        const [next] = await tx.$queryRaw<ImportClaim[]>`
+          UPDATE ${table} AS batch SET validation_lease_until=clock_timestamp()+interval '2 minutes'
+          FROM (SELECT id FROM ${table} WHERE status='validating'
+            AND (validation_lease_until IS NULL OR validation_lease_until <= statement_timestamp())
+            AND NOT EXISTS (SELECT 1 FROM ${table} WHERE status='validating'
+              AND validation_lease_until > statement_timestamp())
+            ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) AS candidate
+          WHERE batch.id=candidate.id RETURNING batch.id,batch.version,batch.validation_lease_until`;
+        return next;
+      }, { isolationLevel: 'ReadCommitted' });
       if (!claim) return;
       try { await this.validate(claim); }
       catch (error) {
