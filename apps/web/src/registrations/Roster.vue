@@ -3,14 +3,12 @@
 let selectionClearedOnLeave = false;
 </script>
 <script setup lang="ts">
-import { inject } from 'vue';
-import { listActivityParticipants } from '@hongyan/contracts';
-import { peopleHandoff, type PeoplePurpose, type Participant } from './people-handoff';
+import { peopleHandoff, type PeoplePurpose } from './people-handoff';
 import RegistrationAnswers from './RegistrationAnswers.vue';
 import AnswerFilters from './AnswerFilters.vue';
 import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
-import { computed, nextTick, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue';
+import { computed, inject, nextTick, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute } from 'vue-router';
 import {
   ApiError,
@@ -32,10 +30,12 @@ import { registrationLabels } from './labels';
 import Pager from '@hongyan/ui/Pager.vue';
 const props = defineProps<{ writesPaused: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
+const handoff = inject(peopleHandoff);
+const restored = handoff?.restoreFilters();
 const route = useRoute(),
-  q = ref(''),
-  state = ref<Registration['status'] | ''>('submitted'),
-  page = ref(1),
+  q = ref(restored?.search ?? ''),
+  state = ref<Registration['status'] | ''>(restored?.status ?? 'submitted'),
+  page = ref(restored?.page ?? 1),
   notice = ref(selectionClearedOnLeave ? '离开上次名单时已清空选择' : ''),
   inspected = ref<Registration>();
 selectionClearedOnLeave = false;
@@ -54,7 +54,7 @@ const result = shallowRef<ActivityRosterPage>();
 const { selected, pageChecked, pageIndeterminate, togglePage } = useIdSelection(
   () => (result.value?.items ?? []).map((row) => row.id),
 );
-const itemId = ref(''), answerFilters = ref(''), searchInput = ref('');
+const itemId = ref(restored?.item ?? ''), answerFilters = ref(''), searchInput = ref(q.value);
 const pools = computed(() => result.value?.item_availability ?? []);
 const poolsById = computed(() => new Map(pools.value.map(pool => [pool.item_id, pool])));
 const hasItems = computed(() => pools.value.some(pool => pool.item_id));
@@ -183,7 +183,6 @@ watch(() => [...selected.value], ids => {
 type Decision = RegistrationDecision['decision'];
 const actions = { accepted: '录取', waitlisted: '设为候补', rejected: '不录取' } as const;
 const paused = computed(() => rowsUnavailable.value || saving.value || refreshRequired.value || props.writesPaused || !result.value?.can_decide);
-const handoff = inject(peopleHandoff);
 const transferring = ref(false);
 const handoffPaused = computed(() => transferring.value || rowsUnavailable.value || saving.value || refreshRequired.value || props.writesPaused || !result.value);
 async function moveSelection(purpose: PeoplePurpose) {
@@ -193,20 +192,13 @@ async function moveSelection(purpose: PeoplePurpose) {
   const selection = [...selected.value].sort().join(',');
   transferring.value = true; writeError.value = '';
   try {
-    const people: Participant[] = [];
-    for (let i = 0; i < ids.length; i += 100) {
-      const { data } = await listActivityParticipants({ path: { id: activityId },
-        query: { student_ids: ids.slice(i, i + 100).join(','), page_size: 100 }, throwOnError: true });
-      if (!mounted || generation !== filterVersion || activityId !== route.params.id ||
-        selection !== [...selected.value].sort().join(',')) return;
-      people.push(...data.data.items.filter(p => purpose === 'attendance' || p.has_active_registration));
-    }
-    if (!people.length) { writeError.value = '所选人员已不在本次可办理范围，请重新核对名单'; return; }
-    await handoff.open(purpose, { people, removed: ids.length - people.length });
+    await handoff.open(purpose, ids, () => mounted && generation === filterVersion &&
+      activityId === route.params.id && selection === [...selected.value].sort().join(','),
+      { status: state.value, search: q.value, item: itemId.value, answers: answerFilters.value, page: page.value });
   } catch (error) {
     if (mounted && generation === filterVersion) {
       if (noAccess(error)) discardRoster();
-      else writeError.value = '未能核对所选人员，请重试';
+      else writeError.value = error instanceof Error ? error.message : '未能核对所选人员，请重试';
     }
   } finally { transferring.value = false; }
 }
@@ -307,7 +299,13 @@ function clear() {
   selected.value.clear();
   page.value = 1;
 }
-watch([q, state, itemId, answerFilters, () => route.params.id], clear, { flush: 'sync' });
+let restoringAnswers = !!restored?.answers;
+watch([q, state, itemId, answerFilters, () => route.params.id], () => {
+  const returnPage = restoringAnswers && answerFilters.value === restored?.answers ? page.value : 1;
+  restoringAnswers = false;
+  clear();
+  page.value = returnPage;
+}, { flush: 'sync' });
 watch(searchInput, (value, _, cleanup) => {
   const timer = window.setTimeout(() => { q.value = value.trim(); }, 200);
   cleanup(() => clearTimeout(timer));
@@ -361,7 +359,7 @@ onUnmounted(() => {
   <label v-if="hasItems" class="item-filter">报名项目
     <UiSelect label="报名项目" v-model="itemId" :options="[{ value:'', label:'全部岗位和时段' }, ...pools.map(p => ({value:p.item_id!,label:p.item_label}))]" />
   </label>
-  <AnswerFilters :versions="result?.question_versions ?? []" @change="answerFilters = $event" />
+  <AnswerFilters :initial="restored?.answers" :versions="result?.question_versions ?? []" @change="answerFilters = $event" />
   <div class="page-actions roster-tools">
     <label class="search-field"
       ><UiIcon name="Search" /><input

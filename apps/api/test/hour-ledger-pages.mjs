@@ -261,6 +261,14 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   const feedbackPath = wrongPath.split('/').at(-1);
   await teacher.goto(admin + '/manage/appeals/' + feedbackPath);
   await teacher.getByLabel('处理意见').fill('撤权后清除的审核意见');
+  const detailRefresh = await holdResponse(teacher, '**/api/v1/admin/appeals?appeal_id=' + feedbackPath);
+  await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await detailRefresh.received;
+  assert.ok(await button(teacher, '确认结案').isDisabled());
+  assert.equal(await teacher.getByLabel('处理意见').inputValue(), '撤权后清除的审核意见');
+  await detailRefresh.release();
+  await shown(teacher.getByRole('button', { name: '确认结案', disabled: false }));
+
   const account = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
   const role = { account_id: account.id, role: 'reviewer' };
   await db.roleGrant.delete({ where: { account_id_role: role } });

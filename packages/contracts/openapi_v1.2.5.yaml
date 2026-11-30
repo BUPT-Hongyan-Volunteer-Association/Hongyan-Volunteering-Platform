@@ -3648,7 +3648,7 @@ paths:
       summary: 读取学生档案及当前审核身份可办理的学生管理分区
       tags: [账号]
       x-requirement: FR06
-      x-acceptance: [AC01, AC02, AC08]
+      x-acceptance: [AC01, AC02]
       x-roles: [reviewer, tech_admin]
       parameters:
       - name: id
@@ -11315,6 +11315,10 @@ components:
         appeal_id:
           type: string
           format: uuid
+        appeal_activity_id:
+          type: string
+          format: uuid
+          description: 详情中的关联反馈所属活动
         warnings:
           type: array
           items:

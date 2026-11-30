@@ -73,7 +73,7 @@ defineExpose({ refresh, clear });
 <template>
   <section class="ledger">
     <div class="page-title">
-      <component :is="scope.type === 'activity_hours' ? 'h2' : 'h1'">{{ title }}</component>
+      <component :is="scope.type === 'my_hours' ? 'h1' : 'h2'">{{ title }}</component>
     </div>
     <slot name="links" />
     <div v-if="record" class="page-actions">
@@ -83,7 +83,7 @@ defineExpose({ refresh, clear });
           query: { appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status } }">返回关联反馈</RouterLink>
       <RouterLink :to="{ path: route.path, query: { ...route.query, record: undefined, hour_page: undefined } }">查看完整台账</RouterLink>
     </div>
-    <form class="hour-filters" @submit.prevent="applyFilters">
+    <form v-if="!record" class="hour-filters" @submit.prevent="applyFilters">
       <div>起始日期<ActivityDateField label="起始日期" v-model="from" /></div>
       <div>结束日期<ActivityDateField label="结束日期" v-model="to" /></div>
       <label><input type="checkbox" v-model="history" />包含更正与撤销历史</label>

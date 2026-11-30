@@ -44,7 +44,7 @@ function choose(ids: string[], event: Event) {
 
 <template>
   <details v-if="carried" class="carried-people" open>
-    <summary>核对从报名名单带入的学生</summary>
+    <summary>{{ carried.from === 'notice' ? '核对本次指定接收人' : '核对从报名名单带入的学生' }}</summary>
     <ul><li v-for="p in carried.people.filter(p => selected.has(p.student_id))" :key="p.student_id">{{ p.student_name }} · {{ p.student_no }}</li></ul>
     <p v-if="carried.removed">已排除 {{ carried.removed }} 位不符合本次办理条件的学生。</p>
   </details>

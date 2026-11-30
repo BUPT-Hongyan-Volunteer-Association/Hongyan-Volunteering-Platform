@@ -44,6 +44,21 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await button(tech, '停用账号').click();
       await visible(tech.getByText('停用账号 · ' + staff.display_name + '（' + staff.username + '）', { exact: true }));
       assert.ok(await button(tech, '确认停用').isDisabled());
+      const target = await db.student.findUniqueOrThrow({ where: { student_no: numbers[1] } });
+      const workspace = admin + '/manage/students/' + target.id + '/account';
+      await teacher.goto(workspace);
+      await visible(card.getByText(numbers[1], { exact: true }));
+      await db.roleGrant.create({ data: { account_id: target.account_id, role: 'reviewer' } });
+      try {
+        await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await visible(teacher.getByText('当前身份无法办理该账号。'));
+        assert.equal(await card.count(), 0);
+        await teacher.reload();
+        await visible(teacher.getByText('当前身份无法办理该账号。'));
+        assert.equal(await link(teacher.getByRole('navigation', { name: '学生详情分区' }), '账号与角色').count(), 0);
+      } finally {
+        await db.roleGrant.delete({ where: { account_id_role: { account_id: target.account_id, role: 'reviewer' } } });
+      }
       assert.deepEqual(writes, []);
       for (const p of [teacher, tech]) p.off('request', collect);
     });

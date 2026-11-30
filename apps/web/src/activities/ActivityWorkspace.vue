@@ -4,14 +4,14 @@ import ActivityLifecycle from '@hongyan/ui/ActivityLifecycle.vue';
 import ActivityMemberListView from '@hongyan/ui/ActivityMemberListView.vue';
 import TransferOwner from './TransferOwner.vue';
 import AddCollaborator from './AddCollaborator.vue';
-import { peopleHandoff, type PeopleSelection, type PeoplePurpose } from '../registrations/people-handoff';
+import { peopleHandoff, type PeopleSelection, type PeoplePurpose, type RosterFilters } from '../registrations/people-handoff';
 import { computed, provide, onMounted, onUnmounted, ref, watch } from 'vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 
 import { useRoute, useRouter } from 'vue-router';
 import {
   ApiError,
-  getActivityMembers,
+  getActivityMembers, listActivityParticipants,
   getManagedActivity,
   type ManagedActivityDetail,
   type ActivityMemberList,
@@ -46,14 +46,40 @@ const groups = [
   { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账']] },
 ] as const;
 let handoff: { purpose: PeoplePurpose; activityId: string; actorId: string; selection: PeopleSelection } | undefined;
+let rosterFilters: RosterFilters | undefined;
 provide(peopleHandoff, {
-  async open(purpose, selection) {
-    if (!self.value || !activity.value || verifying.value || error.value) return;
-    handoff = { purpose, activityId: activity.value.id, actorId: props.profile.account_id, selection };
+  restoreFilters() {
+    const filters = rosterFilters;
+    rosterFilters = undefined;
+    return filters;
+  },
+  async open(purpose, studentIds, stillCurrent, filters) {
+    const activityId = activity.value?.id, actorId = props.profile.account_id;
+    const from = route.name === 'activity-notices' ? 'notice' : 'roster';
+    const current = () => stillCurrent() && activity.value?.id === activityId && self.value &&
+      actorId === props.profile.account_id && !verifying.value && !error.value;
+    if (!activityId || !current()) return;
+    const ids = [...new Set(studentIds)];
+    const people: PeopleSelection['people'] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data } = await listActivityParticipants({ path: { id: activityId },
+        query: { student_ids: ids.slice(i, i + 100).join(','), page_size: 100 }, throwOnError: true });
+      if (!current()) return;
+      people.push(...data.data.items.filter(person => purpose === 'attendance' || person.has_active_registration));
+    }
+    if (!people.length) throw new Error('所选人员已不在本次可办理范围，请重新核对名单');
+    const selection: PeopleSelection = { from, people, removed: ids.length - people.length };
+    const next = { purpose, activityId, actorId, selection };
+    handoff = next;
+    if (filters) rosterFilters = filters;
     try {
-      await router.push({ path: base.value + (purpose === 'notice' ? '/notices' : '/attendance'),
+      const failure = await router.push({ path: base.value + (purpose === 'notice' ? '/notices' : '/attendance'),
         query: { ...sourceQuery.value, ...(purpose === 'notice' && { compose: '1' }) } });
-    } catch (error) { handoff = undefined; throw error; }
+      if (failure && handoff === next) { handoff = undefined; if (filters) rosterFilters = undefined; }
+    } catch (reason) {
+      if (handoff === next) { handoff = undefined; if (filters) rosterFilters = undefined; }
+      throw reason;
+    }
   },
   take(purpose) {
     const next = handoff;
@@ -62,7 +88,7 @@ provide(peopleHandoff, {
       return next.selection;
   },
 });
-watch([() => route.params.id, () => props.profile.account_id], () => { handoff = undefined; }, { flush: 'sync' });
+watch([() => route.params.id, () => props.profile.account_id], () => { handoff = undefined; rosterFilters = undefined; }, { flush: 'sync' });
 const team = ref<ActivityMemberList>({ items: [], version: 0 });
 const members = computed(() => team.value.items);
 function applyTeam(id: string, next: ActivityMemberList) {
@@ -86,6 +112,7 @@ const transferMessage = computed(() => {
 });
 let generation = 0;
 function denyAccess() {
+  rosterFilters = undefined;
   handoff = undefined;
   access.value = access.value === 'member' || access.value === 'lost' ? 'lost' : 'unavailable';
   detail.value = undefined;
@@ -202,7 +229,7 @@ onUnmounted(() => {
             : { writesPaused: verifying || !!error,
                 ...(route.name === 'activity-hour-corrections' && { accountId: profile.account_id }) }
         "
-        :key="route.name === 'hour-batch' ? base + '/' + route.params.item : base"
+        :key="[profile.account_id, base, route.name === 'hour-batch' ? route.params.item : ''].join('/')"
       />
     </RouterView>
     <section v-else-if="!editingOnly" class="reading-area">

@@ -7,7 +7,7 @@ import { message, noAccess } from '@hongyan/ui/usePageRead';
 import AttendanceRoster from '../attendance/AttendanceRoster.vue';
 
 const props = defineProps<{ activityId: string; writesPaused?: boolean; gathering: boolean; source?: Notice | null }>();
-const emit = defineEmits<{ published: [id: string]; cancel: []; denied: []; refreshSource: [] }>();
+const emit = defineEmits<{ published: [id: string, selected?: string[]]; cancel: []; denied: []; refreshSource: [] }>();
 const title = ref(''), body = ref(''), requiresAck = ref(true);
 const carried = !props.gathering ? inject(peopleHandoff)?.take('notice') : undefined;
 const mode = ref<NoticeInput['recipient_mode']>(carried ? 'selected' : 'accepted');
@@ -48,7 +48,7 @@ async function submit() {
       headers: command.headers('publish_notice', props.activityId, input),
     });
     command.confirmed();
-    if (active) emit('published', data.data.id);
+    if (active) emit('published', data.data.id, carried ? input.recipient_student_ids : undefined);
   } catch (reason) {
     if (!active) return;
     error.value = message(reason);

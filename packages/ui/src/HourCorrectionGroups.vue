@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue';
+import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { useRoute, useRouter } from 'vue-router';
 import {
   ApiError, createCommand, getHourCorrectionGroup, listActivityHourCorrectionGroups, listHourCorrectionGroups,
@@ -56,6 +57,12 @@ const canWithdraw = computed(() => group.value?.status === 'pending_review' && (
 const reviewWarnings = useReviewWarnings(() => group.value);
 const { warnings } = reviewWarnings;
 const reason = ref(''), problem = ref(''), busy = ref(false);
+const paused = computed(() => busy.value || props.writesPaused || detailLoading.value || !!detailError.value);
+onPageReturn(() => {
+  if (busy.value || creating.value) return;
+  if (id.value) void loadGroup(false);
+  else void loadQueue(false);
+});
 const command = createCommand();
 let live = true;
 onScopeDispose(() => { live = false; });
@@ -64,7 +71,7 @@ watch(id, () => {
 });
 async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
   const current = group.value;
-  if (!current || busy.value || props.writesPaused || (decision === 'withdrawn' ? !canWithdraw.value : !canReview.value)) return;
+  if (!current || paused.value || (decision === 'withdrawn' ? !canWithdraw.value : !canReview.value)) return;
   problem.value = ''; savedMessage.value = '';
   const note = reason.value.trim();
   if (!note && (decision !== 'approved' || warnings.value.length)) {
@@ -87,7 +94,7 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
         headers: command.headers('review_hour_correction_group', current.id, body) })).data.data;
     }
     if (!live || id.value !== current.id) return;
-    command.confirmed(); group.value = next; reviewWarnings.reset();
+    command.confirmed(); group.value = { ...next, appeal_activity_id: current.appeal_activity_id }; reviewWarnings.reset();
     savedMessage.value = decision === 'approved' ? '修复组已批准，源账与目标账已同步更新' : '修复组' + labels[next.status];
     await loadQueue(false);
   } catch (error) {
@@ -140,8 +147,8 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
         <p v-else-if="detailLoading && !group" role="status">正在读取修复快照…</p>
         <template v-if="group">
           <div class="page-title"><h2>修复组 {{ group.id.slice(0, 8) }}</h2><span class="state-chip">{{ labels[group.status] }}</span></div>
-          <RouterLink v-if="group.appeal_id || $route.query.appeal_id" class="back-link"
-            :to="{ path: (admin ? '/manage/appeals/' : '/managed/' + activityId + '/appeals/') + ($route.query.appeal_id || group.appeal_id),
+          <RouterLink v-if="$route.query.appeal_id || (group.appeal_id && (admin || group.appeal_activity_id))" class="back-link"
+            :to="{ path: (admin ? '/manage/appeals/' : '/managed/' + ($route.query.appeal_id ? activityId : group.appeal_activity_id) + '/appeals/') + ($route.query.appeal_id || group.appeal_id),
               query: { appeal_page: $route.query.appeal_page, appeal_status: $route.query.appeal_status } }">返回关联反馈</RouterLink>
           <p>送审 {{ beijing(group.created_at) }} · 共 {{ group.items.length }} 对</p>
           <p>{{ group.reason }}</p>
@@ -165,12 +172,12 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
           <p v-if="problem" role="alert">{{ problem }}</p>
           <template v-if="canReview || canWithdraw">
             <label class="correction-reason">{{ warnings.length && canReview ? '处理意见与警告接受依据' : '处理意见' }}
-              <textarea v-model="reason" maxlength="2000" rows="3" :disabled="busy || writesPaused" />
+              <textarea v-model="reason" maxlength="2000" rows="3" :disabled="paused" />
             </label>
             <div class="page-actions">
-              <button v-if="canReview" class="primary" :disabled="busy || writesPaused" @click="act('approved')">批准整组</button>
-              <button v-if="canReview" :disabled="busy || writesPaused" @click="act('rejected')">驳回整组</button>
-              <button v-if="canWithdraw" :disabled="busy || writesPaused" @click="act('withdrawn')">撤回修复组</button>
+              <button v-if="canReview" class="primary" :disabled="paused" @click="act('approved')">批准整组</button>
+              <button v-if="canReview" :disabled="paused" @click="act('rejected')">驳回整组</button>
+              <button v-if="canWithdraw" :disabled="paused" @click="act('withdrawn')">撤回修复组</button>
             </div>
           </template>
         </template>

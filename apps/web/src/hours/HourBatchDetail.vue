@@ -90,6 +90,10 @@ async function download(report: boolean) {
 </script>
 <template>
   <section class="hour-detail">
+    <RouterLink v-if="batch && typeof route.query.appeal_id === 'string'" class="back-link" :to="{
+      path: '/managed/' + activityId + '/appeals/' + route.query.appeal_id,
+      query: { page: route.query.page, appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status }
+    }">返回关联反馈</RouterLink>
     <RouterLink class="back-link" :to="{name:'hour-batches',params:{id:activityId},query:route.query}">返回时长批次</RouterLink>
     <p v-if="feedback" role="status">{{ feedback }}</p>
     <p v-if="error" role="alert">{{ error }} <button @click="batch?.status === 'validating' ? pollNow() : refresh()">重读批次</button></p>

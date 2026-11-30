@@ -4,7 +4,7 @@ import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
 import type { QuestionVersion } from '@hongyan/contracts';
 
-const props = defineProps<{ versions: QuestionVersion[] }>();
+const props = defineProps<{ versions: QuestionVersion[]; initial?: string }>();
 const emit = defineEmits<{ change: [encoded: string] }>();
 type Rule = { key:number; question:string; option:string; text:string };
 type Condition = { questionnaire_version:string; question_id:string; option_id?:string; answer_text?:string };
@@ -13,7 +13,18 @@ let sequence = 0;
 const versionId = ref('');
 const notice = ref('');
 const versionsById = computed(() => new Map(props.versions.map(version => [version.questionnaire_version, version])));
+let pending = props.initial;
 watch(versionsById, versions => {
+  if (pending && versions.size) {
+    const saved = JSON.parse(pending) as Condition[];
+    pending = undefined;
+    const version = saved[0]?.questionnaire_version;
+    if (version && versions.has(version)) {
+      versionId.value = version;
+      rules.value = saved.map(rule => ({ key: ++sequence, question: rule.question_id,
+        option: rule.option_id ?? '', text: rule.answer_text ?? '' }));
+    } else notice.value = '问卷已更新，原筛选条件已清除。';
+  }
   if (!rules.value.length || versions.has(versionId.value)) return;
   rules.value = [];
   versionId.value = '';

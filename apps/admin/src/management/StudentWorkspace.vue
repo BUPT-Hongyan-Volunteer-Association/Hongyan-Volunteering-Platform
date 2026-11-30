@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getStudentWorkspace, type Profile } from '@hongyan/contracts';
 import HourLedger from '@hongyan/ui/HourLedger.vue';
+import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 import AccountLookup from './AccountLookup.vue';
 
@@ -16,9 +17,10 @@ const back = computed(() => {
 });
 const returnLink = computed(() => ({ path: '/manage/students', query: router.resolve(back.value).query,
   state: { returnFocus: (tab.value === 'hours' ? 'hours-' : 'student-') + id.value } }));
-const { data, error, refresh } = usePageRead(() => [id.value, props.profile.account_id, props.profile.roles.join('/')],
+const { data, error, loading, refresh } = usePageRead(() => [id.value, props.profile.account_id, props.profile.roles.join('/')],
   async signal => (await getStudentWorkspace({ path: { id: id.value }, signal, throwOnError: true })).data.data,
   () => window.dispatchEvent(new Event('hongyan-roles-changed')));
+onPageReturn(() => { void refresh(false); });
 const person = computed(() => data.value?.student);
 function section(name: string) {
   return { path: '/manage/students/' + id.value + '/' + name, query: { students: back.value } };
@@ -44,11 +46,15 @@ function section(name: string) {
       <RouterLink v-if="data.can_manage" class="button" :to="{ path: '/manage/students/' + person.student_no + '/edit',
         query: { students: back, workspace: person.id } }">修正资料</RouterLink>
     </template>
-    <AccountLookup v-else-if="tab === 'account' && data.can_manage" :key="person.account_id"
-      :profile="profile" :embedded-account-id="person.account_id" />
+    <fieldset v-else-if="tab === 'account' && data.can_manage" class="student-account" :disabled="loading">
+      <AccountLookup :key="person.account_id" :profile="profile" :embedded-account-id="person.account_id" />
+    </fieldset>
     <HourLedger v-else-if="tab === 'hours'" :key="person.id" :scope="{ type: 'admin_student_hours', student_id: person.id }"
       :title="person.name + ' · 时长台账'" batch-base="/hours" group-base="/manage/corrections" @denied="refresh()" />
     <p v-else role="alert">当前身份无法办理该账号。</p>
   </section>
   <p v-else role="status">正在读取学生档案…</p>
 </template>
+<style scoped>
+.student-account { border: 0; padding: 0; margin: 0; min-width: 0; }
+</style>
