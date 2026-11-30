@@ -10,12 +10,7 @@ const text = (page, value) => page.getByText(value, { exact: typeof value === 's
 
 async function tab(page, name) {
   const nav = page.getByRole('navigation', { name: '活动工作区' });
-  if (name === '漏记反馈') {
-    await link(nav, '时长台账').click();
-    await link(page, name).click();
-  } else {
-    await link(nav, name).click();
-  }
+  await link(nav, name).click();
 }
 
 async function sendWorkbook(page, name, bytes) {
@@ -167,7 +162,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await shown(text(secondStudent, '反馈已提交'));
   const missingPath = new URL(secondStudent.url()).pathname;
 
-  await tab(owner, '漏记反馈');
+  await tab(owner, '时长反馈');
   await link(owner, /错账反馈 · 时长账务验收活动/).click();
   await link(owner, '新建关联修复组').click();
   await owner.getByLabel('源时长记录').locator('option').filter({ hasText: a.account.display_name }).waitFor({ state: 'attached' });

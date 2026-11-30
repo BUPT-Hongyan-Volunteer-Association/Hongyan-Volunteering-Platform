@@ -43,7 +43,7 @@ const groups = [
   { name: '活动设置', links: [['', '活动团队'], ['edit', '编辑与送审']] },
   { name: '人员管理', links: [['roster', '报名名单'], ['requests', '退出与恢复'], ['attendance', '现场人员记录']] },
   { name: '通知与回执', links: [['notices', '通知与回执']] },
-  { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账']] },
+  { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账'], ['corrections', '错帐修复'], ['appeals', '时长反馈']] },
 ] as const;
 let handoff: { purpose: PeoplePurpose; activityId: string; actorId: string; selection: PeopleSelection } | undefined;
 let rosterFilters: RosterFilters | undefined;
@@ -206,7 +206,7 @@ onUnmounted(() => {
     </p>
     <nav v-if="!editingOnly" class="section-nav" aria-label="活动工作区">
       <div v-for="group in groups" :key="group.name" class="nav-group" role="group" :aria-label="group.name">
-        <span>{{ group.name }}</span>
+        <span v-if="group.links.length > 1">{{ group.name }}</span>
         <div>
           <RouterLink v-for="[path, label] in group.links" :key="path"
             :class="{ current: (route.meta.area ?? '') === path }"
@@ -255,12 +255,14 @@ onUnmounted(() => {
 .section-nav {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
   margin-bottom: 16px;
 }
 .nav-group > span { font-weight: 650; font-size: 14px; }
 .nav-group > div { display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .nav-group a { padding-inline: 0; }
+.nav-group > div:only-child a { padding-top: 0; font-weight: 650; }
 @media (max-width: 850px) {
   .section-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

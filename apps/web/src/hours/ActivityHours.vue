@@ -44,12 +44,6 @@ async function submit() {
 <template>
   <HourLedger class="activity-ledger" ref="ledger" :scope="scope" title="时长台账"
     :batch-base="base + '/batches'" :group-base="base + '/corrections'" @denied="denied">
-    <template #links>
-      <div class="page-actions ledger-tools">
-        <RouterLink class="button" :to="{ path: base + '/appeals', query: { page: route.query.page } }">漏记反馈</RouterLink>
-        <RouterLink class="button" :to="{ path: base + '/corrections', query: { page: route.query.page } }">错帐修复</RouterLink>
-      </div>
-    </template>
     <template #actions="{ row }">
       <details v-if="row.status === 'current'"><summary>处理</summary><div class="page-actions">
         <button :disabled="writesPaused || sending" @click="record = row">申请撤销</button>
@@ -69,7 +63,6 @@ async function submit() {
   </form>
 </template>
 <style scoped>
-.ledger-tools { margin-top: 16px; gap: 12px; }
 .activity-ledger :deep(.hour-filters) { margin-block: 28px 24px; gap: 16px 20px; }
 .activity-ledger :deep(.hour-filters > div) { display: grid; gap: 6px; }
 .activity-ledger :deep(.ledger-summary) { padding: 16px 20px; gap: 12px 20px; margin-bottom: 24px; }
