@@ -2,7 +2,7 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  ApiError, createCommand, decideAppeal, listActivityHourAppeals, listActivityHourBatches, listActivityHourCorrectionGroups,
+  ApiError, createCommand, decideAppeal, listActivityHourAppeals, listAppealResolutionCandidates,
   listAppeals, listMyAppeals, type Appeal, type AppealDecision,
 } from '@hongyan/contracts';
 import EvidenceFiles from './EvidenceFiles.vue';
@@ -67,22 +67,11 @@ const { data: origins, error: originsError, refresh: loadOrigins } = usePageRead
   () => [selected.value?.id, origin.value, action.value, originPage.value],
   async (signal) => {
     const current = selected.value;
-    if (!open.value || !current?.activity_id || !origin.value) return;
-    const path = { id: current.activity_id };
-    const base = { path, signal, throwOnError: true as const };
-    const query = { page: originPage.value, page_size: originSize };
-    if (origin.value === 'group') {
-      const { data: { data } } = await listActivityHourCorrectionGroups({ ...base, query });
-      return { total: data.total, items: data.items.filter((group) => group.status === 'approved' &&
-        group.items.some((item) => current.target_type === 'hours' ? item.source_record.id === current.target_id
-          : item.target_student_id === current.student_id && item.target_service_date === current.service_date && item.target_activity_id === current.activity_id))
-        .map((group) => ({ id: group.id, text: beijing(group.reviewed_at) + ' · 修复组 ' + group.id.slice(0, 8) })) };
-    }
-    const mode = action.value === 'correct_hours' ? 'correction' : action.value === 'void_hours' ? 'void' : undefined;
-    const { data: { data } } = await listActivityHourBatches({ ...base, query: { ...query, status: 'approved', mode } });
-    return { total: data.total, items: data.items.filter((batch) => current.target_type !== 'missing_hours' || batch.mode !== 'void')
-      .map((batch) => ({ id: batch.id, text: (batch.source_file_name ?? '单条撤销') + ' · ' + beijing(batch.reviewed_at) + ' · ' + batch.batch_code })) };
-  },
+    const kind = origin.value, method = action.value;
+    if (!open.value || !current || !kind || method === 'none' || method === 'revoke_incident' || method === 'revoke_restriction') return;
+    return (await listAppealResolutionCandidates({ path: { id: current.id }, signal, throwOnError: true,
+      query: { page: originPage.value, page_size: originSize, origin: kind, action: method } })).data.data;
+  }, () => { originId.value = ''; emit('denied'); },
 );
 watch([origin, action], () => { originId.value = ''; originPage.value = 1; });
 watch(originPage, () => { originId.value = ''; });
@@ -90,6 +79,7 @@ const command = createCommand();
 let live = true;
 onScopeDispose(() => { live = false; });
 watch(id, () => {
+  originId.value = ''; originPage.value = 1;
   action.value = 'none'; reason.value = ''; problem.value = ''; result.value = ''; busy.value = false; command.confirmed();
 });
 async function decide(decision: AppealDecision['decision']) {
@@ -187,11 +177,11 @@ async function decide(decision: AppealDecision['decision']) {
           </label>
           <label v-if="origin">已批准的结果
             <select v-model="originId"><option value="">选择批准记录</option>
-              <option v-for="item in origins?.items" :key="item.id" :value="item.id">{{ item.text }}</option>
+              <option v-for="item in origins?.items" :key="item.id" :value="item.id">{{ item.label }}{{ item.reviewed_at ? ' · ' + beijing(item.reviewed_at) : '' }}</option>
             </select>
           </label>
           <p v-if="originsError" role="alert">{{ originsError }} <button @click="loadOrigins()">重读批准记录</button></p>
-          <p v-else-if="origin && origins && !origins.items.length">本页没有符合条件的已批准结果</p>
+          <p v-else-if="origin && origins && !origins.items.length">没有可用于本次结案的已批准结果</p>
           <Pager v-if="origin && origins && origins.total > originSize" :page="originPage" :size="originSize" :total="origins.total" @change="originPage = $event" />
           <label>处理意见
             <textarea v-model="reason" rows="2" maxlength="3000" :placeholder="selected.target_type === 'incident' ? '处理意见向申诉人展示，请仅填写本人可见的信息' : '受理、驳回的说明将向学生展示'" />

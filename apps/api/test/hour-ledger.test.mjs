@@ -222,9 +222,18 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
         expected_version: appeal.version, decision: 'resolved', resolution_action: action, reason: b.account.display_name + ' 由老师核实',
         correction_group_id: crossRepair.id, ...extra,
       });
+      const candidatePath = (appeal, action, origin, page = 1) => '/admin/appeals/' + appeal.id +
+        '/resolution-candidates?' + new URLSearchParams({ action, origin, page: String(page), page_size: '1' });
+      const rekeyPath = candidatePath(wrong, 'rekey_hours', 'group');
+      assert.equal((await owner.request(rekeyPath)).status, 403);
+      assert.equal(result(await teacher.request(rekeyPath), 200).total, 0);
       assert.equal((await close(wrong, 'rekey_hours')).status, 422);
       const repaired = result(await teacher.write('POST', groupDecision(crossRepair), approved(crossRepair)), 200);
       assert.equal(repaired.status, 'approved');
+      const eligible = result(await teacher.request(rekeyPath), 200);
+      assert.deepEqual([eligible.total, eligible.items.map(item => item.id)], [1, [repaired.id]]);
+      assert.deepEqual(result(await teacher.request(candidatePath(wrong, 'rekey_hours', 'group', 2)), 200).items, []);
+      assert.equal(result(await teacher.request(candidatePath(missing, 'add_missing_hours', 'group')), 200).items[0].id, repaired.id);
       const target = repaired.items[0].new_record_id;
       assert.equal((await close(wrong, 'rekey_hours', { result_hour_record_ids: [target] })).status, 422);
       assert.deepEqual(result(await close(wrong, 'rekey_hours'), 200).result_hour_record_ids, [source.id]);
@@ -270,8 +279,37 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       });
       assert.equal((await closeSupplemental()).status, 422);
       result(await teacher.write('POST', decision(supplemental), approved(supplemental)), 200);
+      // A newer unrelated approval used to occupy page one of this activity's batch picker.
+      const unrelated = await submit(owner, await preview(owner, activity, [{ student: a, day: ledgerDay(16) }]));
+      result(await teacher.write('POST', decision(unrelated), approved(unrelated)), 200);
+      const first = result(await teacher.request(candidatePath(missed, 'add_missing_hours', 'batch')), 200);
+      assert.deepEqual([first.total, first.items.map(item => item.id)], [1, [supplemental.id]]);
+      const wrongOrigin = await teacher.write('POST', '/admin/appeals/' + missed.id + '/decision', {
+        expected_version: missed.version, decision: 'resolved', resolution_action: 'add_missing_hours',
+        reason: '核对结果', correction_batch_id: unrelated.id,
+      });
+      assert.equal(wrongOrigin.status, 422);
       const page = await myDay(bob, missedDay);
       assert.deepEqual(result(await closeSupplemental(), 200).result_hour_record_ids, [page.items[0].id]);
+    });
+
+    await t.test('跨活动改记给同一学生只关联本人的有效目标', async () => {
+      const day = ledgerDay(17);
+      const initial = await submit(owner, await preview(owner, activity, [{ student: a, day }]));
+      result(await teacher.write('POST', decision(initial), approved(initial)), 200);
+      const record = (await myDay(alice, day)).items[0];
+      const appeal = result(await alice.write('POST', '/me/appeals', {
+        target_type: 'hours', target_id: record.id, description: '服务时长记到了另一个活动',
+      }), 201);
+      const group = result(await owner.write('POST', groupPath, { items: [pair(record, a, other, day)],
+        reason: '根据服务签到表核对活动', appeal_id: appeal.id }), 201);
+      const fixed = result(await teacher.write('POST', groupDecision(group), approved(group)), 200);
+      const path = '/admin/appeals/' + appeal.id;
+      const choices = result(await teacher.request(path + '/resolution-candidates?action=rekey_hours&origin=group'), 200);
+      assert.deepEqual(choices.items.map(item => item.id), [group.id]);
+      const closed = result(await teacher.write('POST', path + '/decision', { expected_version: appeal.version,
+        decision: 'resolved', resolution_action: 'rekey_hours', correction_group_id: group.id, reason: '核对完成' }), 200);
+      assert.deepEqual(closed.result_hour_record_ids, [record.id, fixed.items[0].new_record_id]);
     });
 
     await t.test('审核前并发改变累计，409 快照和 422 依据分开，保留原行核实', async () => {

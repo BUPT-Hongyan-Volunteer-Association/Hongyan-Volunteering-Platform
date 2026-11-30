@@ -4291,6 +4291,63 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '200':
           $ref: '#/components/responses/AppealPageResponse'
+  /admin/appeals/{id}/resolution-candidates:
+    get:
+      operationId: list_appeal_resolution_candidates
+      summary: 按反馈和处理方式查询可用于结案的已批准来源
+      tags: [名单]
+      x-requirement: FR05
+      x-acceptance: [AC09]
+      x-roles: [reviewer, tech_admin]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: action
+        in: query
+        required: true
+        schema: {type: string, enum: [add_missing_hours, correct_hours, void_hours, rekey_hours]}
+      - name: origin
+        in: query
+        required: true
+        schema: {type: string, enum: [batch, group]}
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/page_size'
+      responses:
+        '200':
+          description: 合法来源按批准时间倒序、编号升序排列
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id]
+                properties:
+                  request_id: {type: string, format: uuid}
+                  data:
+                    type: object
+                    required: [items, page, page_size, total]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, label]
+                          properties:
+                            id: {type: string, format: uuid}
+                            label: {type: string}
+                            reviewed_at: {type: string, format: date-time}
+                      page: {type: integer, minimum: 1}
+                      page_size: {type: integer, minimum: 1, maximum: 100}
+                      total: {type: integer, minimum: 0}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
   /admin/appeals/{id}/decision:
     post:
       operationId: decide_appeal

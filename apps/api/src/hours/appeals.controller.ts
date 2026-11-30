@@ -10,7 +10,7 @@ import { Database } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { denied, envelope, invalid, invisible } from '../http.js';
 import { organizerFeedbackTypes } from './events.js';
-import { appealActivity, appealActivityScope, appealInclude, appealViews, createAppeal, decideAppeal } from './appeals.js';
+import { appealActivity, appealActivityScope, appealInclude, appealViews, createAppeal, decideAppeal, openAppealStates, resolutionSources } from './appeals.js';
 
 type QueryValues = Record<string, string>;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -69,6 +69,24 @@ export class HourAppealsController {
       });
       return envelope({ items: await appealViews(tx, rows, own), page: page.page, page_size: page.page_size,
         total: await tx.hourAppeal.count({ where }) });
+    }, { isolationLevel: 'RepeatableRead' });
+  }
+
+  @Get('admin/appeals/:id/resolution-candidates')
+  @Header('Cache-Control', 'private, no-store')
+  async candidates(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest, @Query() query: QueryValues) {
+    if (!staff(req.actor)) denied();
+    const { origin, action } = query;
+    if (origin !== 'batch' && origin !== 'group') invalid('origin', '请选择时长批次或修复组');
+    if (action !== 'add_missing_hours' && action !== 'correct_hours' && action !== 'void_hours' && action !== 'rekey_hours')
+      invalid('action', '请选择时长结案方式');
+    const { skip, page, page_size } = pagination(query);
+    return this.db.$transaction(async tx => {
+      const appeal = await tx.hourAppeal.findUnique({ where: { id } }) ?? invisible();
+      const candidates = openAppealStates.includes(appeal.status) ? await resolutionSources(tx, appeal, action, origin) : [];
+      candidates.sort((a, b) => (b.reviewed_at ?? '').localeCompare(a.reviewed_at ?? '') || a.id.localeCompare(b.id));
+      return envelope({ page, page_size, total: candidates.length,
+        items: candidates.slice(skip, skip + page_size).map(({ id, label, reviewed_at }) => ({ id, label, reviewed_at })) });
     }, { isolationLevel: 'RepeatableRead' });
   }
 
