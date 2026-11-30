@@ -1,12 +1,12 @@
 import { BusinessError } from '../http.js';
 import { readXlsxSheet, type SheetCell, type SheetRow } from './xlsx.js';
 
-export const importSheetName = '学生建档';
+const importSheetName = '学生建档';
 export const maxImportBytes = 5_242_880;
-export const maxImportRows = 5_000;
+const maxImportRows = 5_000;
 
-export const importFields = ['student_no', 'name', 'grade', 'class_name', 'college'] as const;
-export type ImportField = (typeof importFields)[number];
+const importFields = ['student_no', 'name', 'grade', 'class_name', 'college'] as const;
+type ImportField = (typeof importFields)[number];
 
 export interface FieldIssue {
   field: string;
@@ -14,10 +14,10 @@ export interface FieldIssue {
   message: string;
 }
 
-export type ImportAction = 'create' | 'skip_identical' | 'error';
+type ImportAction = 'create' | 'skip_identical' | 'error';
 
 /** 规范化字段只在通过本字段格式校验时保留。 */
-export interface NormalizedValues {
+interface NormalizedValues {
   student_no?: string;
   name?: string;
   grade?: string;
@@ -34,7 +34,7 @@ export interface EvaluatedRow {
   resulting_account_status?: 'active' | 'inactive';
 }
 
-export interface ProfileValues {
+interface ProfileValues {
   name?: string | null;
   grade?: string | null;
   class_name?: string | null;
@@ -47,7 +47,7 @@ export function profileMatches(
   existing: ProfileValues,
   rawValues: Record<string, string>,
 ) {
-  return importFields.every(field => field === 'student_no' || !Object.hasOwn(rawValues, field)
+  return importFields.every(field => field === 'student_no' || (field === 'college' && !Object.hasOwn(rawValues, field))
     || (values[field] ?? '') === (existing[field] ?? ''));
 }
 
@@ -57,16 +57,9 @@ export function importConflict(studentNo: string, hasRecord: boolean): FieldIssu
     : { field: 'student_no', code: 'username_conflict', message: '学号 ' + studentNo + ' 已被无学生档案的账号占用，请核对源表学号或联系技术管理员' };
 }
 
-export interface ExistingStudent {
-  student_no: string;
-  /** 是否已有学生档案；仅有同名账号时不能当作可跳过的已有档案。 */
-  has_record: boolean;
-  name: string;
-  grade: string;
-  class_name: string;
-  college: string;
-  status: 'active' | 'inactive';
-}
+export type ExistingStudent =
+  | { has_record: false }
+  | (ProfileValues & { has_record: true; status: 'active' | 'inactive' });
 
 interface ParsedImport {
   /** 文件级问题：工作表、表头、行数或工作簿结构。 */
@@ -97,7 +90,7 @@ const importFieldByHeader = new Map<string, ImportField>(
 const requiredImportFields: ImportField[] = ['student_no', 'name', 'grade', 'class_name'];
 
 /** 学号前四位为入学年份；非 19xx/20xx 开头时不推断。 */
-export function gradeFromStudentNo(student_no: string) {
+function gradeFromStudentNo(student_no: string) {
   return /^((?:19|20)\d{2})/.exec(student_no)?.[1];
 }
 

@@ -21,7 +21,6 @@ import { Workflow } from '../workflow.js';
 
 export interface UploadedStudentFile {
   buffer: Buffer;
-  size: number;
   originalname: string;
 }
 
@@ -48,7 +47,9 @@ async function hashAccounts(student_nos: string[]) {
   return hashes;
 }
 
-function importView(batch: StudentImportBatch) {
+const omitWorkbook = { source_data: true } as const;
+
+function importView(batch: Omit<StudentImportBatch, 'source_data'>) {
   return {
     id: batch.id,
     version: batch.version,
@@ -112,33 +113,25 @@ export class StudentImportService implements OnApplicationBootstrap {
     const existing = new Map<string, ExistingStudent>();
     const records = await this.db.student.findMany({
       where: { student_no: { in: unique } },
-      include: { account: true },
+      select: { student_no: true, grade: true, class_name: true, college: true,
+        account: { select: { display_name: true, active: true } } },
     });
     for (const record of records)
       existing.set(record.student_no, {
-        student_no: record.student_no,
         has_record: true,
         name: record.account.display_name,
-        grade: record.grade ?? '',
-        class_name: record.class_name ?? '',
-        college: record.college ?? '',
+        grade: record.grade,
+        class_name: record.class_name,
+        college: record.college,
         status: record.account.active ? 'active' : 'inactive',
       });
     const accounts = await this.db.account.findMany({
       where: { username: { in: unique }, student: null },
-      select: { username: true, display_name: true, active: true },
+      select: { username: true },
     });
     for (const account of accounts)
       if (!existing.has(account.username))
-        existing.set(account.username, {
-          student_no: account.username,
-          has_record: false,
-          name: account.display_name,
-          grade: '',
-          class_name: '',
-          college: '',
-          status: account.active ? 'active' : 'inactive',
-        });
+        existing.set(account.username, { has_record: false });
     return existing;
   }
 
@@ -158,6 +151,7 @@ export class StudentImportService implements OnApplicationBootstrap {
       req, null, 'review',
       async (tx) => {
         const batch = await tx.studentImportBatch.create({
+          omit: omitWorkbook,
           data: {
             status: 'validating',
             source_hash,
@@ -183,7 +177,7 @@ export class StudentImportService implements OnApplicationBootstrap {
 
   private async validate(batchId: string) {
     try {
-      const batch = await this.db.studentImportBatch.findUnique({ where: { id: batchId } });
+      const batch = await this.db.studentImportBatch.findUnique({ where: { id: batchId }, select: { status: true, source_data: true } });
       if (!batch || batch.status !== 'validating') return;
       const parsed = await parseImportWorkbook(Buffer.from(batch.source_data));
       let evaluated: EvaluatedRow[] = [];
@@ -218,7 +212,7 @@ export class StudentImportService implements OnApplicationBootstrap {
           });
         const status = parsed.file_error || summary.error_count ? 'invalid' : 'ready';
         await tx.studentImportBatch.update({
-          where: { id: batchId },
+          where: { id: batchId }, select: { id: true },
           data: {
             status,
             version: { increment: 1 },
@@ -246,7 +240,7 @@ export class StudentImportService implements OnApplicationBootstrap {
   }
 
   async get(id: string) {
-    const batch = await this.db.studentImportBatch.findUnique({ where: { id } });
+    const batch = await this.db.studentImportBatch.findUnique({ where: { id }, omit: omitWorkbook });
     if (!batch) invisible();
     return importView(batch);
   }
@@ -373,7 +367,7 @@ export class StudentImportService implements OnApplicationBootstrap {
           conflicts.slice(0, 200),
         );
       const updated = await tx.studentImportBatch.update({
-        where: { id },
+        where: { id }, omit: omitWorkbook,
         data: {
           status: 'committed',
           version: { increment: 1 },
@@ -392,14 +386,14 @@ export class StudentImportService implements OnApplicationBootstrap {
     let scheduled = false;
     const response = await this.workflow.run(req, null, 'review', async (tx) => {
       await tx.$queryRaw`SELECT id FROM student_import_batch WHERE id=${id}::uuid FOR UPDATE`;
-      const current = await tx.studentImportBatch.findUnique({ where: { id } });
+      const current = await tx.studentImportBatch.findUnique({ where: { id }, select: { status: true, version: true } });
       if (!current) invisible();
       if (current.status !== 'failed')
         throw new BusinessError(409, 'invalid_state', '仅系统处理失败的批次可以重试校验');
       checkVersion(current.version, input.expected_version);
       await tx.studentImportRow.deleteMany({ where: { batch_id: id } });
       const updated = await tx.studentImportBatch.update({
-        where: { id },
+        where: { id }, omit: omitWorkbook,
         data: {
           status: 'validating',
           version: { increment: 1 },

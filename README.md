@@ -47,9 +47,17 @@ macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_
 
 旧迁移链上有数据的库，首次切换按以下顺序办理。
 
-1. 停止 API 和后台任务，用 PostgreSQL 18 的 `pg_dump` 备份，并用 `pg_restore` 在独立库验证恢复。如有已就绪的学生名单批次，对照原文件表头检查预览行 `raw_values` 的字段键，尤其是可选的学院列。有差异的批次先重新校验。
+1. 停止 API 和后台任务，用 PostgreSQL 18 的 `pg_dump` 备份，并用 `pg_restore` 在独立库验证恢复。先在副本走通以下步骤，再对停写的目标库操作。
 2. 在过渡版本 `91e87dd` 运行 `pnpm db:migrate`，核对 38 项迁移成功，并对照备份核验业务记录和编号序列。遇到非空退役字段或无法匹配学生的时长预览时，按迁移报告的记录核对数据。
-3. 切回基线版本，确认业务结构与空库基线等价后，运行 `pnpm --filter @hongyan/api exec prisma migrate resolve --applied 000000000000_baseline` 登记基线，保留原迁移记录。最后运行 `pnpm db:migrate` 并恢复服务。后续升级直接运行 `pnpm db:migrate`。
+3. 在仍停写的目标库执行以下一次性 SQL，把旧版已就绪的学生名单排入重新校验队列。旧预览的原值可能无法区分“省略学院列”和“学院列留空”。新版 API 启动后会从批次原文件重建预览，审核员刷新后再确认。
+
+   ```sql
+   UPDATE student_import_batch
+   SET status = 'validating', version = version + 1, updated_at = CURRENT_TIMESTAMP
+   WHERE status = 'ready';
+   ```
+
+4. 切回基线版本，确认业务结构与空库基线等价后，运行 `pnpm --filter @hongyan/api exec prisma migrate resolve --applied 000000000000_baseline` 登记基线，保留原迁移记录。最后运行 `pnpm db:migrate` 并恢复服务。停写期间核验失败时，恢复已验证的备份并切回升级前版本。后续升级直接运行 `pnpm db:migrate`。
 
 ## 开发检查
 
