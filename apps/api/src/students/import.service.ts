@@ -13,7 +13,6 @@ import {
   maxImportBytes,
   parseImportWorkbook,
   profileMatches,
-  readImportFields,
   type EvaluatedRow,
   type ExistingStudent,
   type FieldIssue,
@@ -189,11 +188,11 @@ export class StudentImportService implements OnApplicationBootstrap {
       const parsed = await parseImportWorkbook(Buffer.from(batch.source_data));
       let evaluated: EvaluatedRow[] = [];
       let summary = { created_count: 0, skipped_count: 0, error_count: 0 };
-      if (parsed.fields) {
+      if (parsed.rows.length) {
         const existing = await this.loadExisting(
           parsed.rows.flatMap((row) => (row.values.student_no ? [row.values.student_no] : [])),
         );
-        evaluated = evaluateRows(parsed.rows, existing, parsed.fields);
+        evaluated = evaluateRows(parsed.rows, existing);
         summary = counts(evaluated);
       }
       await this.db.$transaction(async (tx) => {
@@ -278,14 +277,13 @@ export class StudentImportService implements OnApplicationBootstrap {
     const batch = await this.db.studentImportBatch.findUnique({
       where: { id },
       select: {
-        status: true, source_data: true,
+        status: true,
         rows: { where: { action: 'create' }, select: { student_no: true } },
       },
     });
     if (!batch) invisible();
     // 已确认批次的相同幂等键由命令回执直接返回，不再重复计算初始密码摘要。
     const ready = batch.status === 'ready';
-    const fields = ready ? await readImportFields(Buffer.from(batch.source_data)) : [];
     const planned = ready ? batch.rows.flatMap(row => row.student_no ? [row.student_no] : []) : [];
     const hashes = await hashAccounts([...new Set(planned)]);
     return this.workflow.run(req, null, 'review', async (tx) => {
@@ -330,7 +328,7 @@ export class StudentImportService implements OnApplicationBootstrap {
         if (account) {
           if (
             account.student &&
-            profileMatches(row, { ...account.student, name: account.display_name }, fields)
+            profileMatches(row, { ...account.student, name: account.display_name }, row.raw_values as Record<string, string>)
           ) {
             skipped += 1;
             continue;

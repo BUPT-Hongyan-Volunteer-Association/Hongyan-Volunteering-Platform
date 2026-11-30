@@ -24,7 +24,7 @@ export interface Sheet {
   truncated: boolean;
 }
 
-export async function readXlsxSheet(bytes: Buffer, name: string, headerOnly = false): Promise<Sheet> {
+export async function readXlsxSheet(bytes: Buffer, name: string): Promise<Sheet> {
   const parts = await readSheetParts(bytes, name, { maxEntries: 512, maxEntryBytes: 32 * 1024 * 1024 });
   const rows: SheetRow[] = [];
   let cells: SheetCell[] = [], truncated = false;
@@ -41,8 +41,10 @@ export async function readXlsxSheet(bytes: Buffer, name: string, headerOnly = fa
       report(at, message) { return invalid(at, message); },
       endRow(number) {
         if (cells.length) rows.push({ number, cells });
-        if (rows.length > 5002) truncated = true;
-        if (headerOnly || truncated) throw done;
+        if (rows.length > 5002) {
+          truncated = true;
+          throw done;
+        }
       },
     });
   } catch (error) { if (error !== done) throw error; }

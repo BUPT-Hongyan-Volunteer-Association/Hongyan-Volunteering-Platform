@@ -98,7 +98,7 @@ model StudentImportBatch {
   updated_at    DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
   rows          StudentImportRow[]
 
-  @@index([created_by, created_at])
+  @@index([created_by, created_at], map: "student_import_batch_creator_time_idx")
   @@map("student_import_batch")
 }
 
@@ -176,6 +176,9 @@ model ActivityRevision {
   approved_at    DateTime? @db.Timestamptz(3)
   activity       Activity  @relation(fields: [activity_id], references: [id], onDelete: Cascade)
 
+  review          ActivityReview?  @relation("ReviewedSnapshot")
+  later_reviews   ActivityReview[] @relation("PreviousSnapshot")
+
   @@id([activity_id, revision])
   @@map("activity_revision")
 }
@@ -198,11 +201,10 @@ model Registration {
   activity_id     String                @db.Uuid
   status          String
   version         Int                   @default(1)
-  statement       String?
-  item_id         String                @default("00000000-0000-0000-0000-000000000000") @db.Uuid
+  item_id         String                @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @db.Uuid
   item_label      String?
   response_id     String?               @db.Uuid
-  response        QuestionnaireResponse? @relation(fields: [response_id], references: [id])
+  response        QuestionnaireResponse? @relation(fields: [response_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   decision_reason String?
   exit_requests   ExitRequest[]
   history         RegistrationHistory[]
@@ -223,8 +225,8 @@ model QuestionnaireResponse {
   student_id            String @db.Uuid
   questionnaire_version String
   questions             Json
-  activity              Activity @relation(fields: [activity_id], references: [id])
-  student               Student @relation(fields: [student_id], references: [id])
+  activity              Activity @relation(fields: [activity_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  student               Student @relation(fields: [student_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   history               RegistrationHistory[]
   answers               QuestionnaireAnswer[]
   registrations         Registration[]
@@ -242,7 +244,7 @@ model QuestionnaireAnswer {
   text        String?
   option_ids  String[] @db.Uuid
   labels      String[]
-  response    QuestionnaireResponse @relation(fields: [response_id], references: [id], onDelete: Cascade)
+  response    QuestionnaireResponse @relation(fields: [response_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([response_id, question_id])
   @@map("questionnaire_answer")
@@ -266,12 +268,11 @@ model ExitRequest {
 
 model RegistrationHistory {
   response_id     String?      @db.Uuid
-  response        QuestionnaireResponse? @relation(fields: [response_id], references: [id])
+  response        QuestionnaireResponse? @relation(fields: [response_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   registration_id String       @db.Uuid
   version         Int
   status          String
   submitted_at    DateTime     @db.Timestamptz(3)
-  statement       String?
   decision_reason String?
   changed_at      DateTime?    @db.Timestamptz(3)
   actor_id        String?      @db.Uuid
@@ -313,6 +314,9 @@ model ActivityReview {
   created_at        DateTime  @default(now()) @db.Timestamptz(3)
   reviewed_at       DateTime? @db.Timestamptz(3)
   activity          Activity  @relation(fields: [activity_id], references: [id])
+
+  reviewed_snapshot ActivityRevision  @relation("ReviewedSnapshot", fields: [activity_id, revision], references: [activity_id, revision], onDelete: NoAction, onUpdate: NoAction, map: "reviewed_snapshot")
+  previous_snapshot ActivityRevision? @relation("PreviousSnapshot", fields: [activity_id, previous_revision], references: [activity_id, revision], onDelete: NoAction, onUpdate: NoAction, map: "previous_snapshot")
 
   @@unique([activity_id, revision])
   @@index([status, created_at])
@@ -515,7 +519,6 @@ model HourRecord {
   misconduct_reported      String
   misconduct_version       Int
   misconduct_fact          String?
-  reusable_facts           String[] @default([])
   batch_id                 String?  @db.Uuid
   supersedes_record_id     String?  @db.Uuid
   voided_by_batch_id       String?  @db.Uuid
@@ -688,7 +691,7 @@ model HourAppeal {
 model ActivityGroupImage {
   id          String   @id @db.Uuid
   activity_id String   @db.Uuid
-  activity    Activity @relation(fields: [activity_id], references: [id], onDelete: Cascade)
+  activity    Activity @relation(fields: [activity_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   media_type  String
   contents    Bytes
 

@@ -39,20 +39,6 @@ async function batchRows(tx: Tx, batch: HourImportBatch) {
     where: { batch_id: batch.id, action: { in: actions } }, orderBy: { row_number: 'asc' },
   })).map(({ detail }) => detail as unknown as FrozenRow);
   if (!rows.length) invalid('rows', '至少需要一行有效的时长操作');
-  // 升级前的预览保存了学号和姓名。只在送审时补齐能够匹配的档案 ID。
-  const legacy = rows.filter((row) => !row.student_id);
-  if (legacy.length) {
-    const people = await tx.student.findMany({
-      where: { student_no: { in: legacy.map((row) => row.student_no!) } },
-      select: { id: true, student_no: true, account: { select: { display_name: true } } },
-    });
-    const byNumber = new Map(people.map((person) => [person.student_no, person]));
-    for (const row of legacy) {
-      const person = byNumber.get(row.student_no!);
-      if (!person || person.account.display_name !== row.student_name) versionConflict('学生档案已变化，请重新上传');
-      row.student_id = person.id;
-    }
-  }
   for (const row of rows) row.activity_id = batch.activity_id;
   return rows;
 }

@@ -141,7 +141,6 @@ function history(row: Registration, changed_at: Date | null, actor_id: string | 
     version: row.version,
     status: row.status,
     submitted_at: row.submitted_at,
-    statement: row.statement,
     response_id:row.status === 'submitted' ? row.response_id : null,
     decision_reason: row.decision_reason,
     changed_at,
@@ -262,7 +261,6 @@ export async function apply(
       status: 'submitted',
       submitted_at: received,
       decision_reason: null,
-      statement: null,
       response_id,
     };
     const resumed = withdrawn.length

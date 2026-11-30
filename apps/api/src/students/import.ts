@@ -45,9 +45,10 @@ export interface ProfileValues {
 export function profileMatches(
   values: ProfileValues,
   existing: ProfileValues,
-  fields: readonly ImportField[],
+  rawValues: Record<string, string>,
 ) {
-  return fields.every(field => field === 'student_no' || (values[field] ?? '') === (existing[field] ?? ''));
+  return importFields.every(field => field === 'student_no' || !Object.hasOwn(rawValues, field)
+    || (values[field] ?? '') === (existing[field] ?? ''));
 }
 
 export function importConflict(studentNo: string, hasRecord: boolean): FieldIssue {
@@ -68,7 +69,6 @@ export interface ExistingStudent {
 }
 
 interface ParsedImport {
-  fields?: ImportField[];
   /** 文件级问题：工作表、表头、行数或工作簿结构。 */
   file_error?: string;
   rows: ParsedRow[];
@@ -227,13 +227,6 @@ function importColumns(rows: SheetRow[]) {
   if (requiredImportFields.every(field => columns.has(field))) return columns;
 }
 
-/** 确认时从原文件读取实际表头，兼容此前已预览的批次。 */
-export async function readImportFields(buffer: Buffer) {
-  const columns = importColumns((await readXlsxSheet(buffer, importSheetName, true)).rows);
-  if (!columns) throw new Error('已就绪批次的原文件表头无效');
-  return [...columns.keys()];
-}
-
 /** 解析工作簿结构、工作表、表头和数据行；只做文件与行内格式校验。 */
 export async function parseImportWorkbook(buffer: Buffer): Promise<ParsedImport> {
   let rows: SheetRow[];
@@ -260,7 +253,7 @@ export async function parseImportWorkbook(buffer: Buffer): Promise<ParsedImport>
     return { file_error: '未找到可导入的数据行，请使用空白模板填写后重新上传', rows: [], row_count: 0 };
   if (parsed.length > maxImportRows)
     return { file_error: '数据行超过 5,000 条上限，请拆分后重新上传', rows: [], row_count: parsed.length };
-  return { fields: [...columns.keys()], rows: parsed, row_count: parsed.length };
+  return { rows: parsed, row_count: parsed.length };
 }
 
 const signatureOf = (row: ParsedRow) =>
@@ -275,7 +268,7 @@ const signatureOf = (row: ParsedRow) =>
  * 依据文件内同键去重与已有学生档案判定每行动作。
  * 文件内同键不同资料的所有行都报冲突；完全相同的后续行跳过。
  */
-export function evaluateRows(rows: ParsedRow[], existing: Map<string, ExistingStudent>, fields: ImportField[]): EvaluatedRow[] {
+export function evaluateRows(rows: ParsedRow[], existing: Map<string, ExistingStudent>): EvaluatedRow[] {
   const evaluated = new Map<number, EvaluatedRow>();
   for (const row of rows) {
     evaluated.set(row.row_number, {
@@ -318,7 +311,7 @@ export function evaluateRows(rows: ParsedRow[], existing: Map<string, ExistingSt
     let status: 'active' | 'inactive' = 'active';
     const match = existing.get(student_no);
     if (match) {
-      const same = match.has_record && profileMatches(first.values, match, fields);
+      const same = match.has_record && profileMatches(first.values, match, first.raw_values);
       if (same) {
         action = 'skip_identical';
         status = match.status;
