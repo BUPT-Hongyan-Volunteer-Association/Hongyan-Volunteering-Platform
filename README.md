@@ -41,6 +41,16 @@
 
 macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，双击 [一键启动.command](一键启动.command)。脚本复用已就绪的服务，每次新启动 API 前重新生成接口和 Prisma 客户端，并向开发库应用待执行的迁移。
 
+### 数据库基线
+
+新库运行 `pnpm db:migrate` 会执行 [初始化迁移](apps/api/prisma/migrations/000000000000_baseline/migration.sql) 及后续增量。示例账号和活动由 `db:seed` 单独创建。
+
+旧迁移链上有数据的库，首次切换按以下顺序办理。
+
+1. 停止 API 和后台任务，用 PostgreSQL 18 的 `pg_dump` 备份，并用 `pg_restore` 在独立库验证恢复。如有已就绪的学生名单批次，对照原文件表头检查预览行 `raw_values` 的字段键，尤其是可选的学院列。有差异的批次先重新校验。
+2. 在过渡版本 `91e87dd` 运行 `pnpm db:migrate`，核对 38 项迁移成功，并对照备份核验业务记录和编号序列。遇到非空退役字段或无法匹配学生的时长预览时，按迁移报告的记录核对数据。
+3. 切回基线版本，确认业务结构与空库基线等价后，运行 `pnpm --filter @hongyan/api exec prisma migrate resolve --applied 000000000000_baseline` 登记基线，保留原迁移记录。最后运行 `pnpm db:migrate` 并恢复服务。后续升级直接运行 `pnpm db:migrate`。
+
 ## 开发检查
 
 在仓库根目录运行 `pnpm typecheck` 检查类型，运行 `pnpm test:pages` 构建并执行浏览器回归。页面回归和身份选择页均可使用已安装的 Chrome 或 Edge。[页面回归入口](apps/api/test/pages.test.mjs) · [问卷与分批报名用例](apps/api/test/recruitment-form-pages.test.mjs) · [时长办理用例](apps/api/test/hour-ledger-pages.mjs) · [建档页面用例](apps/api/test/student-import-pages-fixture.mjs)
