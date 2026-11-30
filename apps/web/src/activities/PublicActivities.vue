@@ -21,6 +21,7 @@ import {
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 const ActivityDetail = defineAsyncComponent(() => import('./ActivityDetail.vue'));
 const ServiceCalendar = defineAsyncComponent(() => import('@hongyan/ui/ServiceCalendar.vue'));
+import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { pageNumber } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -184,19 +185,13 @@ watch([detail, rows], ([current, list], _, cleanup) => {
   }, Math.min(2147483647, delay));
   cleanup(() => window.clearTimeout(timer));
 });
-function onVisibilityChange() {
-  if (document.visibilityState === 'visible') refreshDetail();
-}
+onPageReturn(refreshDetail);
 onMounted(() => {
   narrow.addEventListener('change', resize); calendarHidden.addEventListener('change', resize);
-  window.addEventListener('focus', refreshDetail);
-  document.addEventListener('visibilitychange', onVisibilityChange);
 });
 onUnmounted(() => {
   narrow.removeEventListener('change', resize); calendarHidden.removeEventListener('change', resize);
   serial++;
-  window.removeEventListener('focus', refreshDetail);
-  document.removeEventListener('visibilitychange', onVisibilityChange);
 });
 const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
 </script>

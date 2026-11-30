@@ -90,19 +90,26 @@ async function load(clear = true) {
   error.value = '';
   try {
     const path = { id: String(route.params.id) };
-    const responses = await Promise.allSettled([
-      getActivityMembers({ path, throwOnError: true }),
-      getManagedActivity({ path, throwOnError: true }),
+    function revoke() {
+      if (turn !== generation) return;
+      generation++;
+      verifying.value = false; error.value = '';
+      denyAccess();
+    }
+    function checked<T>(request: Promise<T>) {
+      return request.catch(reason => {
+        if (reason instanceof ApiError && [401,403,404].includes(reason.status ?? 0)) revoke();
+        throw reason;
+      });
+    }
+    const [next, latest] = await Promise.all([
+      checked(getActivityMembers({ path, throwOnError: true })).then(({ data }) => {
+        if (!data.data.items.some(member => member.account_id === props.profile.account_id)) revoke();
+        return data.data;
+      }),
+      checked(getManagedActivity({ path, throwOnError: true })).then(({ data }) => data.data),
     ]);
     if (turn !== generation) return false;
-    const restricted = responses.find(response => response.status === 'rejected' && response.reason instanceof ApiError &&
-      [401, 403, 404].includes(response.reason.status ?? 0));
-    if (restricted?.status === 'rejected') throw restricted.reason;
-    const [members, activity] = responses;
-    if (members.status === 'rejected') throw members.reason;
-    if (activity.status === 'rejected') throw activity.reason;
-    const next = members.value.data.data, latest = activity.value.data.data;
-    if (!next.items.some(m => m.account_id === props.profile.account_id)) { denyAccess(); return false; }
     showDetail(latest);
     applyTeam(path.id, next);
     access.value = 'member';

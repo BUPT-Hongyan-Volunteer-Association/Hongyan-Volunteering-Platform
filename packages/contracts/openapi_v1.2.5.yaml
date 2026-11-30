@@ -878,6 +878,7 @@ paths:
       summary: 查询审核后台待办数量和最近三项待审活动
       tags: [活动]
       x-requirement: FR02
+      x-acceptance: [AC03, AC07, AC08, AC09]
       x-roles: [reviewer, tech_admin]
       responses:
         '200':

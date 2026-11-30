@@ -965,8 +965,14 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await db.activityMember.delete({
         where: { activity_id_account_id: { activity_id: second.id, account_id: account.id } },
       });
-      await helper.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await visible(helper.getByRole('alert'));
+      const slowMembers = await holdResponse(helper, url => url.pathname.endsWith('/' + second.id + '/members'));
+      try {
+        await helper.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await slowMembers.received;
+        await visible(helper.getByRole('alert'));
+        assert.equal(await helper.getByLabel('活动标题', { exact: true }).count(), 0);
+      } finally { await slowMembers.release(); }
+      await settleRender(helper);
       assert.equal(await helper.getByLabel('活动标题', { exact: true }).count(), 0);
       await student.goto(web + '/managed/' + first.id + '/roster');
       await visible(student.getByText('当前账号无活动管理权限'));

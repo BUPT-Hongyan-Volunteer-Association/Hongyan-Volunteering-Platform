@@ -108,11 +108,12 @@ async function load(background = false, paging = false) {
   activeRead?.abort();
   const request = new AbortController();
   activeRead = request;
+  const needDefinitions = invalidated || !paging;
   invalidated = false;
   const turn = ++serial;
   const activity = String(route.params.id);
-  const previous = paging && versionsActivity === activity ? result.value?.question_versions : undefined;
-  if (!paging) versionsActivity = undefined;
+  const previous = !needDefinitions && versionsActivity === activity ? result.value?.question_versions : undefined;
+  if (!previous) versionsActivity = undefined;
   const reviewing = refreshRequired.value;
   if (!background || readError.value) changingPage.value = true;
   if (!background) inspected.value = undefined;
