@@ -22,6 +22,7 @@ import {
 import { canChangeRegistration } from '@hongyan/contracts/activity';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import ExportButton from '@hongyan/ui/ExportButton.vue';
+import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { noAccess } from '@hongyan/ui/usePageRead';
 import { useIdSelection } from '@hongyan/ui/useSelection';
 import { registrationLabels } from './labels';
@@ -50,7 +51,7 @@ const result = shallowRef<ActivityRosterPage>();
 const { selected, pageChecked, pageIndeterminate, togglePage } = useIdSelection(
   () => (result.value?.items ?? []).map((row) => row.id),
 );
-const itemId = ref(''), answerFilters = ref('');
+const itemId = ref(''), answerFilters = ref(''), searchInput = ref('');
 const pools = computed(() => result.value?.item_availability ?? []);
 const poolsById = computed(() => new Map(pools.value.map(pool => [pool.item_id, pool])));
 const hasItems = computed(() => pools.value.some(pool => pool.item_id));
@@ -61,7 +62,7 @@ const queryFilters = computed(() => ({
 }));
 const readError = ref('');
 const changingPage = ref(false);
-const rowsUnavailable = computed(() => changingPage.value || !!readError.value);
+const rowsUnavailable = computed(() => changingPage.value || searchInput.value.trim() !== q.value || !!readError.value);
 const writeError = ref('');
 const saving = ref(false);
 const refreshRequired = ref(false);
@@ -100,8 +101,14 @@ async function closeDetail() {
 let serial = 0;
 let filterVersion = 0;
 let mounted = true;
+let activeRead: AbortController | undefined;
+let invalidated = false;
 let versionsActivity: string | undefined;
 async function load(background = false, paging = false) {
+  activeRead?.abort();
+  const request = new AbortController();
+  activeRead = request;
+  invalidated = false;
   const turn = ++serial;
   const activity = String(route.params.id);
   const previous = paging && versionsActivity === activity ? result.value?.question_versions : undefined;
@@ -122,7 +129,7 @@ async function load(background = false, paging = false) {
         page: page.value,
         page_size: 20,
       },
-      throwOnError: true,
+      signal: request.signal, throwOnError: true,
     });
     if (turn !== serial) return;
     const lastPage = Math.max(1, Math.ceil(data.data.total / data.data.page_size));
@@ -140,12 +147,17 @@ async function load(background = false, paging = false) {
     if (noAccess(e)) discardRoster();
   } finally {
     if (turn === serial) changingPage.value = false;
+    if (activeRead === request) {
+      activeRead = undefined;
+      if (mounted && invalidated && !saving.value) sync();
+    }
   }
 }
 const snapshots = shallowReactive(new Map<string, Registration>());
 const conflicts = ref<{ id: string; text: string }[]>([]);
 const batchReason = ref(''), singleReason = ref('');
 function discardRoster() {
+  invalidated = false; activeRead?.abort();
   serial++;
   filterVersion++;
   result.value = undefined;
@@ -235,7 +247,7 @@ async function decide(decision: Decision, single?: Registration) {
       const r = rows.find(r => r.id === d.resource_id);
       return r ? [{ id: r.id, text: r.student_name + '（' + r.student_no + '）' + d.message }] : [];
     });
-  } finally { saving.value = false; }
+  } finally { saving.value = false; if (mounted && invalidated) sync(); }
 }
 function reviewedRow(id: string) {
   const fresh = result.value?.items.find(r => r.id === id);
@@ -265,17 +277,33 @@ function clear() {
   page.value = 1;
 }
 watch([q, state, itemId, answerFilters, () => route.params.id], clear, { flush: 'sync' });
-watch([() => route.params.id, q, state, itemId, answerFilters, page], () => load(false, true), { immediate: true });
+watch(searchInput, (value, _, cleanup) => {
+  const timer = window.setTimeout(() => { q.value = value.trim(); }, 200);
+  cleanup(() => clearTimeout(timer));
+});
+function sync() {
+  if (!mounted || document.hidden) return;
+  if (activeRead || saving.value) { invalidated = true; return; }
+  void load(true);
+}
+onPageReturn(sync);
+watch([q, state, itemId, answerFilters, page], () => load(false, true));
 watch(() => route.params.id, (id, _, cleanup) => {
+  activeRead?.abort(); serial++; result.value = undefined; versionsActivity = undefined;
+  let started = false;
+  const initial = () => {
+    if (started) return;
+    started = true; void load();
+  };
+  const timer = window.setTimeout(initial, 150);
   const events = new EventSource('/api/v1/organizer/activities/' + encodeURIComponent(String(id)) + '/registration-events?scope=managed');
-  const sync = () => { if (!saving.value) void load(true); };
-  events.onmessage = sync;
-  events.onerror = sync;
-  cleanup(() => events.close());
-}, {immediate:true});
+  events.onmessage = () => { if (started) sync(); else initial(); };
+  events.onerror = initial;
+  cleanup(() => { clearTimeout(timer); events.close(); });
+}, { immediate: true });
 onBeforeRouteLeave(() => { selectionClearedOnLeave = selected.value.size > 0; });
 onUnmounted(() => {
-  mounted = false;
+  mounted = false; activeRead?.abort();
   serial++;
 });
 </script>
@@ -309,7 +337,7 @@ onUnmounted(() => {
         aria-label="姓名或学号"
         type="search"
         placeholder="搜索姓名或学号"
-        v-model="q"
+        v-model="searchInput"
     /></label>
     <label v-if="selected.size">导出范围
       <UiSelect label="导出范围" v-model="exportScope"

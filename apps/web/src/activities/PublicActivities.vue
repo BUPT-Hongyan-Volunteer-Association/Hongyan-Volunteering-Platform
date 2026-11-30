@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { activityBounds, lastServiceEnd, serviceDates, serviceDateText } from '@hongyan/contracts/activity';
 import { hasStudentAccess } from '../identity';
-import UiSelect from '@hongyan/ui/UiSelect.vue';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+const UiSelect = defineAsyncComponent(() => import('@hongyan/ui/UiSelect.vue'));
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import {
   ApiError,
@@ -19,8 +19,8 @@ import {
   phaseOptions,
 } from '@hongyan/ui/activityDisplay';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
-import ActivityDetail from './ActivityDetail.vue';
-import ServiceCalendar from '@hongyan/ui/ServiceCalendar.vue';
+const ActivityDetail = defineAsyncComponent(() => import('./ActivityDetail.vue'));
+const ServiceCalendar = defineAsyncComponent(() => import('@hongyan/ui/ServiceCalendar.vue'));
 import { pageNumber } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -36,6 +36,13 @@ const rows = ref<Activity[]>([]),
   error = ref('');
 const search = ref('');
 const filtersOpen = ref(false);
+const narrow = window.matchMedia('(max-width: 700px)');
+const calendarHidden = window.matchMedia('(max-width: 1119px), (pointer: coarse)');
+const showFilters = ref(!narrow.matches), showCalendar = ref(!calendarHidden.matches);
+function resize() {
+  showFilters.value = !narrow.matches;
+  showCalendar.value = !calendarHidden.matches;
+}
 // Public list rows already contain the approved introduction; private signup data only comes from detail.
 const visibleDetail = computed(() => detail.value?.id === route.params.id ? detail.value
   : !error.value ? rows.value.find(row => row.id === route.params.id) : undefined);
@@ -181,10 +188,12 @@ function onVisibilityChange() {
   if (document.visibilityState === 'visible') refreshDetail();
 }
 onMounted(() => {
+  narrow.addEventListener('change', resize); calendarHidden.addEventListener('change', resize);
   window.addEventListener('focus', refreshDetail);
   document.addEventListener('visibilitychange', onVisibilityChange);
 });
 onUnmounted(() => {
+  narrow.removeEventListener('change', resize); calendarHidden.removeEventListener('change', resize);
   serial++;
   window.removeEventListener('focus', refreshDetail);
   document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -246,7 +255,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
               >（已设置）</span
             ><UiIcon name="ArrowDown" />
           </button>
-          <div id="activity-filters" class="filter-row" :class="{ opened: filtersOpen }">
+          <div v-if="showFilters || filtersOpen" id="activity-filters" class="filter-row" :class="{ opened: filtersOpen }">
             <label
               >校区<input
                 type="text"
@@ -371,7 +380,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
           "
         />
       </section>
-      <ServiceCalendar
+      <ServiceCalendar v-if="showCalendar"
         class="desktop-calendar"
         :selected="selectedDay"
         @select="(date) => filter({ date: date || undefined, unit: undefined })"

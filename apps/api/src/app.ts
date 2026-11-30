@@ -46,6 +46,7 @@ import { ExportWorker } from './exports/export.worker.js';
 import { AuditController } from './audit.controller.js';
 import { StudentImportService } from './students/import.service.js';
 import { StaffGuard } from './students/staff.guard.js';
+import { TaskOverviewController } from './task-overview.controller.js';
 import { TimelineController } from './timeline/timeline.controller.js';
 
 @Catch()
@@ -101,6 +102,7 @@ class HttpErrorFilter implements ExceptionFilter {
     DraftController,
     HistoricalActivityController,
     TimelineController,
+    TaskOverviewController,
     GroupImageController,
     ReviewController,
     RegistrationController,

@@ -11,6 +11,7 @@ import {
   type ExportJob,
 } from '@hongyan/contracts';
 import { beijing } from './hourDisplay';
+import { useJobPoll } from './useJobPoll';
 import { message, noAccess } from './usePageRead';
 
 const props = defineProps<{
@@ -75,21 +76,20 @@ async function start() {
     if (active && current === serial) report(reason);
   } finally { if (active && current === serial) busy.value = false; }
 }
-async function readStatus() {
-  if (!job.value) return;
+async function readStatus(signal?: AbortSignal) {
+  if (!job.value) return false;
   const id = job.value.id, current = serial;
   try {
-    const { data } = await getExport({ path: { id }, throwOnError: true });
-    if (active && current === serial && job.value?.id === id) { job.value = data.data; error.value = ''; }
+    const { data } = await getExport({ path: { id }, signal, throwOnError: true });
+    if (!signal?.aborted && active && current === serial && job.value?.id === id) { job.value = data.data; error.value = ''; }
+    return true;
   } catch (reason) {
-    if (active && current === serial && job.value?.id === id) report(reason);
+    if (!signal?.aborted && active && current === serial && job.value?.id === id) report(reason);
+    return false;
   }
 }
-watch(job, (current, _, cleanup) => {
-  if (!current || (current.status !== 'pending' && current.status !== 'running')) return;
-  const timer = window.setTimeout(() => void readStatus(), 1200);
-  cleanup(() => clearTimeout(timer));
-});
+const pollNow = useJobPoll(() => job.value && ['pending', 'running'].includes(job.value.status) ? job.value.id : undefined,
+  1200, (_id, signal) => readStatus(signal));
 async function download() {
   if (!job.value || job.value.status !== 'ready' || busy.value) return;
   busy.value = true; error.value = '';
@@ -122,7 +122,7 @@ async function download() {
     <span v-if="job?.status === 'expired'">文件已过期，请重新导出</span>
     <span v-if="job?.status === 'failed'" role="alert">{{ job.error_message ?? labels.failed }}</span>
     <p v-if="error" role="alert">{{ error }}
-      <button v-if="job?.status === 'pending' || job?.status === 'running'" @click="readStatus">重查生成状态</button>
+      <button v-if="job?.status === 'pending' || job?.status === 'running'" @click="pollNow">重查生成状态</button>
     </p>
   </div>
 </template>

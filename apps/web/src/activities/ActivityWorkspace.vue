@@ -90,14 +90,19 @@ async function load(clear = true) {
   error.value = '';
   try {
     const path = { id: String(route.params.id) };
-    const next = (await getActivityMembers({ path, throwOnError: true })).data.data;
+    const responses = await Promise.allSettled([
+      getActivityMembers({ path, throwOnError: true }),
+      getManagedActivity({ path, throwOnError: true }),
+    ]);
     if (turn !== generation) return false;
-    if (!next.items.some((m) => m.account_id === props.profile.account_id)) {
-      denyAccess();
-      return false;
-    }
-    const latest = (await getManagedActivity({ path, throwOnError: true })).data.data;
-    if (turn !== generation) return false;
+    const restricted = responses.find(response => response.status === 'rejected' && response.reason instanceof ApiError &&
+      [401, 403, 404].includes(response.reason.status ?? 0));
+    if (restricted?.status === 'rejected') throw restricted.reason;
+    const [members, activity] = responses;
+    if (members.status === 'rejected') throw members.reason;
+    if (activity.status === 'rejected') throw activity.reason;
+    const next = members.value.data.data, latest = activity.value.data.data;
+    if (!next.items.some(m => m.account_id === props.profile.account_id)) { denyAccess(); return false; }
     showDetail(latest);
     applyTeam(path.id, next);
     access.value = 'member';

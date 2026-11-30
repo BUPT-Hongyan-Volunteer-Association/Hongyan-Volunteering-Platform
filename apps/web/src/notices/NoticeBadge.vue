@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { onMounted, onUnmounted, ref } from 'vue';
 import { listMyNotices } from '@hongyan/contracts';
 import { noAccess } from '@hongyan/ui/usePageRead';
@@ -33,20 +34,19 @@ function visibility() {
     request?.abort();
     return;
   }
-  void refresh();
   timer = window.setInterval(refresh, 60_000);
 }
+onPageReturn(() => void refresh(new Event('focus')));
 onMounted(() => {
   visibility();
+  void refresh();
   document.addEventListener('visibilitychange', visibility);
-  window.addEventListener('focus', refresh);
   window.addEventListener('hongyan-notice-updated', refresh);
 });
 onUnmounted(() => {
   request?.abort();
   window.clearInterval(timer);
   document.removeEventListener('visibilitychange', visibility);
-  window.removeEventListener('focus', refresh);
   window.removeEventListener('hongyan-notice-updated', refresh);
 });
 </script>

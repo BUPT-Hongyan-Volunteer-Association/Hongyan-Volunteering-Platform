@@ -872,6 +872,46 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/version_action'
+  /admin/task-overview:
+    get:
+      operationId: get_task_overview
+      summary: 查询审核后台待办数量和最近三项待审活动
+      tags: [活动]
+      x-requirement: FR02
+      x-roles: [reviewer, tech_admin]
+      responses:
+        '200':
+          description: 同一快照中的五类待办及活动送审摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id]
+                properties:
+                  request_id: {type: string, format: uuid}
+                  data:
+                    type: object
+                    required: [activity_reviews, hour_batches, correction_groups, incidents, appeals, items]
+                    properties:
+                      activity_reviews: {type: integer, minimum: 0}
+                      hour_batches: {type: integer, minimum: 0}
+                      correction_groups: {type: integer, minimum: 0}
+                      incidents: {type: integer, minimum: 0}
+                      appeals: {type: integer, minimum: 0}
+                      items:
+                        type: array
+                        maxItems: 3
+                        items:
+                          type: object
+                          required: [id, title, revision]
+                          properties:
+                            id: {type: string, format: uuid}
+                            title: {type: string}
+                            revision: {type: integer, minimum: 1}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /admin/activity-reviews:
     get:
       operationId: list_activity_reviews

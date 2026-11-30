@@ -29,6 +29,8 @@
     "./RecordSummaryList.vue": "./src/RecordSummaryList.vue",
     "./RecordTable.vue": "./src/RecordTable.vue",
     "./RecordWorkspace.vue": "./src/RecordWorkspace.vue",
+    "./useJobPoll": "./src/useJobPoll.ts",
+    "./onPageReturn": "./src/onPageReturn.ts",
     "./usePageRead": "./src/usePageRead.ts",
     "./hourDisplay": "./src/hourDisplay.ts",
     "./useSelection": "./src/useSelection.ts",

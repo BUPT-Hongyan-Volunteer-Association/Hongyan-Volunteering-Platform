@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { fileHash } from '@hongyan/ui/files';
+import { useJobPoll } from '@hongyan/ui/useJobPoll';
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { message, noAccess, pageNumber } from '@hongyan/ui/usePageRead';
 import { useRoute, useRouter } from 'vue-router';
@@ -49,12 +50,10 @@ const error = ref('');
 const notice = ref('');
 const writeFailure = ref<{ message: string; details: FieldError[] }>();
 let routeVersion = 0;
-let pollTimer: ReturnType<typeof setTimeout> | undefined;
 let loadSerial = 0;
 let disposed = false;
 onUnmounted(() => {
   disposed = true;
-  stopPolling();
 });
 
 const batchId = computed(() => (route.params.item ? String(route.params.item) : ''));
@@ -85,12 +84,6 @@ const canCommit = computed(
     !loading.value,
 );
 
-function stopPolling() {
-  if (pollTimer) {
-    clearTimeout(pollTimer);
-    pollTimer = undefined;
-  }
-}
 function display(
   row: StudentImportRow,
   field: 'student_no' | 'name' | 'grade' | 'class_name' | 'college',
@@ -141,37 +134,33 @@ async function loadRows(page: number, serial = loadSerial) {
     if (isCurrent()) readFailed(reason, page);
   }
 }
-async function loadBatch(id: string, { quiet = false } = {}) {
-  const serial = ++loadSerial;
+async function loadBatch(id: string, { quiet = false, signal }: { quiet?: boolean; signal?: AbortSignal } = {}) {
+  const serial = signal ? loadSerial : ++loadSerial;
   error.value = '';
-  rowFailure.value = undefined;
   if (!quiet) {
     loading.value = !!id;
     batch.value = undefined;
     rowPage.value = undefined;
+    rowFailure.value = undefined;
   }
-  if (!id) return;
+  if (!id) return false;
   try {
-    const data = (await getStudentImport({ path: { id }, throwOnError: true })).data.data;
-    if (!stillCurrent(id, serial)) return;
+    const data = (await getStudentImport({ path: { id }, signal, throwOnError: true })).data.data;
+    if (signal?.aborted || !stillCurrent(id, serial)) return false;
+    const previous = batch.value;
     batch.value = data;
-    await loadRows(requestedPage.value, serial);
-    if (!stillCurrent(id, serial)) return;
-    if (batch.value && data.status === 'validating') schedulePoll();
-    else stopPolling();
+    // Validation publishes its rows atomically on transition. Intermediate status reads need no row page.
+    if (!signal || previous?.status !== data.status) await loadRows(requestedPage.value, serial);
+    return true;
   } catch (reason) {
-    if (stillCurrent(id, serial)) readFailed(reason);
+    if (!signal?.aborted && stillCurrent(id, serial)) readFailed(reason);
+    return false;
   } finally {
     if (stillCurrent(id, serial)) loading.value = false;
   }
 }
-function schedulePoll() {
-  stopPolling();
-  pollTimer = setTimeout(() => {
-    const current = batch.value;
-    if (current) void loadBatch(current.id, { quiet: true });
-  }, 800);
-}
+const pollNow = useJobPoll(() => batch.value?.status === 'validating' ? batch.value.id : undefined, 800,
+  (id, signal) => loadBatch(id, { quiet: true, signal }));
 function openPicker() {
   if (!busy.value) picker.value?.click();
 }
@@ -279,7 +268,7 @@ async function retry() {
     if (!currentRoute(version)) return;
     batch.value = result.data.data;
     notice.value = '已重新排队校验…';
-    schedulePoll();
+    void pollNow();
   } catch (reason) {
     if (currentRoute(version)) error.value = message(reason);
   } finally {
@@ -294,8 +283,7 @@ watch(
       return;
     }
     routeVersion++;
-    stopPolling();
-    notice.value = '';
+      notice.value = '';
     chosenName.value = '';
     writeFailure.value = undefined;
     void loadBatch(id);
@@ -343,7 +331,7 @@ watch(
     <small v-if="chosenName">{{ chosenName }}</small>
   </div>
   <p v-if="busy && !batchId" role="status">正在上传 {{ chosenName }}…</p>
-  <p v-if="error" role="alert">{{ error }} <button type="button" @click="batchId && loadBatch(batchId)">重试读取</button></p>
+  <p v-if="error" role="alert">{{ error }} <button type="button" @click="batch?.status === 'validating' ? pollNow() : batchId && loadBatch(batchId)">重试读取</button></p>
   <p v-if="notice" role="status" class="notice">{{ notice }}</p>
   <section v-if="writeFailure" class="conflict-panel" role="alert">
     <p><strong>确认未完成：</strong>{{ writeFailure.message }}</p>
