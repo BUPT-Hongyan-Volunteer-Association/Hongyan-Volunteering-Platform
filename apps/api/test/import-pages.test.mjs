@@ -24,5 +24,5 @@ test('建档、时长导入与账务办理', { timeout: 10 * 60_000 }, async t =
       await checkLedgerPages({ db, web, admin, owner, teacher, student, secondStudent: helper,
         worker: api.get(NoticeWorker), fits, pickOption, capture, holdResponse, settleRender });
     });
-  });
+  }, ['student', 'owner', 'helper', 'teacher']);
 });

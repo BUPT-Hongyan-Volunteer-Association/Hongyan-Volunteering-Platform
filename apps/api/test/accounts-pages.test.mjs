@@ -345,5 +345,5 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await visible(helper.getByRole('heading', { name: '账号管理' }));
       } finally { await oldSession.context().close(); }
     });
-  });
+  }, ['student', 'owner', 'helper', 'teacher', 'tech']);
 });

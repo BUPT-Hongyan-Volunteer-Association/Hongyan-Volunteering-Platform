@@ -14,7 +14,7 @@ import {
 } from '@hongyan/contracts';
 import { dateWindow, validDate, validUnit, windowLabel } from '@hongyan/ui/timeWindow';
 import {
-  activityPrimaryStatus, localDate,
+  activityPrimaryStatus,
   phaseLabels,
   phaseOptions,
 } from '@hongyan/ui/activityDisplay';

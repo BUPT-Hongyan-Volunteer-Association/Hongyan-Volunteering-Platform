@@ -519,4 +519,61 @@ test('站内通知、确认回执与事件队列', async (t) => {
     assert.match(results.items[0].body, /已被录取.*[\s\S]*材料齐全/);
     assert.equal((await receipts(results.items[0].id)).total, 1);
   });
+  await t.test('正常停机只完成在途投递，余下事件由另一实例继续办理', async () => {
+    const second = await createApp();
+    await second.listen(0, '127.0.0.1');
+    const consumer = second.get(NoticeWorker), deliver = consumer.deliver.bind(consumer);
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    const resource_id = randomUUID();
+    const a = await db.activity.findFirstOrThrow({ where: { status: 'published' } });
+    const person = await db.student.findUniqueOrThrow({ where: { student_no: '0000000001' } });
+    const data = Array.from({ length: 3 }, (_, i) => ({
+      event_type: 'hours_result', event_key: 'stop/' + resource_id + '/' + i, resource_id, activity_id: a.id,
+      payload: { student_id: person.id, actor_id: person.account_id, title: '核验时长', body: '时长已批准' },
+    }));
+    await db.notificationEvent.createMany({ data });
+    consumer.deliver = async (...args) => { entered.resolve(); await release.promise; return deliver(...args); };
+    let close;
+    try {
+      const draining = consumer.drain();
+      await entered.promise;
+      close = second.close();
+      await new Promise(resolve => setTimeout(resolve, 40));
+      assert.equal(await db.notificationEvent.count({ where: { resource_id, status: 'running' } }), 1);
+      release.resolve();
+      await Promise.all([draining, close]);
+      assert.equal(await db.notificationEvent.count({ where: { resource_id, status: 'delivered' } }), 1);
+      await worker.drain();
+      assert.equal(await db.notificationEvent.count({ where: { resource_id, status: 'delivered' } }), data.length);
+      const events = await db.notificationEvent.findMany({ where: { resource_id }, select: { id: true } });
+      assert.equal(await db.notice.count({ where: { source_event_id: { in: events.map(e => e.id) } } }), data.length);
+    } finally { release.resolve(); await (close ?? second.close()); }
+  });
+
+  await t.test('排空期限耗尽保留运行租约，接管后迟到消费者不再交付', async () => {
+    const second = await createApp();
+    await second.listen(0, '127.0.0.1');
+    const consumer = second.get(NoticeWorker), deliver = consumer.deliver.bind(consumer);
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    const person = await db.student.findUniqueOrThrow({ where: { student_no: '0000000001' } });
+    const a = await db.activity.findFirstOrThrow({ where: { status: 'published' } });
+    const event = await db.notificationEvent.create({ data: { resource_id: randomUUID(), activity_id: a.id,
+      event_type: 'hours_result', event_key: randomUUID(), payload: { actor_id: person.account_id, student_id: person.id,
+        title: '停机接管结果', body: '已核实时长' } } });
+    consumer.deliver = async (...args) => { entered.resolve(); await release.promise; return deliver(...args); };
+    const draining = consumer.drain();
+    await entered.promise;
+    try {
+      await second.close();
+      const parked = await db.notificationEvent.findUniqueOrThrow({ where: { id: event.id } });
+      assert.equal(parked.status, 'running');
+      assert.equal(await db.notice.count({ where: { source_event_id: event.id } }), 0);
+      await worker.drain(new Date(parked.next_retry_at.getTime() + 1));
+    } finally { release.resolve(); await draining; }
+    assert.equal(await db.notice.count({ where: { source_event_id: event.id } }), 1);
+    const saved = await db.notificationEvent.findUniqueOrThrow({ where: { id: event.id } });
+    assert.equal(saved.status, 'delivered');
+    assert.equal(saved.attempt_count, 2);
+  });
+
 });

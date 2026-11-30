@@ -297,7 +297,7 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
     const history = answerDetail(owner).locator('details').filter({hasText:'历史答卷'});
     await history.locator('summary').click();
     assert.deepEqual(await history.locator('dd').allTextContents(), firstAnswers);
-  });
+  }, ['owner', 'student', 'helper', 'joined', 'teacher']);
 });
 
 test('审核队列和详情在焦点复核时保持原位，切换记录和失权清除旧详情', async t => {
@@ -336,5 +336,5 @@ test('审核队列和详情在焦点复核时保持原位，切换记录和失�
     } finally { await denied.release(); }
     await visible(teacher.getByRole('alert').filter({hasText:'读取最新数据失败'}));
     assert.equal(await pane.count(),0);
-  });
+  }, ['teacher']);
 });
