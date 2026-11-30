@@ -259,10 +259,11 @@ onUnmounted(() => {
   gap: 12px;
   margin-bottom: 16px;
 }
-.nav-group > span { font-weight: 650; font-size: 14px; }
+.nav-group > span, .nav-group > div:only-child a { font-weight: 650; font-size: 14px; }
+.nav-group > span { display: block; }
 .nav-group > div { display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .nav-group a { padding-inline: 0; }
-.nav-group > div:only-child a { padding-top: 0; font-weight: 650; }
+.nav-group > div:only-child a { align-items: flex-start; padding-top: 0; }
 @media (max-width: 850px) {
   .section-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
