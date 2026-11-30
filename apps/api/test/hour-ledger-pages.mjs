@@ -258,6 +258,26 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await button(owner, '下载所选学生汇总').click();
   assert.match((await summaryDownload).suggestedFilename(), /活动时长汇总/);
 
+  const feedbackPath = wrongPath.split('/').at(-1);
+  await teacher.goto(admin + '/manage/appeals/' + feedbackPath);
+  await teacher.getByLabel('处理意见').fill('撤权后清除的审核意见');
+  const account = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
+  const role = { account_id: account.id, role: 'reviewer' };
+  await db.roleGrant.delete({ where: { account_id_role: role } });
+  try {
+    const identity = await holdResponse(teacher, '**/api/v1/me');
+    const denied = teacher.waitForResponse(r => r.url().includes('/resolution-candidates') && r.status() === 403);
+    await teacher.getByLabel('处理方式').selectOption('rekey_hours');
+    await denied;
+    await identity.received;
+    await settleRender(teacher);
+    assert.equal(await teacher.getByLabel('处理意见').count(), 0);
+    assert.equal(await teacher.getByText('学生说明', { exact: true }).count(), 0);
+    assert.equal(await teacher.locator('.hour-appeals .entry-list a').count(), 0);
+    await identity.release();
+    await shown(text(teacher, '当前账号无后台权限'));
+  } finally { await db.roleGrant.create({ data: role }); }
+
   async function close(path, method, missing) {
     await teacher.goto(admin + '/manage/appeals/' + path.split('/').at(-1));
     await teacher.getByLabel('处理方式').selectOption(method);

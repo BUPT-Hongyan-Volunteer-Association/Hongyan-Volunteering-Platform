@@ -4297,7 +4297,7 @@ paths:
       summary: 按反馈和处理方式查询可用于结案的已批准来源
       tags: [名单]
       x-requirement: FR05
-      x-acceptance: [AC09]
+      x-acceptance: [AC08, AC09]
       x-roles: [reviewer, tech_admin]
       parameters:
       - name: id
@@ -4340,6 +4340,8 @@ paths:
                       page: {type: integer, minimum: 1}
                       page_size: {type: integer, minimum: 1, maximum: 100}
                       total: {type: integer, minimum: 0}
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

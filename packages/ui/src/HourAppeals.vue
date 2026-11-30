@@ -34,8 +34,8 @@ async function read(signal: AbortSignal, requestedId?: string) {
   if (props.mode === 'admin') return (await listAppeals(options)).data.data;
   return (await listActivityHourAppeals({ ...options, path: { id: activityId.value } })).data.data;
 }
-const { data: items, error: listError, loading, refresh: loadList } = usePageRead(
-  () => [props.mode, activityId.value, page.value, status.value], (signal) => read(signal), () => emit('denied'),
+const { data: items, error: listError, loading, refresh: loadList, clear: clearList } = usePageRead(
+  () => [props.mode, activityId.value, page.value, status.value], (signal) => read(signal), accessChanged,
 );
 const { data: selected, error: detailError, loading: detailLoading, refresh: loadDetail, clear } = usePageRead(
   id, async (signal) => {
@@ -43,7 +43,7 @@ const { data: selected, error: detailError, loading: detailLoading, refresh: loa
     const result = await read(signal, id.value);
     if (!result.items[0]) throw new Error('反馈不存在或不可见');
     return result.items[0];
-  }, () => emit('denied'),
+  }, accessChanged,
 );
 defineExpose({ refresh: loadList });
 function setQuery(field: string, value: string) {
@@ -71,13 +71,25 @@ const { data: origins, error: originsError, refresh: loadOrigins } = usePageRead
     if (!open.value || !current || !kind || method === 'none' || method === 'revoke_incident' || method === 'revoke_restriction') return;
     return (await listAppealResolutionCandidates({ path: { id: current.id }, signal, throwOnError: true,
       query: { page: originPage.value, page_size: originSize, origin: kind, action: method } })).data.data;
-  }, () => { originId.value = ''; emit('denied'); },
+  }, (error) => {
+    if (error instanceof ApiError && error.status === 404) {
+      clear(); originId.value = ''; detailError.value = '反馈不存在或不可见'; void loadList();
+    } else accessChanged(error);
+  },
 );
 watch([origin, action], () => { originId.value = ''; originPage.value = 1; });
 watch(originPage, () => { originId.value = ''; });
 const command = createCommand();
 let live = true;
 onScopeDispose(() => { live = false; });
+function accessChanged(error: unknown) {
+  clear(); clearList();
+  originId.value = ''; action.value = 'none'; reason.value = ''; problem.value = ''; result.value = '';
+  command.confirmed();
+  emit('denied');
+  if (error instanceof ApiError && error.status === 403)
+    window.dispatchEvent(new Event('hongyan-roles-changed'));
+}
 watch(id, () => {
   originId.value = ''; originPage.value = 1;
   action.value = 'none'; reason.value = ''; problem.value = ''; result.value = ''; busy.value = false; command.confirmed();
@@ -98,15 +110,16 @@ async function decide(decision: AppealDecision['decision']) {
   try {
     const { data } = await decideAppeal({ path: { id: current.id }, body,
       headers: command.headers('decide_appeal', current.id, body), throwOnError: true });
-    if (!live || id.value !== current.id) return;
+    if (!live || selected.value?.id !== current.id) return;
     command.confirmed(); selected.value = data.data; reason.value = '';
     result.value = decision === 'resolved' ? '反馈已结案，学生可查看本人的处理结果'
       : decision === 'rejected' ? '反馈已驳回' : '已受理反馈';
     await loadList(false);
   } catch (error) {
-    if (!live || id.value !== current.id) return;
+    if (!live || selected.value?.id !== current.id) return;
     problem.value = message(error);
-    if (noAccess(error)) { clear(); await loadList(); }
+    if (error instanceof ApiError && error.status === 404) { clear(); await loadList(); }
+    else if (noAccess(error)) accessChanged(error);
     else if (error instanceof ApiError && error.status === 409) { command.confirmed(); await loadDetail(); }
   } finally { if (live && id.value === current.id) busy.value = false; }
 }
