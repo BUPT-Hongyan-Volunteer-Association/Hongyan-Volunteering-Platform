@@ -1656,6 +1656,10 @@ paths:
       - reviewer
       - tech_admin
       parameters:
+      - name: include_question_versions
+        in: query
+        description: 默认返回问卷版本。仅翻页或调整名单筛选时可请求省略该字段。答卷筛选仍按完整历史生效。
+        schema: {type: boolean, default: true}
       - name: item_id
         in: query
         schema: {type: string, format: uuid}

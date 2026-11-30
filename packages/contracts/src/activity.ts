@@ -41,11 +41,15 @@ export function selectionRestriction(config: SelectionRules, items: readonly Reg
 }
 
 export const campuses = ['沙河校区', '西土城校区', '沙河及西土城校区'];
+const campusAliases = new Map([
+  ['沙河', campuses[0]!], ['海淀', campuses[1]!], ['海淀校区', campuses[1]!],
+  ['西土城', campuses[1]!], ['两个校区', campuses[2]!],
+]);
 export function campusName(value?: string) {
-  if (value === '沙河') return campuses[0];
-  if (['海淀', '海淀校区', '西土城'].includes(value ?? '')) return campuses[1];
-  if (value === '两个校区') return campuses[2];
-  return value ?? '';
+  return campusAliases.get(value ?? '') ?? value ?? '';
+}
+export function campusValues(filter: string) {
+  return [...new Set([filter, ...campuses, ...campusAliases.keys()])].filter(value => matchesCampus(value, filter));
 }
 export function matchesCampus(value: string | undefined, filter: string) {
   const name = campusName(value),
