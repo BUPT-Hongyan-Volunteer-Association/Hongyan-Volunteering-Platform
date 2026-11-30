@@ -220,28 +220,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-@media (max-width: 700px) {
-  .workspace-tools {
-    width: 100%;
-  }
-}
 .activity-meta {
   color: var(--muted);
   font-size: 14px;
   margin: 0 0 16px;
-}
-.workspace-tools {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: auto;
-}
-.workspace-tools a {
-  font-size: 14px;
-  padding: 5px 12px;
-  border: 1px solid #cad5e5;
-  border-radius: 6px;
-  text-decoration: none;
 }
 .section-nav {
   display: grid;

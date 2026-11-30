@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { issueSession, SessionService } from '../dist/auth/session.service.js';
 import { browser } from './api-client.mjs';
 import { withFlowAccounts } from './flow-accounts-fixture.mjs';
 
@@ -505,4 +506,23 @@ test('账号凭证、角色授权与启停', t => withFlowAccounts(t, async ({
     const changed = results[0].status === 200 ? primary : backup;
     assert.equal((await changed.request('/me')).status, 401);
   });
+}));
+
+test('过期会话立即无效，登录仅清当前窗口，后台删除超期记录', t => withFlowAccounts(t, async ({ db, base, staffPassword }) => {
+  const expires_at = new Date(Date.now() - 10000);
+  const account = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
+  const old = issueSession(account.id);
+  await db.httpSession.create({ data: { ...old.data, expires_at } });
+  await db.loginWindow.createMany({ data: [{ key: 'expired-fixture', attempts: 2, expires_at },
+    { key: 'active-fixture', attempts: 8, expires_at: new Date(Date.now() + 600000) }] });
+  const guest = browser(base);
+  assert.equal((await guest.raw('/me', { headers: { Cookie: 'volunteer_session=' + old.value } })).status, 401);
+  await guest.signIn('demo.teacher', staffPassword);
+  assert.equal(await db.httpSession.count({ where: { id_hash: old.data.id_hash } }), 1);
+  assert.equal(await db.loginWindow.count({ where: { key: 'expired-fixture' } }), 1);
+  await new SessionService(db).cleanupExpired();
+  assert.equal(await db.httpSession.count({ where: { id_hash: old.data.id_hash } }), 0);
+  assert.equal(await db.loginWindow.count({ where: { key: 'expired-fixture' } }), 0);
+  assert.equal(await db.loginWindow.count({ where: { key: 'active-fixture' } }), 1);
+  assert.equal((await guest.request('/me')).status, 200);
 }));

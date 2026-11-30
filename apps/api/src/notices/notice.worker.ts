@@ -42,47 +42,75 @@ const resultTexts = {
 export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NoticeWorker.name);
   private timer?: NodeJS.Timeout;
-  private draining = false;
+  private active?: Promise<void>;
+  private continuation?: NodeJS.Immediate;
+  private stopped = false;
+  private abandoned = false;
+  private lastQueueError = -Infinity;
 
   constructor(private db: Database) {}
 
   onModuleInit() {
     if (process.env.NOTICE_WORKER === 'off') return;
-    this.timer = setInterval(() => {
-      // 整批取数失败（例如数据库瞬时不可用）不该静默：留给下一轮，但要在日志里留痕。
-      void this.drain().catch((error: unknown) => {
-        this.logger.error(`通知队列本轮取数失败 ${errorText(error)}`);
-      });
-    }, 5000);
+    this.timer = setInterval(() => this.wake(), 5000);
     this.timer.unref();
   }
 
-  onModuleDestroy() {
-    clearInterval(this.timer);
+  private wake() {
+    void this.drain().catch(error => {
+      if (Date.now() - this.lastQueueError >= 60000) {
+        this.logger.error(`通知队列本轮取数失败 ${errorText(error)}`);
+        this.lastQueueError = Date.now();
+      }
+    });
   }
 
-  // 取一批到期事件逐个投递。抢占失败的（已被别的进程处理）直接跳过。
-  async drain(now?: Date) {
-    if (this.draining) return;
-    this.draining = true;
+  async onModuleDestroy() {
+    this.stopped = true;
+    clearInterval(this.timer);
+    if (this.continuation) clearImmediate(this.continuation);
+    if (!this.active) return;
+    let timer: NodeJS.Timeout | undefined;
     try {
+      await Promise.race([this.active, new Promise<void>(resolve => {
+        timer = setTimeout(() => {
+          this.abandoned = true;
+          this.logger.warn('通知停机排空超过 5 秒，未完成的认领由租约恢复');
+          resolve();
+        }, 5000);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+
+  drain(now?: Date): Promise<void> {
+    if (this.stopped) return Promise.resolve();
+    return this.active ??= this.processDue(now).finally(() => { this.active = undefined; });
+  }
+
+  private async processDue(now?: Date) {
+    const start = performance.now();
+    for (let batch = 0; batch < 5; batch++) {
       const due = await this.db.notificationEvent.findMany({
         where: dueAt(now ?? new Date()),
         orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
         select: { id: true },
         take: 50,
       });
+      let failed = false;
       for (const { id } of due) {
-        // 单个事件处理失败（例如数据库瞬时错误）不能拖垮整批，下一轮会重新取到它。
-        try {
-          await this.attempt(id, now ?? new Date());
-        } catch (error) {
+        if (this.stopped) return;
+        try { await this.attempt(id, now ?? new Date()); }
+        catch (error) {
+          failed = true;
           this.logger.error(`通知事件处理异常 event=${id} ${errorText(error)}`);
         }
       }
-    } finally {
-      this.draining = false;
+      if (failed || due.length < 50 || this.stopped) return;
+      if (performance.now() - start >= 250) break;
+      await new Promise<void>(resolve => setImmediate(resolve));
     }
+    // Take another bounded turn promptly only when the timer-driven consumer observed a backlog.
+    if (this.timer && !this.stopped) this.continuation = setImmediate(() => this.wake());
   }
 
   private async attempt(id: string, now: Date) {
@@ -96,10 +124,11 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
         next_retry_at: new Date(now.getTime() + 60_000),
       },
     });
-    if (!event) return;
+    if (!event || this.abandoned) return;
     try {
       await this.deliver(event, now);
     } catch (error) {
+      if (this.abandoned) return;
       if (error instanceof StaleClaim) {
         this.logger.warn(`通知事件已被其他消费者接管 event=${id} version=${event.version}`);
         return;
@@ -112,9 +141,11 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   protected async deliver(event: NotificationEvent, now: Date) {
+    if (this.abandoned) throw new StaleClaim();
     const { activity_id } = event;
     if (!activity_id) throw new DeliveryError('通知事件缺少活动标识');
     await this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL statement_timeout = '5s'`;
       // 审批与投递共用活动锁，版本号和当前通知随回执一起提交。
       const [activity] = await tx.$queryRaw<DeliveryActivity[]>`
         SELECT published_revision, status FROM activity WHERE id = ${activity_id}::uuid FOR UPDATE`;
@@ -128,6 +159,7 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
           ? await this.publish(tx, event, activity_id, activity, now)
           : 'superseded';
       }
+      if (this.abandoned) throw new StaleClaim();
       const done = await tx.notificationEvent.updateMany({
         where: { id: event.id, version: event.version, status: 'running' },
         data: {
@@ -138,7 +170,7 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
           ...(status === 'delivered' && { delivered_at: now }),
         },
       });
-      if (!done.count) throw new StaleClaim();
+      if (!done.count || this.abandoned) throw new StaleClaim();
     });
   }
 

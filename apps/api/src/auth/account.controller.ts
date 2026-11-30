@@ -56,7 +56,7 @@ export class AccountController {
         expired();
       await tx.httpSession.create({ data: issued.data });
       await tx.loginWindow.deleteMany({
-        where: { OR: [{ key }, { expires_at: { lte: new Date() } }] },
+        where: { key },
       });
       return tx.roleGrant.findMany({
         where: {

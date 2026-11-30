@@ -43,10 +43,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm contracts:generate
-      - run: pnpm --filter @hongyan/api exec prisma validate
+      - if: matrix.suite == 'database'
+        run: pnpm --filter @hongyan/api exec prisma validate
       - run: pnpm db:generate
-      - run: pnpm typecheck
-      - run: pnpm build
+      - if: matrix.suite == 'pages'
+        run: pnpm typecheck
+      - if: matrix.suite == 'pages'
+        run: pnpm build
+      - if: matrix.suite == 'database'
+        run: pnpm --filter @hongyan/api build
       - if: matrix.suite == 'database'
         run: pnpm --filter @hongyan/api test:offline
       - if: matrix.suite == 'pages'
