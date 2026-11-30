@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
 import { computed, nextTick, onScopeDispose, reactive, ref, watch } from 'vue';
+import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { useRoute, useRouter } from 'vue-router';
 import {
   ApiError, createCommand, getHourBatch, getHourBatchRows, listHourBatchesForReview,
@@ -78,6 +79,12 @@ watch([only, size], () => { page.value = 1; });
 const reviewWarnings = useReviewWarnings(() => batch.value);
 const { warnings } = reviewWarnings;
 const reason = ref(''), basis = ref(''), result = ref(''), problem = ref(''), busy = ref(false);
+const paused = computed(() => busy.value || detailLoading.value || rowsLoading.value || !!detailError.value || !!rowsError.value);
+onPageReturn(() => {
+  if (busy.value) return;
+  if (id.value) { void loadBatch(false); void loadRows(false); }
+  else void loadQueue(false);
+});
 const command = createCommand();
 let live = true;
 onScopeDispose(() => { live = false; });
@@ -90,7 +97,7 @@ watch(id, () => {
 });
 async function decide(decision: 'approved' | 'rejected') {
   const current = batch.value, target = id.value;
-  if (!current || !canDecide.value || busy.value) return;
+  if (!current || !canDecide.value || paused.value) return;
   result.value = ''; problem.value = '';
   const remarks = Object.entries(drafts).flatMap(([number, draft]): HourMisconductReviewInput[] => {
     if (!draft.decision || !draft.reason.trim()) return [];
@@ -170,6 +177,8 @@ async function decide(decision: 'approved' | 'rejected') {
     </template>
   </section>
   <article v-else class="hour-review">
+    <RouterLink v-if="typeof $route.query.appeal_id === 'string'" class="back-link"
+      :to="{ path: '/manage/appeals/' + $route.query.appeal_id, query: { appeal_page: $route.query.appeal_page, appeal_status: $route.query.appeal_status } }">返回关联反馈</RouterLink>
     <RouterLink class="back-link" :to="{ path: '/hours', query: route.query }">返回时长审核</RouterLink>
     <p v-if="detailError" role="alert">{{ detailError }} <button @click="loadBatch()">重读批次</button></p>
     <p v-else-if="detailLoading && !batch" role="status">正在读取审核详情…</p>
@@ -218,22 +227,22 @@ async function decide(decision: 'approved' | 'rejected') {
 <section class="verify">
         <div class="page-title"><h2 id="hour-row-heading" tabindex="-1">原表第 {{ active.row_number }} 行核实</h2></div>
         <p><strong>{{ active.student_name }}</strong> · {{ active.remark }}</p>
-        <fieldset :disabled="busy">
+        <fieldset :disabled="paused">
           <legend>核实结论</legend>
           <label><input type="radio" name="decision" value="confirmed" v-model="selected.decision" />属实</label>
           <label><input type="radio" name="decision" value="rejected" v-model="selected.decision" />不成立</label>
         </fieldset>
         <label class="review-field">核实意见
-          <textarea :aria-label="'第' + active.row_number + '行意见'" v-model="selected.reason" maxlength="2000" :disabled="busy" rows="2" />
+          <textarea :aria-label="'第' + active.row_number + '行意见'" v-model="selected.reason" maxlength="2000" :disabled="paused" rows="2" />
         </label>
         <label v-if="selected.decision === 'confirmed' && (matches?.length || selected.incident)" class="review-field">关联已确认的同一事实
-          <select :value="selected.incident?.id ?? ''" :disabled="busy" @change="linkIncident">
+          <select :value="selected.incident?.id ?? ''" :disabled="paused" @change="linkIncident">
             <option value="">建立本次核实记录</option>
             <option v-for="incident in matches" :key="incident.id" :value="incident.id">{{ incident.facts.slice(0, 100) }}</option>
           </select>
           <small v-if="selected.incident">关联版本 v{{ selected.incident.version }}
             <button v-if="matches?.some(incident => incident.id === selected?.incident?.id && incident.version !== selected?.incident?.version)"
-              type="button" :disabled="busy" @click="selected.incident = undefined">清除后重新核对版本</button>
+              type="button" :disabled="paused" @click="selected.incident = undefined">清除后重新核对版本</button>
           </small>
         </label>
         <p v-if="matchesError" role="alert">{{ matchesError }} <button @click="loadMatches()">重读已确认异常</button></p>
@@ -249,14 +258,14 @@ async function decide(decision: 'approved' | 'rejected') {
       <footer v-if="canDecide">
         <p>已填写 {{ checked }} / {{ batch.misconduct_review_required_count ?? 0 }} 条核实意见</p>
         <label v-if="warnings.length" class="review-field">警告接受依据
-          <textarea v-model="basis" maxlength="2000" rows="2" :disabled="busy" />
+          <textarea v-model="basis" maxlength="2000" rows="2" :disabled="paused" />
         </label>
         <label class="review-field">整批意见
-          <textarea v-model="reason" maxlength="2000" rows="2" :disabled="busy" placeholder="驳回时填写原因" />
+          <textarea v-model="reason" maxlength="2000" rows="2" :disabled="paused" placeholder="驳回时填写原因" />
         </label>
         <div class="page-actions">
-          <button class="primary" :disabled="busy" @click="decide('approved')">批准整批</button>
-          <button :disabled="busy" @click="decide('rejected')">驳回整批</button>
+          <button class="primary" :disabled="paused" @click="decide('approved')">批准整批</button>
+          <button :disabled="paused" @click="decide('rejected')">驳回整批</button>
         </div>
       </footer>
       <p v-else-if="batch.status === 'pending_review'">请由另一位审核人处理</p>

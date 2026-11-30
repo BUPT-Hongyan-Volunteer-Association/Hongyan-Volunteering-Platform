@@ -187,15 +187,16 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           '现场人员记录',
           '时长批次',
           '时长台账',
-          '漏记反馈',
+          '时长反馈',
           '错帐修复',
           '异常记录',
         ]) {
           const nav = owner.getByRole('navigation', { name: '活动工作区' });
-          const parent = { '漏记反馈': '时长台账', '错帐修复': '时长台账', '异常记录': '现场人员记录' }[tab];
+          const parent = tab === '异常记录' ? '现场人员记录' : undefined;
           if (parent) await link(nav, parent).click();
           await link(parent ? owner.getByRole('main') : nav, tab).click();
           await visible(nav.locator('a.current').filter({ hasText: parent ?? tab }));
+          assert.equal(await nav.locator('a[aria-current="page"]').count(), 1);
           if (tab === '通知与回执') {
             await visible(owner.getByText(/本活动还没有发出过通知/));
             await fits(owner);
@@ -215,7 +216,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           }
           const empty = {
             退出与恢复: '暂无符合条件的退出申请',
-            漏记反馈: '当前没有反馈',
+            时长反馈: '当前没有反馈',
             错帐修复: '当前没有修复申请',
             时长台账: '当前条件下没有时长记录',
             异常记录: '没有异常记录',

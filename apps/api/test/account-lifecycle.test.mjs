@@ -281,6 +281,10 @@ test('账号凭证、角色授权与启停', t => withFlowAccounts(t, async ({
     const before = (await admin.request(accountPath)).data;
     assert.equal(protectedStudent.version, before.student_version);
     const protectedPath = '/admin/students/' + protectedStudent.id;
+    assert.equal((await teacher.request(protectedPath)).data.can_manage, false);
+    const workspace = (await admin.request(protectedPath)).data;
+    assert.equal(workspace.can_manage, true);
+    assert.equal(workspace.student.account_id, account_id);
     const edit = { expected_version: protectedStudent.version, college: '核定学院', reason: '核对学院名单' };
     assert.equal((await teacher.write('PATCH', protectedPath, edit)).status, 403);
     assert.equal((await admin.write('PATCH', protectedPath, edit)).status, 200);
@@ -293,6 +297,7 @@ test('账号凭证、角色授权与启停', t => withFlowAccounts(t, async ({
     assert.deepEqual(restored.data.roles, original.roles);
     assert.equal((await other.request('/admin/accounts')).status, 403);
     assert.equal((await other.request(byNumber + '0000000002')).status, 403);
+    assert.equal((await other.request('/admin/students/' + ordinary.id)).status, 403);
     assert.equal((await other.write('PATCH', '/admin/students/' + ordinary.id, { ...edit, expected_version: ordinary.version })).status, 403);
     assert.equal((await teacher.request(byNumber + '0000000002')).data.version, ordinary.version);
   });

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue';
+import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { useRoute, useRouter } from 'vue-router';
 import {
   ApiError, createCommand, decideAppeal, listActivityHourAppeals, listAppealResolutionCandidates,
@@ -63,7 +64,7 @@ const allowed = computed(() => selected.value?.target_type === 'hours' ? ['corre
 const open = computed(() => props.mode === 'admin' && !!selected.value && ['pending', 'in_review'].includes(selected.value.status));
 const origin = computed(() => action.value === 'add_missing_hours' ? originKind.value
   : action.value === 'rekey_hours' ? 'group' : action.value === 'correct_hours' || action.value === 'void_hours' ? 'batch' : undefined);
-const { data: origins, error: originsError, refresh: loadOrigins } = usePageRead(
+const { data: origins, error: originsError, loading: originsLoading, refresh: loadOrigins } = usePageRead(
   () => [selected.value?.id, origin.value, action.value, originPage.value],
   async (signal) => {
     const current = selected.value;
@@ -79,6 +80,15 @@ const { data: origins, error: originsError, refresh: loadOrigins } = usePageRead
 );
 watch([origin, action], () => { originId.value = ''; originPage.value = 1; });
 watch(originPage, () => { originId.value = ''; });
+watch(origins, page => {
+  if (page && originId.value && !page.items.some(item => item.id === originId.value)) originId.value = '';
+});
+const paused = computed(() => busy.value || props.writesPaused || detailLoading.value || originsLoading.value);
+onPageReturn(() => {
+  if (busy.value) return;
+  if (id.value) void loadDetail(false);
+  else void loadList(false);
+});
 const command = createCommand();
 let live = true;
 onScopeDispose(() => { live = false; });
@@ -96,9 +106,9 @@ watch(id, () => {
 });
 async function decide(decision: AppealDecision['decision']) {
   const current = selected.value;
-  if (!current || !open.value || busy.value || !reason.value.trim()) return;
+  if (!current || !open.value || paused.value || !reason.value.trim()) return;
   problem.value = ''; result.value = '';
-  if (decision === 'resolved' && (action.value === 'none' || (origin.value && !originId.value))) {
+  if (decision === 'resolved' && (originsError.value || action.value === 'none' || (origin.value && !originId.value))) {
     problem.value = '请选择处理方式及已经批准的结果'; return;
   }
   const body: AppealDecision = {
@@ -166,19 +176,33 @@ async function decide(decision: AppealDecision['decision']) {
           <dt>提交时间</dt><dd>{{ beijing(selected.created_at) }}</dd>
           <template v-if="selected.resolution"><dt>办理结果</dt><dd class="note">{{ selected.resolution }}</dd></template>
         </dl>
+        <div v-if="mode !== 'self' && selected.target_type !== 'incident'" class="page-actions">
+          <RouterLink v-if="selected.correction_batch_id" class="button compact" :to="{ path: mode === 'admin'
+            ? '/hours/' + selected.correction_batch_id : '/managed/' + selected.activity_id + '/batches/' + selected.correction_batch_id,
+            query: { appeal_id: selected.id, ...listQuery } }">查看批准批次</RouterLink>
+          <RouterLink v-if="selected.correction_group_id" class="button compact" :to="{ path: (mode === 'admin' ? '/manage/corrections/'
+            : '/managed/' + selected.activity_id + '/corrections/') + selected.correction_group_id,
+            query: { appeal_id: selected.id, ...listQuery } }">查看批准修复组</RouterLink>
+          <RouterLink v-if="mode === 'admin' && selected.target_type === 'hours' && selected.target_id" class="button compact"
+            :to="{ path: '/manage/students/' + selected.student_id + '/hours',
+              query: { include_history: 'true', record: selected.target_id, appeal_id: selected.id, ...listQuery } }">查看反馈原始台账</RouterLink>
+          <RouterLink v-for="(record, index) in mode === 'admin' ? selected.result_hour_record_ids : []" :key="record" class="button compact"
+            :to="{ path: '/manage/students/' + selected.student_id + '/hours', query: { include_history: 'true', record,
+              appeal_id: selected.id, ...listQuery } }">查看结案记录{{ (selected.result_hour_record_ids?.length ?? 0) > 1 ? ' ' + (index + 1) : '' }}</RouterLink>
+        </div>
         <RouterLink v-if="mode === 'admin' && selected.target_type === 'incident' && selected.target_id" class="button compact"
-          :to="{ path: '/manage/incidents', query: { incident_id: selected.target_id, appeal_id: selected.id } }">查看申诉关联异常</RouterLink>
+          :to="{ path: '/manage/incidents', query: { incident_id: selected.target_id, appeal_id: selected.id, ...listQuery } }">查看申诉关联异常</RouterLink>
         <div class="page-actions" v-if="mode === 'organizer' && ['pending', 'in_review'].includes(selected.status)">
           <RouterLink class="button" :to="'/managed/' + activityId + '/batches'">进入时长批次</RouterLink>
           <RouterLink v-if="selected.target_type === 'hours'" class="button" :to="{ path: '/managed/' + activityId + '/corrections',
             query: { new: '1', appeal_id: selected.id, source_record: selected.target_id, source_date: selected.service_date } }">新建关联修复组</RouterLink>
         </div>
-        <RouterLink class="button compact" v-if="mode === 'self' && selected.result_hour_record_ids?.length" :to="{ path: '/mine/hours', query: {
-          include_history: 'true', record: selected.result_hour_record_ids[0],
-        } }">查看本人时长记录</RouterLink>
+        <RouterLink class="button compact" v-for="(record, index) in mode === 'self' ? selected.result_hour_record_ids : []" :key="record" :to="{ path: '/mine/hours', query: {
+          include_history: 'true', record, appeal_id: selected.id, ...listQuery,
+        } }">查看本人时长记录{{ (selected.result_hour_record_ids?.length ?? 0) > 1 ? ' ' + (index + 1) : '' }}</RouterLink>
         <p v-if="result" role="status">{{ result }}</p>
         <p v-if="problem" role="alert">{{ problem }}</p>
-        <fieldset v-if="open" class="appeal-decision" :disabled="busy || writesPaused">
+        <fieldset v-if="open" class="appeal-decision" :disabled="paused">
           <legend>办理反馈</legend>
           <label>处理方式
             <select v-model="action"><option value="none">选择已完成的处理</option>
@@ -201,7 +225,7 @@ async function decide(decision: AppealDecision['decision']) {
           </label>
           <div class="page-actions">
             <button v-if="selected.status === 'pending'" :disabled="!reason.trim()" @click="decide('in_review')">受理反馈</button>
-            <button class="primary" :disabled="!reason.trim()" @click="decide('resolved')">确认结案</button>
+            <button class="primary" :disabled="!reason.trim() || !!originsError" @click="decide('resolved')">确认结案</button>
             <button :disabled="!reason.trim()" @click="decide('rejected')">驳回反馈</button>
           </div>
         </fieldset>

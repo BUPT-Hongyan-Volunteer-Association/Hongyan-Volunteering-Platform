@@ -3,11 +3,12 @@
 let selectionClearedOnLeave = false;
 </script>
 <script setup lang="ts">
+import { peopleHandoff, type PeoplePurpose } from './people-handoff';
 import RegistrationAnswers from './RegistrationAnswers.vue';
 import AnswerFilters from './AnswerFilters.vue';
 import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
-import { computed, nextTick, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue';
+import { computed, inject, nextTick, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute } from 'vue-router';
 import {
   ApiError,
@@ -29,10 +30,12 @@ import { registrationLabels } from './labels';
 import Pager from '@hongyan/ui/Pager.vue';
 const props = defineProps<{ writesPaused: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
+const handoff = inject(peopleHandoff);
+const restored = handoff?.restoreFilters();
 const route = useRoute(),
-  q = ref(''),
-  state = ref<Registration['status'] | ''>('submitted'),
-  page = ref(1),
+  q = ref(restored?.search ?? ''),
+  state = ref<Registration['status'] | ''>(restored?.status ?? 'submitted'),
+  page = ref(restored?.page ?? 1),
   notice = ref(selectionClearedOnLeave ? '离开上次名单时已清空选择' : ''),
   inspected = ref<Registration>();
 selectionClearedOnLeave = false;
@@ -51,7 +54,7 @@ const result = shallowRef<ActivityRosterPage>();
 const { selected, pageChecked, pageIndeterminate, togglePage } = useIdSelection(
   () => (result.value?.items ?? []).map((row) => row.id),
 );
-const itemId = ref(''), answerFilters = ref(''), searchInput = ref('');
+const itemId = ref(restored?.item ?? ''), answerFilters = ref(''), searchInput = ref(q.value);
 const pools = computed(() => result.value?.item_availability ?? []);
 const poolsById = computed(() => new Map(pools.value.map(pool => [pool.item_id, pool])));
 const hasItems = computed(() => pools.value.some(pool => pool.item_id));
@@ -180,6 +183,25 @@ watch(() => [...selected.value], ids => {
 type Decision = RegistrationDecision['decision'];
 const actions = { accepted: '录取', waitlisted: '设为候补', rejected: '不录取' } as const;
 const paused = computed(() => rowsUnavailable.value || saving.value || refreshRequired.value || props.writesPaused || !result.value?.can_decide);
+const transferring = ref(false);
+const handoffPaused = computed(() => transferring.value || rowsUnavailable.value || saving.value || refreshRequired.value || props.writesPaused || !result.value);
+async function moveSelection(purpose: PeoplePurpose) {
+  if (!handoff || handoffPaused.value) return;
+  const ids = [...new Set(batch.value.map(row => row.student_id))];
+  const activityId = String(route.params.id), generation = filterVersion;
+  const selection = [...selected.value].sort().join(',');
+  transferring.value = true; writeError.value = '';
+  try {
+    await handoff.open(purpose, ids, () => mounted && generation === filterVersion &&
+      activityId === route.params.id && selection === [...selected.value].sort().join(','),
+      { status: state.value, search: q.value, item: itemId.value, answers: answerFilters.value, page: page.value });
+  } catch (error) {
+    if (mounted && generation === filterVersion) {
+      if (noAccess(error)) discardRoster();
+      else writeError.value = error instanceof Error ? error.message : '未能核对所选人员，请重试';
+    }
+  } finally { transferring.value = false; }
+}
 function allowed(decision: Decision, rows: Registration[]) {
   if (!result.value || !rows.length || rows.length > 100 || rows.some(r => !canChangeRegistration(r.status, decision))) return false;
   if (decision === 'rejected') return true;
@@ -277,7 +299,13 @@ function clear() {
   selected.value.clear();
   page.value = 1;
 }
-watch([q, state, itemId, answerFilters, () => route.params.id], clear, { flush: 'sync' });
+let restoringAnswers = !!restored?.answers;
+watch([q, state, itemId, answerFilters, () => route.params.id], () => {
+  const returnPage = restoringAnswers && answerFilters.value === restored?.answers ? page.value : 1;
+  restoringAnswers = false;
+  clear();
+  page.value = returnPage;
+}, { flush: 'sync' });
 watch(searchInput, (value, _, cleanup) => {
   const timer = window.setTimeout(() => { q.value = value.trim(); }, 200);
   cleanup(() => clearTimeout(timer));
@@ -331,7 +359,7 @@ onUnmounted(() => {
   <label v-if="hasItems" class="item-filter">报名项目
     <UiSelect label="报名项目" v-model="itemId" :options="[{ value:'', label:'全部岗位和时段' }, ...pools.map(p => ({value:p.item_id!,label:p.item_label}))]" />
   </label>
-  <AnswerFilters :versions="result?.question_versions ?? []" @change="answerFilters = $event" />
+  <AnswerFilters :initial="restored?.answers" :versions="result?.question_versions ?? []" @change="answerFilters = $event" />
   <div class="page-actions roster-tools">
     <label class="search-field"
       ><UiIcon name="Search" /><input
@@ -348,6 +376,8 @@ onUnmounted(() => {
       :disabled="rowsUnavailable || saving || writesPaused || !result" create-label="导出名单" download-label="下载名单文件" @recheck="load()" />
   </div>
   <div v-if="selected.size" class="page-actions roster-batch" aria-label="批量办理">
+    <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('notice')">通知所选学生</button>
+    <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('attendance')">为所选学生登记现场</button>
     <span class="state-chip attention">已选 {{ selected.size }} {{ hasItems ? '项' : '人' }}</span>
     <label v-if="batchActions.length">所选人员的处理说明（选填）<input v-model="batchReason" maxlength="1000" /></label>
     <button v-for="key in batchActions" :key="key" :disabled="paused || !allowed(key, batch)"

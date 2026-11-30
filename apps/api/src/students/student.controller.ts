@@ -4,7 +4,7 @@ import { Workflow } from '../workflow.js';
 import { type Tx, Database } from '../database.js';
 import { managedAccountScope } from '../auth/account-access.js';
 import type { Actor, SessionRequest } from '../auth/session.guard.js';
-import { updateStudent } from './student-profile.js';
+import { updateStudent, studentView } from './student-profile.js';
 import {
   Body,
   Controller,
@@ -84,6 +84,17 @@ export class StudentController {
   @Header('Cache-Control', 'no-store')
   async studentByNumber(@Req() req: SessionRequest, @Param('student_no') student_no: string) {
     return envelope(await getStudentByNumber(this.db, student_no, req.actor));
+  }
+
+  @Get('admin/students/:id')
+  @Header('Cache-Control', 'private, no-store')
+  async workspace(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.db.$transaction(async tx => {
+      const row = await tx.student.findUnique({ where: { id }, include: { account: { select: { display_name: true, active: true } } } });
+      if (!row) return invisible();
+      const allowed = await tx.account.count({ where: { ...managedAccountScope(req.actor), id: row.account_id } });
+      return envelope({ student: studentView(row), can_manage: allowed === 1 });
+    }, { isolationLevel: 'RepeatableRead' });
   }
 
   @Patch('admin/students/:id')

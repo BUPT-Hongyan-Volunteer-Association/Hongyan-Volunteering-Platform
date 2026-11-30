@@ -151,7 +151,8 @@ function goPage(next: number) {
               />
             </td>
             <th scope="row">{{ student.student_no }}</th>
-            <td>{{ student.name }}</td>
+            <td><RouterLink :id="'student-' + student.id" :to="{ path: '/manage/students/' + student.id + '/detail',
+              query: { students: route.fullPath } }" :aria-label="'查看' + student.name + '的学生详情'">{{ student.name }}</RouterLink></td>
             <td>{{ student.grade ? student.grade + '级' : '—' }}</td>
             <td>{{ student.class_name || '—' }}</td>
             <td>{{ student.college || '—' }}</td>

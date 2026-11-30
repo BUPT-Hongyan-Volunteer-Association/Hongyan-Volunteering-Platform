@@ -4,13 +4,14 @@ import ActivityLifecycle from '@hongyan/ui/ActivityLifecycle.vue';
 import ActivityMemberListView from '@hongyan/ui/ActivityMemberListView.vue';
 import TransferOwner from './TransferOwner.vue';
 import AddCollaborator from './AddCollaborator.vue';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { peopleHandoff, type PeopleSelection, type PeoplePurpose, type RosterFilters } from '../registrations/people-handoff';
+import { computed, provide, onMounted, onUnmounted, ref, watch } from 'vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 
 import { useRoute, useRouter } from 'vue-router';
 import {
   ApiError,
-  getActivityMembers,
+  getActivityMembers, listActivityParticipants,
   getManagedActivity,
   type ManagedActivityDetail,
   type ActivityMemberList,
@@ -38,16 +39,56 @@ function showDetail(next: ManagedActivityDetail) {
   )
     detail.value = next;
 }
-const sections = [
-  ['', '活动团队'],
-  ['edit', '编辑与送审'],
-  ['roster', '报名名单'],
-  ['requests', '退出与恢复'],
-  ['notices', '通知与回执'],
-  ['attendance', '现场人员记录'],
-  ['batches', '时长批次'],
-  ['hours', '时长台账'],
-];
+const groups = [
+  { name: '活动设置', links: [['', '活动团队'], ['edit', '编辑与送审']] },
+  { name: '人员管理', links: [['roster', '报名名单'], ['requests', '退出与恢复'], ['attendance', '现场人员记录']] },
+  { name: '通知与回执', links: [['notices', '通知与回执']] },
+  { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账'], ['corrections', '错帐修复'], ['appeals', '时长反馈']] },
+] as const;
+let handoff: { purpose: PeoplePurpose; activityId: string; actorId: string; selection: PeopleSelection } | undefined;
+let rosterFilters: RosterFilters | undefined;
+provide(peopleHandoff, {
+  restoreFilters() {
+    const filters = rosterFilters;
+    rosterFilters = undefined;
+    return filters;
+  },
+  async open(purpose, studentIds, stillCurrent, filters) {
+    const activityId = activity.value?.id, actorId = props.profile.account_id;
+    const from = route.name === 'activity-notices' ? 'notice' : 'roster';
+    const current = () => stillCurrent() && activity.value?.id === activityId && self.value &&
+      actorId === props.profile.account_id && !verifying.value && !error.value;
+    if (!activityId || !current()) return;
+    const ids = [...new Set(studentIds)];
+    const people: PeopleSelection['people'] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data } = await listActivityParticipants({ path: { id: activityId },
+        query: { student_ids: ids.slice(i, i + 100).join(','), page_size: 100 }, throwOnError: true });
+      if (!current()) return;
+      people.push(...data.data.items.filter(person => purpose === 'attendance' || person.has_active_registration));
+    }
+    if (!people.length) throw new Error('所选人员已不在本次可办理范围，请重新核对名单');
+    const selection: PeopleSelection = { from, people, removed: ids.length - people.length };
+    const next = { purpose, activityId, actorId, selection };
+    handoff = next;
+    if (filters) rosterFilters = filters;
+    try {
+      const failure = await router.push({ path: base.value + (purpose === 'notice' ? '/notices' : '/attendance'),
+        query: { ...sourceQuery.value, ...(purpose === 'notice' && { compose: '1' }) } });
+      if (failure && handoff === next) { handoff = undefined; if (filters) rosterFilters = undefined; }
+    } catch (reason) {
+      if (handoff === next) { handoff = undefined; if (filters) rosterFilters = undefined; }
+      throw reason;
+    }
+  },
+  take(purpose) {
+    const next = handoff;
+    handoff = undefined;
+    if (next?.purpose === purpose && next.activityId === route.params.id && next.actorId === props.profile.account_id)
+      return next.selection;
+  },
+});
+watch([() => route.params.id, () => props.profile.account_id], () => { handoff = undefined; rosterFilters = undefined; }, { flush: 'sync' });
 const team = ref<ActivityMemberList>({ items: [], version: 0 });
 const members = computed(() => team.value.items);
 function applyTeam(id: string, next: ActivityMemberList) {
@@ -71,6 +112,8 @@ const transferMessage = computed(() => {
 });
 let generation = 0;
 function denyAccess() {
+  rosterFilters = undefined;
+  handoff = undefined;
   access.value = access.value === 'member' || access.value === 'lost' ? 'lost' : 'unavailable';
   detail.value = undefined;
   team.value = { items: [], version: 0 };
@@ -162,14 +205,15 @@ onUnmounted(() => {
       ><span><UiIcon name="Calendar" />{{ serviceDateText(activity.schedule) }}</span>
     </p>
     <nav v-if="!editingOnly" class="section-nav" aria-label="活动工作区">
-      <RouterLink
-        v-for="[path, label] in sections"
-        :key="path"
-        :class="{ current: (route.meta.area ?? '') === path }"
-        :aria-current="(route.meta.area ?? '') === path ? 'page' : undefined"
-        :to="{ path: path ? base + '/' + path : base, query: sourceQuery }"
-        >{{ label }}</RouterLink
-      >
+      <div v-for="group in groups" :key="group.name" class="nav-group" role="group" :aria-label="group.name">
+        <span v-if="group.links.length > 1">{{ group.name }}</span>
+        <div>
+          <RouterLink v-for="[path, label] in group.links" :key="path"
+            :class="{ current: (route.meta.area ?? '') === path }"
+            :aria-current="(route.meta.area ?? '') === path ? 'page' : undefined"
+            :to="{ path: path ? base + '/' + path : base, query: sourceQuery }">{{ label }}</RouterLink>
+        </div>
+      </div>
     </nav>
     <p v-if="lifecycleNotice" class="notice" role="status">{{ lifecycleNotice }}</p>
     <ActivityLifecycle v-if="detail && (route.name === 'managed-overview' || route.name === 'activity-edit')" :key="activity.id"
@@ -185,7 +229,7 @@ onUnmounted(() => {
             : { writesPaused: verifying || !!error,
                 ...(route.name === 'activity-hour-corrections' && { accountId: profile.account_id }) }
         "
-        :key="route.name === 'hour-batch' ? base + '/' + route.params.item : base"
+        :key="[profile.account_id, base, route.name === 'hour-batch' ? route.params.item : ''].join('/')"
       />
     </RouterView>
     <section v-else-if="!editingOnly" class="reading-area">
@@ -209,6 +253,18 @@ onUnmounted(() => {
   margin: 0 0 16px;
 }
 .section-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
   margin-bottom: 16px;
+}
+.nav-group > span, .nav-group > div:only-child a { font-weight: 650; font-size: 14px; }
+.nav-group > span { display: block; }
+.nav-group > div { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.nav-group a { padding-inline: 0; }
+.nav-group > div:only-child a { align-items: flex-start; padding-top: 0; }
+@media (max-width: 850px) {
+  .section-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

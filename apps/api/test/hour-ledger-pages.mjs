@@ -10,12 +10,7 @@ const text = (page, value) => page.getByText(value, { exact: typeof value === 's
 
 async function tab(page, name) {
   const nav = page.getByRole('navigation', { name: '活动工作区' });
-  if (name === '漏记反馈') {
-    await link(nav, '时长台账').click();
-    await link(page, name).click();
-  } else {
-    await link(nav, name).click();
-  }
+  await link(nav, name).click();
 }
 
 async function sendWorkbook(page, name, bytes) {
@@ -167,7 +162,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await shown(text(secondStudent, '反馈已提交'));
   const missingPath = new URL(secondStudent.url()).pathname;
 
-  await tab(owner, '漏记反馈');
+  await tab(owner, '时长反馈');
   await link(owner, /错账反馈 · 时长账务验收活动/).click();
   await link(owner, '新建关联修复组').click();
   await owner.getByLabel('源时长记录').locator('option').filter({ hasText: a.account.display_name }).waitFor({ state: 'attached' });
@@ -261,6 +256,14 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   const feedbackPath = wrongPath.split('/').at(-1);
   await teacher.goto(admin + '/manage/appeals/' + feedbackPath);
   await teacher.getByLabel('处理意见').fill('撤权后清除的审核意见');
+  const detailRefresh = await holdResponse(teacher, '**/api/v1/admin/appeals?appeal_id=' + feedbackPath);
+  await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await detailRefresh.received;
+  assert.ok(await button(teacher, '确认结案').isDisabled());
+  assert.equal(await teacher.getByLabel('处理意见').inputValue(), '撤权后清除的审核意见');
+  await detailRefresh.release();
+  await shown(teacher.getByRole('button', { name: '确认结案', disabled: false }));
+
   const account = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
   const role = { account_id: account.id, role: 'reviewer' };
   await db.roleGrant.delete({ where: { account_id_role: role } });

@@ -12,7 +12,7 @@ import CredentialResetForm from './CredentialResetForm.vue';
 import AccountStatusForm from './AccountStatusForm.vue';
 import StaffAccountForm from './StaffAccountForm.vue';
 
-const props = defineProps<{ profile: Profile }>();
+const props = defineProps<{ profile: Profile; embeddedAccountId?: string }>();
 const technical = computed(() => props.profile.roles.includes('tech_admin'));
 const route = useRoute();
 const router = useRouter();
@@ -25,7 +25,7 @@ const clock = window.setInterval(() => { now.value = Date.now(); }, 1000);
 onUnmounted(() => { clearInterval(clock); serial++; });
 const busy = ref(false);
 const message = ref('');
-const detailId = computed(() => String(route.params.item ?? ''));
+const detailId = computed(() => String(props.embeddedAccountId ?? route.params.item ?? ''));
 let serial = 0;
 
 function reset() {
@@ -120,8 +120,8 @@ function saved(roles: AccountRoles, notice: string) {
 
 <template>
   <section class="lookup">
-    <RouterLink v-if="detailId" class="back-link" :to="{ path: studentsReturn ? '/manage/students' : '/manage/accounts', query: studentsReturn ? router.resolve(studentsReturn).query : route.query, state: { returnFocus: 'account-' + detailId } }">{{ studentsReturn ? '返回学生档案' : '返回账号查询' }}</RouterLink>
-    <div class="page-heading"><h1>账号与角色</h1></div>
+    <RouterLink v-if="detailId && !embeddedAccountId" class="back-link" :to="{ path: studentsReturn ? '/manage/students' : '/manage/accounts', query: studentsReturn ? router.resolve(studentsReturn).query : route.query, state: { returnFocus: 'account-' + detailId } }">{{ studentsReturn ? '返回学生档案' : '返回账号查询' }}</RouterLink>
+    <div v-if="!embeddedAccountId" class="page-heading"><h1>账号与角色</h1></div>
     <form v-if="!detailId" class="lookup-form" novalidate @submit.prevent="lookup()">
       <label for="student-lookup">{{ technical ? '登录账号' : '学生学号' }}</label>
       <p id="lookup-hint">{{ technical ? '可输入后台登录账号或十位学号' : '按完整十位学号查找，同名学生以学号区分' }}</p>

@@ -13,16 +13,19 @@ export type HourLedgerScope =
   | { type: 'admin_student_hours'; student_id: string };
 
 export interface HourLedgerFilters {
+  record_id?: string;
   from_date?: string;
   to_date?: string;
   include_history?: boolean;
 }
 
 export function hourLedgerFilters(query: Record<string, string>): HourLedgerFilters {
-  const { from_date, to_date, include_history } = query;
+  const { from_date, to_date, include_history, record_id } = query;
+  if (record_id !== undefined && (typeof record_id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(record_id)))
+    invalid('record_id', '记录编号无效');
   if (include_history !== undefined && include_history !== 'true' && include_history !== 'false')
     invalid('include_history', '历史筛选只接受 true 或 false');
-  return { from_date, to_date, include_history: include_history === 'true' };
+  return { from_date, to_date, record_id, include_history: include_history === 'true' };
 }
 
 // 导出作业查询和领取时，以当前请求身份重新核验账务范围。
@@ -112,7 +115,7 @@ export async function readHourLedgerWithScope(
   page?: ReturnType<typeof pagination>,
   consume?: (rows: HourView[]) => Promise<void>,
 ) {
-  const where = { ...scopeWhere, ...approvedOrigin, service_date: ledgerDateRange(filters),
+  const where = { ...scopeWhere, ...approvedOrigin, id: filters.record_id, service_date: ledgerDateRange(filters),
     ...(!filters.include_history && { status: 'current' }) };
   const read = (window: { skip?: number; take?: number; cursor?: { id: string } }) => tx.hourRecord.findMany({
     where, include: hourRecordInclude, ...window,

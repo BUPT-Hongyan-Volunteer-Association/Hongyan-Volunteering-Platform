@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import './notices.css';
-import { computed, ref } from 'vue';
+import { peopleHandoff } from '../registrations/people-handoff';
+import { computed, inject, ref, onScopeDispose, watch } from 'vue';
 import PublishNotice from './PublishNotice.vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, getCurrentGatheringNotice, listActivityNotices, listNoticeReceipts, type ExportInput } from '@hongyan/contracts';
@@ -31,7 +32,30 @@ const compose = computed(() => {
   return route.query.compose === 'gathering' ? 'gathering' : undefined;
 });
 const publishedId = ref('');
-function published(id: string) {
+const handoff = inject(peopleHandoff);
+const publishedStudents = ref<string[]>([]);
+const handoffError = ref(''), moving = ref(false);
+let mounted = true;
+onScopeDispose(() => { mounted = false; });
+watch(item, id => {
+  handoffError.value = '';
+  if (id !== publishedId.value) publishedStudents.value = [];
+});
+async function startAttendance() {
+  const id = item.value;
+  if (moving.value || props.writesPaused || !id || id !== publishedId.value) return;
+  moving.value = true; handoffError.value = '';
+  try {
+    await handoff?.open('attendance', publishedStudents.value, () => mounted && item.value === id);
+  } catch (reason) {
+    if (mounted && item.value === id) {
+      handoffError.value = reason instanceof Error ? reason.message : '未能读取接收人，请重试';
+      if (reason instanceof ApiError && [401,403,404].includes(reason.status ?? 0)) emit('denied');
+    }
+  } finally { moving.value = false; }
+}
+function published(id: string, selected: string[] = []) {
+  publishedStudents.value = selected;
   publishedId.value = id;
   void router.replace({ path: listPath.value + '/' + id, query: { page: route.query.page } });
 }
@@ -211,6 +235,9 @@ async function reloadReceipts() {
             {{ localDateTime(current.published_at) }} 发布 · 第 {{ current.information_version }} 版
           </div>
           <p class="notice-body">{{ current.body }}</p>
+          <button v-if="current.id === publishedId && publishedStudents.length" :disabled="moving || writesPaused"
+            @click="startAttendance">为本次指定接收人登记现场</button>
+          <p v-if="handoffError" role="alert">{{ handoffError }}</p>
           <h3>接收人回执</h3>
           <p v-if="receipts" class="receipt-summary">
             {{ isGatheringSource ? '本版首发接收' : '接收' }} {{ current.recipient_count }} 人 · 待跟进 {{ receipts.pending }} 人

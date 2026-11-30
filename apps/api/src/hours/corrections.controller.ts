@@ -55,10 +55,15 @@ export class HourCorrectionsController {
 
   @Get('hour-correction-groups/:id')
   async detail(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
-    const group = await this.db.hourCorrectionGroup.findFirst({
-      where: { id, activities: { every: { activity: managedScope(req.actor) } } },
-    });
-    return envelope(groupView(group ?? invisible()));
+    return this.db.$transaction(async tx => {
+      const group = await tx.hourCorrectionGroup.findFirst({
+        where: { id, activities: { every: { activity: managedScope(req.actor) } } },
+      }) ?? invisible();
+      const appeal = group.appeal_id && await tx.hourAppeal.findUnique({
+        where: { id: group.appeal_id }, select: { activity_id: true },
+      });
+      return envelope({ ...groupView(group), ...(appeal && { appeal_activity_id: appeal.activity_id }) });
+    }, { isolationLevel: 'RepeatableRead' });
   }
 
   @Post('hour-correction-groups/:id/withdraw') @HttpCode(200)

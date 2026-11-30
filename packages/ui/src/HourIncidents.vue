@@ -113,7 +113,7 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
       <p v-if="ruleError" role="alert">{{ ruleError }} <button @click="readRule()">重读资格规则</button></p>
       <p v-else role="status">{{ rule ?? '正在读取规则状态…' }}</p>
     </section>
-    <RouterLink v-if="appealId" class="back-link" :to="'/manage/appeals/' + appealId">返回异常申诉</RouterLink>
+    <RouterLink v-if="appealId" class="back-link" :to="{ path: '/manage/appeals/' + appealId, query: { appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status } }">返回异常申诉</RouterLink>
     <RouterLink v-else-if="incidentId" class="back-link" to="/manage/incidents">返回异常队列</RouterLink>
     <StatusFilter v-if="mode === 'admin' && !incidentId" label="异常状态" :model-value="status" :options="{ all: '全部', ...labels }"
       @update:model-value="router.push({ query: { ...route.query, status: $event === 'all' ? undefined : $event } })" />

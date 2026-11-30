@@ -166,6 +166,9 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const { items, total_hours } = await myDay(alice, day);
       assert.equal(total_hours, '2.0');
       assert.equal(items.length, 1);
+      const focused = '/me/hours?record_id=' + items[0].id;
+      assert.deepEqual(result(await alice.request(focused), 200).items.map(row => row.id), [items[0].id]);
+      assert.equal(result(await bob.request(focused), 200).total, 0);
       source = items[0];
       assert.equal(source.batch_id, pending.id);
       assert.equal(source.origin_schedule_revision, 1);
@@ -615,6 +618,8 @@ test('独立上报、核实申诉和关闭态资格', t => withFlowAccounts(t, a
     }), 201);
     assert.equal(result(await owner.request(reports), 200).total, 0);
     assert.equal(result(await owner.request(path + '/attendance/participants'), 200).total, 0);
+    assert.equal(result(await owner.request(pick + '&student_ids=' + randomUUID()), 200).total, 0);
+    assert.deepEqual(result(await owner.request(pick + '&student_ids=' + person.student.id), 200).items.map(row => row.student_id), [person.student.id]);
     assert.deepEqual(result(await owner.request(pick + '&q=' + person.student.student_no), 200).items.map(row => row.student_id),
       [person.student.id]);
     assert.equal(result(await owner.request('/organizer/activities/' + sample.id +
