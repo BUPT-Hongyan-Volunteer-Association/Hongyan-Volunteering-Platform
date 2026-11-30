@@ -13,7 +13,7 @@ export function pageNumber(raw: unknown) {
 export function usePageRead<T>(
   source: WatchSource | null,
   read: (signal: AbortSignal) => Promise<T>,
-  denied?: () => void,
+  denied?: (reason: unknown) => void,
   { keepPrevious = false } = {},
 ) {
   const data = shallowRef<T>(),
@@ -41,7 +41,7 @@ export function usePageRead<T>(
       if (!current.signal.aborted) {
         data.value = undefined;
         error.value = message(reason);
-        if (noAccess(reason)) denied?.();
+        if (noAccess(reason)) denied?.(reason);
       }
     } finally {
       if (!current.signal.aborted) loading.value = false;

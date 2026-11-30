@@ -9,6 +9,7 @@ import type { HourAppeal, Prisma } from '../generated/prisma/client.js';
 import { enqueueHourNotices, organizerFeedbackTypes } from './events.js';
 import { bindEvidence, evidenceFileView, withEvidenceFiles } from './evidence.js';
 import { approvedOrigin, approvedTitles } from './read-ledger.js';
+import type { SourceInfo } from './batch-data.js';
 import { dateText } from './ledger-data.js';
 import { beijingDay } from './values.js';
 
@@ -118,7 +119,60 @@ export async function createAppeal(tx: Tx, input: AppealInput, actor: Actor, now
   return (await appealViews(tx, [{ ...row, evidence_files }], true))[0];
 }
 
-async function resolutionFor(tx: Tx, appeal: HourAppeal, input: AppealDecision) {
+type ResolutionAction = AppealDecision['resolution_action'];
+type Source = { id: string; reviewed_at: Date | null; metadata?: unknown };
+function resolution(source: Source, ids: string[], text: string) {
+  const info = source.metadata as Partial<SourceInfo> | undefined;
+  const label = info ? [info.source_file_name ?? '单条撤销', info.batch_code ?? source.id].join(' · ')
+    : '修复组 ' + source.id.slice(0, 8);
+  return { id: source.id, label, reviewed_at: source.reviewed_at?.toISOString(), ids, text };
+}
+
+const batchFields = { id: true, reviewed_at: true, metadata: true } as const;
+const groupFields = { id: true, reviewed_at: true } as const;
+
+// Start from the affected ledger key or original record. Unrelated approved jobs never enter the page.
+export async function resolutionSources(tx: Tx, appeal: HourAppeal, action: ResolutionAction, origin: 'batch' | 'group') {
+  const student_id = appeal.student_id;
+  const missing = appeal.target_type === 'missing_hours' && action === 'add_missing_hours';
+  if (!missing && (appeal.target_type !== 'hours' || !appeal.target_id)) return [];
+  const original = !missing && await tx.hourRecord.findFirst({
+    where: { id: appeal.target_id!, student_id }, select: { id: true, status: true, voided_by_batch_id: true, voided_by_group_id: true },
+  });
+  if (!missing && !original) return [];
+  if (missing || (original && action === 'correct_hours' && origin === 'batch')) {
+    const where = missing ? { activity_id: appeal.activity_id, service_date: appeal.service_date }
+      : { supersedes_record_id: appeal.target_id! };
+    const records = await tx.hourRecord.findMany({
+      where: { ...where, student_id, status: 'current',
+        ...(origin === 'batch' ? { source_batch: { status: 'approved' } } : { source_group: { status: 'approved' } }) },
+      select: { id: true, hours: true, source_batch: { select: batchFields }, source_group: { select: groupFields } },
+    });
+    return records.map(r => resolution((origin === 'batch' ? r.source_batch : r.source_group)!, [r.id],
+      missing ? '本人 ' + r.hours.toFixed(1) + ' 小时已补记' : '本人时长已更正为 ' + r.hours.toFixed(1) + ' 小时'));
+  }
+  if (!original || original.status !== 'voided') return [];
+  if (action === 'void_hours' && origin === 'batch' && original.voided_by_batch_id) {
+    const batch = await tx.hourImportBatch.findFirst({
+      where: { id: original.voided_by_batch_id, status: 'approved' }, select: batchFields,
+    });
+    return batch ? [resolution(batch, [original.id], '本人错记时长已撤销')] : [];
+  }
+  if (action !== 'rekey_hours' || origin !== 'group' || !original.voided_by_group_id) return [];
+  const group = await tx.hourCorrectionGroup.findFirst({
+    where: { id: original.voided_by_group_id, status: 'approved' }, select: { ...groupFields, items: true },
+  });
+  if (!group) return [];
+  const pair = (group.items as unknown as HourRekeyItem[]).find(item => item.source_record.id === original.id);
+  if (!pair) return [];
+  if (pair.target_student_id !== student_id) return [resolution(group, [original.id], '本人错记时长已撤销')];
+  const target = pair.new_record_id && await tx.hourRecord.findFirst({
+    where: { id: pair.new_record_id, student_id, status: 'current', correction_group_id: group.id }, select: { id: true },
+  });
+  return target ? [resolution(group, [original.id, target.id], '本人错记时长已撤销，正确的服务记录已补记')] : [];
+}
+
+async function resolutionFor(tx: Tx, appeal: HourAppeal, input: AppealDecision): Promise<{ ids: string[]; text: string }> {
   const { resolution_action: action, correction_batch_id: batchId, correction_group_id: groupId } = input;
   if (input.decision !== 'resolved') {
     if (action !== 'none' || batchId || groupId) invalid('resolution_action', '受理和驳回无需关联处理结果');
@@ -132,41 +186,10 @@ async function resolutionFor(tx: Tx, appeal: HourAppeal, input: AppealDecision) 
     })) invalid('resolution_action', '请先由老师正式撤销该异常');
     return { ids: [], text: '本人现场异常已撤销。' + input.reason.trim() };
   }
-  const origin = batchId ? await tx.hourImportBatch.findFirst({ where: { id: batchId, status: 'approved' } })
-    : groupId ? await tx.hourCorrectionGroup.findFirst({ where: { id: groupId, status: 'approved' } }) : null;
-  if (!origin) invalid('resolution_action', '请选择已批准的处理结果');
-  if (appeal.target_type === 'missing_hours' && action === 'add_missing_hours') {
-    const current = await tx.hourRecord.findFirst({ where: {
-      student_id: appeal.student_id, activity_id: appeal.activity_id, service_date: appeal.service_date, status: 'current',
-      ...(batchId ? { batch_id: batchId } : { correction_group_id: groupId }),
-    } });
-    if (!current) invalid('resolution_action', '找不到由该批准生成的本人同活动同日期有效记录');
-    return { ids: [current.id], text: '本人 ' + current.hours.toFixed(1) + ' 小时已补记' };
-  }
-  if (appeal.target_type !== 'hours') invalid('resolution_action', '请选择与反馈类型匹配的处理方式');
-  const original = await tx.hourRecord.findFirst({
-    where: { id: appeal.target_id!, student_id: appeal.student_id },
-  }) ?? invisible();
-  if (batchId && action === 'correct_hours') {
-    const current = await tx.hourRecord.findFirst({ where: {
-      student_id: appeal.student_id, supersedes_record_id: original.id, batch_id: batchId, status: 'current',
-    } });
-    if (current) return { ids: [current.id], text: '本人时长已更正为 ' + current.hours.toFixed(1) + ' 小时' };
-  }
-  if (batchId && action === 'void_hours' && original.status === 'voided' && original.voided_by_batch_id === batchId)
-    return { ids: [original.id], text: '本人错记时长已撤销' };
-  if (groupId && action === 'rekey_hours' && 'items' in origin && original.status === 'voided' && original.voided_by_group_id === groupId) {
-    const item = (origin.items as unknown as HourRekeyItem[]).find((row) => row.source_record.id === original.id);
-    if (item?.target_student_id === appeal.student_id && item.new_record_id) {
-      const current = await tx.hourRecord.findFirst({ where: {
-        id: item.new_record_id, student_id: appeal.student_id, status: 'current', correction_group_id: groupId,
-      } });
-      if (!current) invalid('resolution_action', '修复目标已变化，请复核本人有效记录');
-      return { ids: [original.id, current.id], text: '本人错记时长已撤销，正确的服务记录已补记' };
-    }
-    if (item) return { ids: [original.id], text: '本人错记时长已撤销' };
-  }
-  return invalid('resolution_action', '所选结果尚未更正这条本人时长');
+  if (!batchId && !groupId) invalid('resolution_action', '请选择已批准的处理结果');
+  const sources = await resolutionSources(tx, appeal, action, batchId ? 'batch' : 'group');
+  return sources.find(source => source.id === (batchId ?? groupId))
+    ?? invalid('resolution_action', '所选结果尚未完成这条本人记录的处理，请复核');
 }
 
 export async function decideAppeal(tx: Tx, id: string, input: AppealDecision, actor: Actor) {
