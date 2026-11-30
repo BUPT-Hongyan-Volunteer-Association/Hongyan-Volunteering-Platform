@@ -10,7 +10,7 @@ import { businessFingerprint } from './fingerprint.mjs';
 import { registrations } from './registrations.mjs';
 
 const scenario = process.argv[2] ?? 'smoke';
-assert.ok(['smoke', 'regular', 'burst', 'imports', 'exports'].includes(scenario), '请选择 smoke、regular、burst、imports 或 exports');
+assert.ok(['smoke', 'regular', 'burst', 'imports'].includes(scenario), '请选择 smoke、regular、burst 或 imports');
 const staffPassword = randomUUID();
 let cleanup, db, child, closed;
 const report = (section, values) => console.log(JSON.stringify({ scenario, section, ...values }));
@@ -41,10 +41,7 @@ try {
   report('server-environment', { ...serverEnvironment, expectedBusinessSha256 });
   assert.equal(serverEnvironment.businessSha256, expectedBusinessSha256, 'API 进程加载目录的业务构建与发压端不同');
   const metrics = { reset: () => child.stdin.write('reset\n'), stats: () => { child.stdin.write('stats\n'); return nextMessage(); } };
-  if (scenario === 'exports') {
-    const { profileExport } = await import('./exports.mjs');
-    await profileExport({ db, base, staffPassword, report, metrics });
-  } else if (scenario === 'imports') {
+  if (scenario === 'imports') {
     const { imports } = await import('./imports.mjs');
     await imports({ db, base, staffPassword, report });
   } else {

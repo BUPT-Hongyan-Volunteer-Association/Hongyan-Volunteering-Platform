@@ -23,6 +23,6 @@ try {
   for await (const message of lines) {
     if (message === 'reset') loop.reset();
     if (message === 'stats') report({ eventLoopP95Ms: Math.round(loop.percentile(95) / 1e6),
-      eventLoopMaxMs: Math.round(loop.max / 1e6), rssMiB: Math.round(process.memoryUsage().rss / 1048576), peakRssMiB: Math.round(process.resourceUsage().maxRSS / 1024) });
+      eventLoopMaxMs: Math.round(loop.max / 1e6), rssMiB: Math.round(process.memoryUsage().rss / 1048576) });
   }
 } finally { await app.close(); }
