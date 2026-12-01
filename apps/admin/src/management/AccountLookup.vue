@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant } from '@hongyan/contracts';
+import { useFormSession } from '@hongyan/ui/formSession';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
@@ -27,13 +28,15 @@ onUnmounted(() => { clearInterval(clock); serial++; });
 const busy = ref(false);
 const message = ref('');
 const checking = ref(false), checkError = ref('');
+const { recover } = useFormSession();
+let needsSession = false;
 const detailId = computed(() => String(props.embeddedAccountId ?? route.params.item ?? ''));
 let serial = 0;
 
 function reset() {
   serial++;
   account.value = undefined;
-  checking.value = false;
+  checking.value = needsSession = false;
   checkError.value = '';
   managedRole.value = 'organizer';
   message.value = '';
@@ -82,17 +85,37 @@ function denied(id: string) {
   message.value = '没有找到可查看的账号';
 }
 
+function sessionMismatch(id: string) {
+  if (account.value?.account_id !== id) return;
+  needsSession = true;
+  void recheck();
+}
+
 async function recheck() {
   const target = account.value;
-  if (!target || props.embeddedAccountId) return;
+  if (!target) return;
   const current = ++serial;
   checking.value = true;
   checkError.value = '';
+  const restoring = needsSession;
   try {
+    if (restoring) {
+      const session = await recover();
+      if (current !== serial) return;
+      if (session === 'changed') { reset(); return; }
+      if (session === 'unavailable') {
+        checkError.value = '暂时无法核验会话，办理已暂停';
+        return;
+      }
+    }
     const { data } = await getAccount({ path: { id: target.account_id }, throwOnError: true });
     if (current !== serial || account.value?.account_id !== target.account_id) return;
     if (data.data.version >= account.value.version && data.data.roles_version >= account.value.roles_version)
       account.value = data.data;
+    if (restoring) {
+      needsSession = false;
+      message.value = '会话已恢复，请核对后重新提交';
+    }
   } catch (failure) {
     if (current !== serial) return;
     if (failure instanceof ApiError && [401, 403, 404].includes(failure.status ?? 0)) denied(target.account_id);
@@ -101,7 +124,7 @@ async function recheck() {
     if (current === serial) checking.value = false;
   }
 }
-onPageReturn(recheck);
+onPageReturn(() => { if (!checking.value && !props.embeddedAccountId) void recheck(); });
 
 watch([detailId, () => props.profile.account_id, technical], ([id]) => {
   reset();
@@ -166,7 +189,7 @@ function saved(roles: AccountRoles, notice: string) {
     <AccountDirectory :key="directoryRevision" v-if="technical && !detailId && !account" />
     <RouterLink v-if="!technical && !detailId" class="button onboard" to="/manage/imports">导入学生名单建档</RouterLink>
     <p role="status">{{ message || (account ? '已找到可查看的账号' : '') }}</p>
-    <button v-if="detailId && message" @click="lookup()">重新读取</button>
+    <button v-if="detailId && !account && message" @click="lookup()">重新读取</button>
     <p v-if="checkError" role="alert">{{ checkError }} <button @click="recheck">重新核对账号</button></p>
     <section v-if="account" :inert="checking || !!checkError" :aria-busy="checking" class="identity-card" aria-label="账号核对结果">
       <header class="section-heading"><h2>{{ account.display_name }}</h2><span class="state-chip">{{ account.status === 'active' ? '启用' : '停用' }}</span></header>
@@ -185,14 +208,14 @@ function saved(roles: AccountRoles, notice: string) {
         && !account.roles.some(g => g.role === 'reviewer' || g.role === 'tech_admin'))"
         :key="[account.account_id, account.roles_version, managedRole].join('/')" :role="technical ? managedRole : 'organizer'"
         :account="account" :now="now"
-        @saved="saved" @reload="lookup" @denied="denied" />
+        @saved="saved" @reload="lookup" @denied="denied" @session-mismatch="sessionMismatch" />
       <details :key="account.account_id + ':' + account.version" class="account-security">
         <summary>账号安全</summary>
         <div class="page-actions">
           <CredentialResetForm :account="account" :self="account.account_id === profile.account_id"
-            @saved="credentialChanged" @reload="lookup" @denied="denied" />
+            @saved="credentialChanged" @reload="lookup" @denied="denied" @session-mismatch="sessionMismatch" />
           <AccountStatusForm v-if="technical || account.student_id" :account="account" :self="account.account_id === profile.account_id"
-            @saved="statusSaved" @student-saved="studentStatusSaved" @reload="lookup" @denied="denied" />
+            @saved="statusSaved" @student-saved="studentStatusSaved" @reload="lookup" @denied="denied" @session-mismatch="sessionMismatch" />
         </div>
       </details>
     </section>

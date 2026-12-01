@@ -461,5 +461,76 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       assert.equal(await teacher.locator('.record-list-pane .entry-list a').count(), 20);
       assert.equal(await db.activityReview.count({ where: { status: 'pending' } }), 20);
     });
+    await t.test('账号办理遇到同人会话轮换保留意见并手动重试，目标失权清空表单', async () => {
+      // 两个标签共用会话 Cookie，各自持有页面启动时取到的写令牌。
+      const otherTab = await teacher.context().newPage();
+      const forms = [
+        { open: '授予负责人资格', save: '保存负责人资格', reason: '办理原因', target: numbers[0], suffix: '/roles' },
+        { open: '停用账号', save: '确认停用', reason: '办理原因', target: numbers[1], suffix: '/students/' },
+        { open: '重置登录凭证', save: '确认重置', reason: '重置原因', target: numbers[0], suffix: '/password-reset' },
+      ];
+      let current = password;
+      try {
+        await otherTab.goto(admin);
+        for (const form of forms) {
+          await teacher.goto(admin + '/manage/accounts');
+          await teacher.getByLabel('学生学号').fill(form.target);
+          await button(teacher, '查询账号').click();
+          if (form.reason === '重置原因' || form.open === '停用账号') await accountSecurity(teacher).click();
+          await button(teacher, form.open).click();
+          if (form.reason === '重置原因') await teacher.getByLabel('我已人工核验申请人本人，并核对上述账号').check();
+          const reason = teacher.getByLabel(form.reason), input = '核对并' + form.open;
+          await reason.fill(input);
+          const csrf = await otherTab.request.get(admin + '/api/v1/auth/csrf');
+          const next = 'T8' + randomUUID();
+          const change = await otherTab.request.post(admin + '/api/v1/auth/change-password', {
+            headers: { 'X-CSRF-Token': (await csrf.json()).data.csrf_token },
+            data: { current_password: current, new_password: next },
+          });
+          assert.equal(change.status(), 200);
+          current = next;
+          const interrupted = form.open === '停用账号';
+          if (interrupted) await teacher.route('**/api/v1/auth/csrf', route => route.abort(), { times: 1 });
+          const matches = r => r.method() !== 'GET' && new URL(r.url()).pathname.includes(form.suffix);
+          const attempts = [];
+          const observe = r => { if (matches(r)) attempts.push(r.headers()['idempotency-key']); };
+          teacher.on('request', observe);
+          try {
+            const stale = teacher.waitForResponse(r => matches(r.request()));
+            await button(teacher, form.save).click();
+            const refused = await stale;
+            assert.equal(refused.status(), 403);
+            assert.ok((await refused.json()).details.some(d => d.field === 'csrf_token'));
+            if (interrupted) {
+              await visible(teacher.getByRole('alert').filter({ hasText: '暂时无法核验会话' }));
+              assert.equal(await teacher.locator('.identity-card[inert]').count(), 1);
+              await button(teacher, '重新核对账号').click();
+            }
+            await visible(teacher.getByText('会话已恢复，请核对后重新提交', { exact: true }));
+            assert.equal(await reason.inputValue(), input);
+            assert.equal(attempts.length, 1);
+            const manual = teacher.waitForResponse(r => matches(r.request()));
+            await button(teacher, form.save).click();
+            assert.equal((await manual).ok(), true);
+            assert.ok(attempts[0]);
+            assert.deepEqual(attempts, [attempts[0], attempts[0]]);
+          } finally { teacher.off('request', observe); }
+        }
+      } finally { await otherTab.close(); }
+      await teacher.goto(admin + '/manage/accounts');
+      await teacher.getByLabel('学生学号').fill(numbers[0]);
+      await button(teacher, '查询账号').click();
+      await button(teacher, '收回负责人资格').click();
+      await teacher.getByLabel('办理原因').fill('此次办理已失去权限');
+      const target = await db.account.findUniqueOrThrow({ where: { username: numbers[0] } });
+      await db.roleGrant.create({ data: { account_id: target.id, role: 'reviewer' } });
+      try {
+        await button(teacher, '确认收回资格').click();
+        await visible(teacher.getByText('没有找到可查看的账号', { exact: true }));
+        assert.equal(await teacher.getByLabel('办理原因').count(), 0);
+      } finally {
+        await db.roleGrant.delete({ where: { account_id_role: { account_id: target.id, role: 'reviewer' } } });
+      }
+    });
   }, ['student', 'owner', 'helper', 'teacher', 'tech']);
 });

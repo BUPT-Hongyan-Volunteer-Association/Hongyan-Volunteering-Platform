@@ -3,10 +3,10 @@ import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import { beijingInput, beijingISO } from '@hongyan/ui/activityDisplay';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
 import { computed, nextTick, ref } from 'vue';
-import { ApiError, createCommand, setAccountRoles, type AccountRoles, type AccountSummary, type RoleReplacement } from '@hongyan/contracts';
+import { ApiError, isCsrfMismatch, createCommand, setAccountRoles, type AccountRoles, type AccountSummary, type RoleReplacement } from '@hongyan/contracts';
 
 const props = defineProps<{ account: AccountSummary; now: number; role: 'organizer' | 'reviewer' | 'tech_admin' }>();
-const emit = defineEmits<{ saved: [AccountRoles, string]; reload: []; denied: [id: string] }>();
+const emit = defineEmits<{ saved: [AccountRoles, string]; reload: []; denied: [id: string]; sessionMismatch: [id: string] }>();
 const command = createCommand();
 const editing = ref<'grant' | 'remove'>();
 const term = ref<'permanent' | 'limited'>('permanent'), end = ref(''), reason = ref('');
@@ -43,6 +43,7 @@ async function discard() {
 
 async function submit() {
   if (!editing.value || busy.value || stale.value) return;
+  const id = props.account.account_id;
   const removing = editing.value === 'remove';
   const body: RoleReplacement = { expected_version: props.account.roles_version,
     reason: reason.value.trim(), roles: props.account.roles.filter(grant => grant.role !== props.role) };
@@ -55,15 +56,16 @@ async function submit() {
   busy.value = true;
   error.value = '';
   try {
-    const { data } = await setAccountRoles({ path: { id: props.account.account_id }, body,
-      headers: command.headers('set_account_roles', props.account.account_id, body), throwOnError: true });
+    const { data } = await setAccountRoles({ path: { id }, body,
+      headers: command.headers('set_account_roles', id, body), throwOnError: true });
     command.confirmed();
     editing.value = undefined;
     emit('saved', data.data, props.role === 'organizer' && props.account.student_id
       ? (removing ? '已收回负责人资格，学生身份保留' : '负责人资格已保存，本次操作不会分配活动')
       : title.value + (removing ? '已收回' : '已保存'));
   } catch (failure) {
-    if (failure instanceof ApiError && [401, 403, 404].includes(failure.status ?? 0)) { emit('denied', props.account.account_id); return; }
+    if (isCsrfMismatch(failure)) { emit('sessionMismatch', id); return; }
+    if (failure instanceof ApiError && [401, 403, 404].includes(failure.status ?? 0)) { emit('denied', id); return; }
     stale.value = failure instanceof ApiError && failure.body?.code === 'version_conflict';
     error.value = stale.value ? '资料或权限已变化，请重新核对后再办理'
       : failure instanceof ApiError && failure.status ? failure.message : '结果未确认，可用相同内容重试';
