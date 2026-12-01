@@ -15,6 +15,7 @@ export type HourLedgerScope =
 export interface HourLedgerFilters {
   record_id?: string;
   source_id?: string;
+  activity_id?: string;
   from_date?: string;
   to_date?: string;
   include_history?: boolean;
@@ -120,7 +121,9 @@ export async function readHourLedgerWithScope(
   page?: ReturnType<typeof pagination>,
   consume?: (rows: HourView[]) => Promise<void>,
 ) {
-  const where = { ...scopeWhere, ...approvedOrigin, id: filters.record_id, ...(filters.source_id && { AND: ledgerSource(filters.source_id) }), service_date: ledgerDateRange(filters),
+  const where = { ...scopeWhere, ...approvedOrigin, id: filters.record_id, service_date: ledgerDateRange(filters),
+    ...(filters.activity_id && { AND: { activity_id: filters.activity_id,
+      ...(filters.source_id && ledgerSource(filters.source_id)) } }),
     ...(!filters.include_history && { status: 'current' }) };
   const read = (window: { skip?: number; take?: number; cursor?: { id: string } }) => tx.hourRecord.findMany({
     where, include: hourRecordInclude, ...window,

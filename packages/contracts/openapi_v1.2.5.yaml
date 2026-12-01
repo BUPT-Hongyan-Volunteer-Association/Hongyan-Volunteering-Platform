@@ -3316,9 +3316,13 @@ paths:
       - student
       - organizer
       parameters:
+      - name: activity_id
+        in: query
+        description: 限定本人台账的活动，可与来源批次或修复组组合定位。
+        schema: {type: string, format: uuid}
       - name: source_id
         in: query
-        description: 限定本人台账的原始或撤销来源批次、修复组。
+        description: 限定本人台账的原始或撤销来源批次、修复组。提供此参数时必须同时指定 activity_id。
         schema: {type: string, format: uuid}
       - name: record_id
         in: query

@@ -29,9 +29,15 @@ export class HourLedgerController {
   private async read(req: SessionRequest, query: QueryValues, scope: HourLedgerScope) {
     const page = pagination(query);
     const filters = hourLedgerFilters(query);
-    if (scope.type === 'my_hours' && query.source_id !== undefined) {
-      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(query.source_id)) invalid('source_id', '来源编号无效');
-      filters.source_id = query.source_id;
+    if (scope.type === 'my_hours') {
+      if (query.source_id !== undefined && query.activity_id === undefined) invalid('activity_id', '查看来源记录须指定活动');
+      for (const field of ['source_id', 'activity_id'] as const) {
+        const value = query[field];
+        if (value === undefined) continue;
+        if (typeof value !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value))
+          invalid(field, '编号无效');
+        filters[field] = value;
+      }
     }
     const result = await this.db.$transaction(
       (tx) => readHourLedger(tx, req.actor, scope, filters, page), { isolationLevel: 'RepeatableRead' },

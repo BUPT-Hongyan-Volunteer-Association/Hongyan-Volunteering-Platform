@@ -75,17 +75,17 @@ const {
   () => JSON.stringify([activity.value, page.value, search.value, range.value]),
   async (signal) => {
     listDenied.value = false;
-    const filter = range.value, q = search.value.trim(), global = !q && !activity.value;
+    const filter = range.value, q = search.value.trim(), activityId = activity.value, global = !q && !activityId;
     const { data } = await listMyNotices({
       query: {
-        activity_id: activity.value, page: page.value, page_size: 10, q: q || undefined,
+        activity_id: activityId, page: page.value, page_size: 10, q: q || undefined,
         unread_only: filter === 'unread' || undefined,
         unacknowledged_only: filter === 'pending' || undefined,
         with_counts: true,
       },
       signal, throwOnError: true,
     });
-    return { ...data.data, filter, q, global };
+    return { ...data.data, filter, q, global, activityId };
   },
   revokeInbox, { keepPrevious: true },
 );
@@ -213,7 +213,7 @@ onUnmounted(() => {
       <template #list>
         <div class="inbox-tools">
           <div v-if="activity" class="page-actions">
-            <span>仅看{{ listing?.filter_activity_title ? '「' + listing.filter_activity_title + '」的通知' : '此活动的通知' }}</span>
+            <span>仅看{{ listing?.activityId === activity && listing.filter_activity_title ? '「' + listing.filter_activity_title + '」的通知' : '此活动的通知' }}</span>
             <RouterLink class="button compact" :to="{ path: '/notices', query: { ...route.query, activity_id: undefined, page: undefined } }">查看所有活动通知</RouterLink>
           </div>
           <nav class="section-nav" aria-label="通知筛选">
@@ -342,7 +342,7 @@ onUnmounted(() => {
             >
             <RouterLink v-for="target in selected.result_targets" :key="target.kind" class="button"
               :to="target.kind === 'appeal' ? '/mine/feedback/' + target.id
-                : target.kind === 'hours' ? { path: '/mine/hours', query: { source_id: target.id, include_history: 'true' } }
+                : target.kind === 'hours' ? { path: '/mine/hours', query: { source_id: target.id, activity_id: selected.activity_id, include_history: 'true' } }
                   : { path: '/mine/feedback', query: target.kind === 'incident' ? { incident_id: target.id } : { source_batch_id: target.id } }">
               {{ target.kind === 'appeal' ? '查看这条反馈' : target.kind === 'hours' ? '查看本次时长记录' : '查看相关异常记录' }}
             </RouterLink>
