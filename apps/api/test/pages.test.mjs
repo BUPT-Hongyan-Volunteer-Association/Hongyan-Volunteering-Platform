@@ -2140,7 +2140,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(owner.getByText('已送审，内容已冻结', { exact: true }));
       await student.goto(web + '/activities/' + weekly.id);
       await visible(student.getByRole('heading', { name: content.title, exact: true }));
-      await visible(student.getByText('每周六 14:00–16:00', { exact: true }));
+      await visible(student.getByText('每周六 14:00–16:00（北京时间）', { exact: true }));
       assert.equal(await student.getByRole('heading', { name: '停办与调期' }).count(), 0);
       const review = await db.activityReview.findFirstOrThrow({ where: { activity_id: weekly.id, status: 'pending' } });
       await teacher.goto(admin + '/reviews/' + review.id);
