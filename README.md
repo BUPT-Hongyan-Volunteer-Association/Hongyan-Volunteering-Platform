@@ -41,7 +41,7 @@
 
 可直接用浏览器访问前端。Safari 手动登录时，启动前为两个前端设置 `HY_LOCAL_HTTPS=1`，通过 HTTPS 访问。多角色体验可运行 `pnpm demo:open` 并打开 `http://127.0.0.1:5180`。身份选择页为各账号打开独立窗口。体验账号自行改密后，直接打开对应前端，使用新密码登录。
 
-macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，双击 [一键启动.command](一键启动.command)。脚本复用已就绪的服务，每次新启动 API 前重新生成接口和 Prisma 客户端，并向开发库应用待执行的迁移。
+macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，双击 [一键启动.command](一键启动.command)。更新代码后再次双击即可。脚本核对正在运行的本仓库 API 与当前源码、接口契约和数据库迁移，版本一致时复用。需要重启时会重新生成接口和 Prisma 客户端，并向开发库应用待执行的迁移。
 
 ### 数据库基线
 

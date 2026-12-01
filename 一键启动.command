@@ -1,10 +1,14 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-if [[ -f .local/env.sh ]]; then source .local/env.sh; fi
 umask 077
 mkdir -p .local/start-logs
+# Concurrent double-clicks must not regenerate clients or restart the same API twice.
+if [[ "${1:-}" != --locked ]]; then
+  exec /usr/bin/lockf -k .local/start-logs/launcher.lock /bin/bash "./${0##*/}" --locked
+fi
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+if [[ -f .local/env.sh ]]; then source .local/env.sh; fi
 fail() { echo "$1" >&2; if [[ -t 0 ]]; then read -r -p "按回车关闭" || true; fi; exit 1; }
 command -v pnpm >/dev/null || fail "未找到 pnpm，请按 README 配置本地开发环境"
 [[ -f apps/api/.env ]] || fail "缺少数据库配置 apps/api/.env，请按 README 完成首次初始化"
@@ -38,6 +42,7 @@ start_frontend() {
 }
 start() {
   local task="$1" port="$2" url="$3" marker="$4" log=".local/start-logs/${1/:/-}.log"
+  shift 4
   if ready "$url" "$marker"; then echo "$task 已就绪"; return; fi
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
     echo "等待端口 $port 上的服务完成启动…"
@@ -55,7 +60,7 @@ start() {
     done
   fi
   echo "正在启动 $task …"
-  nohup pnpm "$task" </dev/null >"$log" 2>&1 &
+  nohup pnpm "$task" "$@" </dev/null >"$log" 2>&1 &
   local pid=$!
   for ((i=0;i<90;i++)); do
     if ready "$url" "$marker"; then return; fi
@@ -64,7 +69,44 @@ start() {
   done
   fail "$task 启动失败，请查看 $PWD/${log}"
 }
-start dev:api 3000 http://127.0.0.1:3000/api/v1/auth/csrf csrf_token
+api_build_id() (
+  set -o pipefail
+  # Hash build inputs, including local edits. Generated files are recreated on startup.
+  find apps/api/src apps/api/prisma apps/api/{package.json,prisma.config.ts,tsconfig.json} \
+    packages/contracts/{src,*.yaml,package.json} config/tsconfig.base.json \
+    package.json pnpm-lock.yaml pnpm-workspace.yaml \
+    -type d -name generated -prune -o -type f -exec shasum -a 256 {} + |
+    LC_ALL=C sort | shasum -a 256 | cut -d ' ' -f 1
+)
+api_process_command() {
+  local pid="$1" cwd cmd pattern='(^|/)node --env-file=\.env dist/main\.js( --local-build=[0-9a-f]{64})?$'
+  cwd=$(lsof -a -p "$pid" -d cwd -Fn | sed -n 's/^n//p')
+  cmd=$(ps -ww -p "$pid" -o command=) || return 1
+  [[ "$cwd" == "$(pwd -P)/apps/api" && "$cmd" =~ $pattern ]] || return 1
+  printf '%s\n' "$cmd"
+}
+start_api() {
+  local build pid cmd i
+  build=$(api_build_id) || fail "无法核对 API 源码与契约"
+  pid=$(lsof -nP -tiTCP:3000 -sTCP:LISTEN || true)
+  if [[ -n "$pid" ]]; then
+    cmd=$(api_process_command "$pid") || fail "端口 3000 由其他进程占用，请核对后重新启动"
+    if [[ "$cmd" != *" --local-build=$build" ]]; then
+      echo "正在重启本仓库的 API 以加载当前源码和接口契约…"
+      kill -TERM "$pid"
+      for ((i=0;i<100;i++)); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.2
+      done
+      if kill -0 "$pid" 2>/dev/null; then fail "旧 API 尚未退出，请查看 .local/start-logs/dev-api.log"; fi
+    fi
+  fi
+  start dev:api 3000 http://127.0.0.1:3000/api/v1/auth/csrf csrf_token "--local-build=$build"
+  pid=$(lsof -nP -tiTCP:3000 -sTCP:LISTEN) || fail "API 启动后没有监听端口 3000"
+  [[ "$(api_process_command "$pid")" == *" --local-build=$build" ]] ||
+    fail "端口 3000 上的 API 与当前仓库版本不符"
+}
+start_api
 start_frontend web 5173
 start_frontend admin 5174
 start demo:open 5180 http://127.0.0.1:5180/ 选择测试身份
