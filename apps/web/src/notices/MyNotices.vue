@@ -87,7 +87,7 @@ const {
     });
     return { ...data.data, filter, q, global };
   },
-  () => { listDenied.value = true; clearDetail(); }, { keepPrevious: true },
+  revokeInbox, { keepPrevious: true },
 );
 const attention = computed(() => listDenied.value ? { attention: 0 }
   : listing.value?.global ? listing.value.inbox_counts : undefined);
@@ -191,6 +191,7 @@ function revokeInbox() {
   clearDetail();
   feedback.value = '';
   listError.value = '当前身份无法读取通知';
+  if (item.value) detailError.value = listError.value;
 }
 onPageReturn(focus);
 onMounted(() => {
