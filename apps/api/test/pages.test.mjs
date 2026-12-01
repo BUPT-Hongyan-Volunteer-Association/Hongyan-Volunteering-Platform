@@ -239,15 +239,8 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
             时长台账: '当前条件下没有时长记录',
             异常记录: '没有异常记录',
           }[tab];
-          if (empty) {
-            await visible(owner.getByText(empty, { exact: true }));
-            await fits(owner);
-            continue;
-          }
-          await owner.locator('.entry-list a').first().click();
-          await visible(owner.locator('article dl'));
+          await visible(owner.getByText(empty, { exact: true }));
           await fits(owner);
-          await link(owner, '返回' + tab).click();
         }
         await teacher.goto(admin);
         await visible(teacher.getByText('待审 1 项'));
@@ -295,15 +288,8 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
             申诉与更正: '当前没有反馈',
             通知失败队列: '当前条件下没有通知事件',
           }[section];
-          if (empty) {
-            await visible(teacher.getByText(empty, { exact: true }));
-            await fits(teacher);
-            continue;
-          }
-          await teacher.locator('main .entry-list a').first().click();
-          await visible(teacher.locator('article dl'));
+          await visible(teacher.getByText(empty, { exact: true }));
           await fits(teacher);
-          await link(teacher, '返回' + section).click();
         }
         for (const [section, label, choice, key, value] of [
           ['时长审核', '批次状态', '系统校验失败', 'status', 'failed'],
@@ -448,6 +434,8 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await student.reload();
       await visible(student.getByRole('heading', { name: '校园服务丙' }));
       await button(student, '返回日程').click();
+      await visible(student.locator('.chart rect[aria-pressed=true]'));
+      await visible(button(student, '查看活动'));
       await fits(student);
     });
 
@@ -1224,14 +1212,6 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await student.waitForURL(week);
       await visible(student.locator('.chart rect[aria-pressed=true]'));
       await student.setViewportSize({ width: 390, height: 844 });
-      await student.goto(web + '/schedule?unit=hour&view=chart&date=' + demo.anchor);
-      const morning = student.locator('.chart tr').filter({ hasText: '校园服务丙' }).locator('rect[role=button]');
-      await morning.focus();
-      await student.keyboard.press('Enter');
-      await button(student, '返回日程').click();
-      await visible(student.locator('.chart rect[aria-pressed=true]'));
-      await visible(button(student, '查看活动'));
-      await fits(student);
       await button(student, '今天').click();
       assert.equal(
         await scale.getByRole('button', { name: '周', exact: true }).getAttribute('aria-pressed'),

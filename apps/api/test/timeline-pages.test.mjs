@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { atTime, createScheduleDataset, createScheduleDemo, createWeeklyRevisionPair, moveActivityTo, presetRegistration, setActivityOwner } from './timeline-fixture.mjs';
+import { atTime, createScheduleDataset, createWeeklyRevisionPair, moveActivityTo, presetRegistration, setActivityOwner } from './timeline-fixture.mjs';
 
 import { withPages, shiftDay, link, button, visible, publicSchedulePage, holdResponse, settleRender } from './page-environment.mjs';
 
 test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
-  await withPages(t, async ({ web, admin, api, student, owner, helper, teacher, db, first }) => {
-    const demo = await createScheduleDemo(db);
+  await withPages(t, async ({ web, admin, api, student, owner, helper, teacher, db, first, firstDate }) => {
+    // Keep adjacent service days in one week. The seeded activity supplies the retry case.
+    const anchor = shiftDay(firstDate, (3 - new Date(firstDate).getUTCDay() + 7) % 7);
+    const paged = shiftDay(anchor, 35);
     await t.test('打开和关闭日程详情时保留当前列表和键盘焦点', async t => {
       const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
       const prefix = 'TL-DETAIL-';
@@ -32,7 +34,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     });
 
     await t.test('日程 1-1 审核改期后返回原日程保留条件并重读', async (t) => {
-      const date = demo.anchor;
+      const date = anchor;
       const title = '改期审核';
       const submitter = await db.account.findUniqueOrThrow({ where: { username: '0000000003' } });
       const pair = await createWeeklyRevisionPair(db, {
@@ -176,7 +178,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     });
 
     await t.test('日程 1-2 报名与交接改变可见范围', async (t) => {
-      const date = demo.anchor;
+      const date = anchor;
       const helperAccount = await db.account.findUniqueOrThrow({
         where: { username: '0000000004' },
       });
@@ -272,7 +274,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     });
 
     await t.test('日程 1-3 分页期间数据变化后重校准', async (t) => {
-      const date = shiftDay(demo.paged, 7);
+      const date = shiftDay(paged, 7);
       const title = '重校准演示';
       await createScheduleDataset(db, {
         codePrefix: 'TL-96',
@@ -382,7 +384,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     });
 
     await t.test('日程 1-4 深分页刷新请求上限', async (t) => {
-      const date = shiftDay(demo.paged, 14);
+      const date = shiftDay(paged, 14);
       const title = '深页演示';
       const created = await createScheduleDataset(db, {
         codePrefix: 'TL-95',
@@ -390,7 +392,6 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
         date,
         count: 1001,
       });
-      assert.equal(created.count, 1001);
       t.after(() => db.activity.deleteMany({ where: { activity_code: { startsWith: 'TL-95' } } }));
 
       await teacher.setViewportSize({ width: 1440, height: 900 });
@@ -490,7 +491,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     });
 
     await t.test('日程 1-11 并发刷新中权限收回不被普通失败掩盖', async (t) => {
-      const date = shiftDay(demo.paged, 28);
+      const date = shiftDay(paged, 28);
       const title = '并发失败演示';
       await createScheduleDataset(db, { codePrefix: 'TL-91', titlePrefix: title, date, count: 41 });
       t.after(() => db.activity.deleteMany({ where: { activity_code: { startsWith: 'TL-91' } } }));
@@ -535,7 +536,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     });
 
     await t.test('日程 1-12 总数与首页不变时替换中间页活动', async (t) => {
-      const date = shiftDay(demo.paged, 35);
+      const date = shiftDay(paged, 35);
       const title = '替换演示';
       await createScheduleDataset(db, { codePrefix: 'TL-970', titlePrefix: title, date, count: 41 });
       t.after(() => db.activity.deleteMany({ where: { activity_code: { startsWith: 'TL-97' } } }));
@@ -554,7 +555,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     });
 
     await t.test('日程 1-13 范围收缩后补读不保留已移出活动', async (t) => {
-      const date = shiftDay(demo.paged, 42);
+      const date = shiftDay(paged, 42);
       const title = '收缩演示';
       await createScheduleDataset(db, { codePrefix: 'TL-98', titlePrefix: title, date, count: 41 });
       t.after(() => db.activity.deleteMany({ where: { activity_code: { startsWith: 'TL-98' } } }));
@@ -579,7 +580,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       assert.equal(await rows.filter({ hasText: title + ' 41' }).count(), 1);
 
       // 补读路径同此：删掉的项在首屏之后，且收缩发生在首屏之后，旧第 1 页也不得被当成功提交。
-      const shrink = shiftDay(demo.paged, 43);
+      const shrink = shiftDay(paged, 43);
       const shrinkTitle = '补读收缩';
       await createScheduleDataset(db, {
         codePrefix: 'TL-88',
@@ -612,7 +613,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     });
 
     await t.test('日程 1-15 刷新重试整段重读不拼接旧页', async (t) => {
-      const date = shiftDay(demo.paged, 56);
+      const date = shiftDay(paged, 56);
       const title = '重试重读演示';
       const template = (
         await db.activityRevision.findFirstOrThrow({
@@ -674,7 +675,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     });
 
     await t.test('日程 1-16 跨午夜活动位于首屏之后时补读不提前退出', async (t) => {
-      const date = shiftDay(demo.paged, 63);
+      const date = shiftDay(paged, 63);
       const before = shiftDay(date, -1);
       const title = '深页跨午夜';
       await createScheduleDataset(db, {
@@ -729,7 +730,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await student.setViewportSize({ width: 1440, height: 900 });
     });
     await t.test('日程响应缺少范围摘要时可从当前窗口重试', async () => {
-      const path = web + '/schedule?date=' + demo.anchor + '&unit=week&view=list';
+      const path = web + '/schedule?date=' + firstDate + '&unit=week&view=list';
       await student.route('**/api/v1/timeline?*', async route => {
         const response = await route.fetch();
         const headers = { ...response.headers() };

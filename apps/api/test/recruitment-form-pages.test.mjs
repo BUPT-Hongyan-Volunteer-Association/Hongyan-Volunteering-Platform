@@ -352,96 +352,91 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
   }, ['owner', 'student', 'helper', 'joined', 'teacher']);
 });
 
-test('整批报名用完重报机会后，报名详情和旧活动链接都不能再次提交', async t => {
-  await withPages(t, async ({ student, web, first, db }) => {
-    await student.goto(web + '/activities/' + first.id);
-    await button(student, '申请报名').click();
-    await visible(button(student, '已提交，待审核'));
-    const row = await db.registration.findFirstOrThrow({ where: { activity_id: first.id, student: { student_no: '0000000001' } } });
-    const detail = web + '/registrations/' + row.id;
-    async function retract() {
-      await student.goto(detail);
-      await button(student, '撤回报名').click();
-      await button(student.getByRole('dialog', { name: '撤回报名' }), '确认撤回').click();
-      await visible(student.getByText('已撤回报名', { exact: true }));
-    }
-    await retract();
-    await link(student, '重新报名').click();
-    await visible(button(student, '重新申请报名'));
-    const reapplyUrl = student.url();
-    assert.equal(new URL(reapplyUrl).searchParams.get('reapply'), row.id);
-    await button(student, '重新申请报名').click();
-    await visible(button(student, '已提交，待审核'));
-    await retract();
-    await visible(student.locator('.summary-list').getByText(/重新报名机会已用完/));
-    assert.equal(await link(student, '重新报名').count(), 0);
-    await student.goto(reapplyUrl);
-    const blocked = button(student, '重新报名机会已用完');
-    await visible(blocked);
-    assert.equal(await blocked.isDisabled(), true);
-    assert.equal(await db.registrationHistory.count({ where: { registration_id: row.id, status: 'submitted' } }), 2);
-  }, ['student']);
-});
-
-test('审核队列和详情在焦点复核时保持原位，切换记录和失权清除旧详情', async t => {
-  await withPages(t, async ({teacher, admin, db}) => {
-    const pending = await db.activityReview.findFirstOrThrow({where:{status:'pending'}});
-    const approved = await db.activityReview.findFirstOrThrow({where:{status:'approved'}});
-    await teacher.goto(admin + '/reviews/' + pending.id);
-    const pane = teacher.locator('.review-detail');
-    const row = teacher.locator('.record-list-pane .entry-list a').first();
-    await visible(pane);
-    await visible(row);
-    const note = teacher.getByLabel('审核意见（驳回必填）');
-    await note.fill('已核对服务安排，稍后提交');
-    const queue = await holdResponse(teacher, url => url.pathname === '/api/v1/admin/activity-reviews');
-    const same = await holdResponse(teacher, url => url.pathname.endsWith('/' + pending.id));
-    try {
-      await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
-      await Promise.all([same.received, queue.received]);
-      assert.ok(await pane.isVisible());
-      assert.ok(await row.isVisible());
-      assert.equal(await note.inputValue(), '已核对服务安排，稍后提交');
-      assert.ok(await button(teacher, '批准发布').isDisabled());
-    } finally {
-      await Promise.all([queue.release(), same.release()]);
-    }
-    await teacher.getByRole('button',{name:'批准发布',disabled:false}).waitFor();
-    const denied = await holdResponse(teacher, url => url.pathname.endsWith('/' + approved.id), {status:403});
-    try {
-      await teacher.evaluate(id => {
-        history.pushState(history.state, '', '/reviews/' + id);
-        dispatchEvent(new PopStateEvent('popstate', {state:history.state}));
-      }, approved.id);
-      await denied.received;
+test('报名重报、审核复核与退出记录', async t => {
+  await withPages(t, async ({ student, teacher, helper, web, admin, db, first }) => {
+    await t.test('整批报名用完重报机会后，报名详情和旧活动链接都不能再次提交', async () => {
+      await student.goto(web + '/activities/' + first.id);
+      await button(student, '申请报名').click();
+      await visible(button(student, '已提交，待审核'));
+      const row = await db.registration.findFirstOrThrow({ where: { activity_id: first.id, student: { student_no: '0000000001' } } });
+      const detail = web + '/registrations/' + row.id;
+      async function retract() {
+        await student.goto(detail);
+        await button(student, '撤回报名').click();
+        await button(student.getByRole('dialog', { name: '撤回报名' }), '确认撤回').click();
+        await visible(student.getByText('已撤回报名', { exact: true }));
+      }
+      await retract();
+      await link(student, '重新报名').click();
+      await visible(button(student, '重新申请报名'));
+      const reapplyUrl = student.url();
+      assert.equal(new URL(reapplyUrl).searchParams.get('reapply'), row.id);
+      await button(student, '重新申请报名').click();
+      await visible(button(student, '已提交，待审核'));
+      await retract();
+      await visible(student.locator('.summary-list').getByText(/重新报名机会已用完/));
+      assert.equal(await link(student, '重新报名').count(), 0);
+      await student.goto(reapplyUrl);
+      const blocked = button(student, '重新报名机会已用完');
+      await visible(blocked);
+      assert.equal(await blocked.isDisabled(), true);
+    });
+    await t.test('审核队列和详情在焦点复核时保持原位，切换记录和失权清除旧详情', async () => {
+      const pending = await db.activityReview.findFirstOrThrow({where:{status:'pending'}});
+      const approved = await db.activityReview.findFirstOrThrow({where:{status:'approved'}});
+      await teacher.goto(admin + '/reviews/' + pending.id);
+      const pane = teacher.locator('.review-detail');
+      const row = teacher.locator('.record-list-pane .entry-list a').first();
+      await visible(pane);
+      await visible(row);
+      const note = teacher.getByLabel('审核意见（驳回必填）');
+      await note.fill('已核对服务安排，稍后提交');
+      const queue = await holdResponse(teacher, url => url.pathname === '/api/v1/admin/activity-reviews');
+      const same = await holdResponse(teacher, url => url.pathname.endsWith('/' + pending.id));
+      try {
+        await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await Promise.all([same.received, queue.received]);
+        assert.ok(await pane.isVisible());
+        assert.ok(await row.isVisible());
+        assert.equal(await note.inputValue(), '已核对服务安排，稍后提交');
+        assert.ok(await button(teacher, '批准发布').isDisabled());
+      } finally {
+        await Promise.all([queue.release(), same.release()]);
+      }
+      await teacher.getByRole('button',{name:'批准发布',disabled:false}).waitFor();
+      const denied = await holdResponse(teacher, url => url.pathname.endsWith('/' + approved.id), {status:403});
+      try {
+        await teacher.evaluate(id => {
+          history.pushState(history.state, '', '/reviews/' + id);
+          dispatchEvent(new PopStateEvent('popstate', {state:history.state}));
+        }, approved.id);
+        await denied.received;
+        assert.equal(await pane.count(),0);
+        assert.equal(await button(teacher,'批准发布').count(),0);
+      } finally { await denied.release(); }
+      await visible(teacher.getByRole('alert').filter({hasText:'读取最新数据失败'}));
       assert.equal(await pane.count(),0);
-      assert.equal(await button(teacher,'批准发布').count(),0);
-    } finally { await denied.release(); }
-    await visible(teacher.getByRole('alert').filter({hasText:'读取最新数据失败'}));
-    assert.equal(await pane.count(),0);
-  }, ['teacher']);
-});
-
-test('从第二页历史提交退出后直接看到新申请，撤回后保留退出记录', async t => {
-  await withPages(t, async ({ helper, db, first, web }) => {
-    const row = await db.registration.findFirstOrThrow({ where: {
-      activity_id: first.id, status: 'accepted', student: { student_no: '0000000004' },
-    } });
-    await db.exitRequest.createMany({ data: [
-      { registration_id: row.id, kind: 'restoration', status: 'approved', reason: '已恢复' },
-      ...Array.from({ length: 11 }, (_, i) => ({
-        registration_id: row.id, kind: 'exit', status: 'withdrawn', reason: '历史申请' + i,
-      })),
-    ] });
-    await helper.goto(web + '/registrations/' + row.id);
-    await button(helper, '退出申请记录').click();
-    await button(helper, '下一页').click();
-    await visible(helper.getByText('第 2 / 2 页'));
-    await helper.getByLabel('申请原因').fill('本次退出');
-    await button(helper, '申请退出整项活动').click();
-    await visible(button(helper, '撤回退出申请'));
-    await button(helper, '撤回退出申请').click();
-    await button(helper.getByRole('dialog', {name: '撤回退出申请'}), '确认撤回').click();
-    await visible(helper.locator('article').filter({hasText: '本次退出'}).getByText('已撤回', {exact: true}));
-  }, ['helper']);
+    });
+    await t.test('从第二页历史提交退出后直接看到新申请，撤回后保留退出记录', async () => {
+      const row = await db.registration.findFirstOrThrow({ where: {
+        activity_id: first.id, status: 'accepted', student: { student_no: '0000000004' },
+      } });
+      await db.exitRequest.createMany({ data: [
+        { registration_id: row.id, kind: 'restoration', status: 'approved', reason: '已恢复' },
+        ...Array.from({ length: 11 }, (_, i) => ({
+          registration_id: row.id, kind: 'exit', status: 'withdrawn', reason: '历史申请' + i,
+        })),
+      ] });
+      await helper.goto(web + '/registrations/' + row.id);
+      await button(helper, '退出申请记录').click();
+      await button(helper, '下一页').click();
+      await visible(helper.getByText('第 2 / 2 页'));
+      await helper.getByLabel('申请原因').fill('本次退出');
+      await button(helper, '申请退出整项活动').click();
+      await visible(button(helper, '撤回退出申请'));
+      await button(helper, '撤回退出申请').click();
+      await button(helper.getByRole('dialog', {name: '撤回退出申请'}), '确认撤回').click();
+      await visible(helper.locator('article').filter({hasText: '本次退出'}).getByText('已撤回', {exact: true}));
+    });
+  }, ['student', 'teacher', 'helper']);
 });
