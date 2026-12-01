@@ -4,6 +4,7 @@ import { useJobPoll } from '@hongyan/ui/useJobPoll';
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { message, noAccess, pageNumber } from '@hongyan/ui/usePageRead';
 import { useRoute, useRouter } from 'vue-router';
+import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import {
@@ -47,6 +48,8 @@ let rowRequest = 0;
 const loading = ref(false);
 const busy = ref(false);
 const error = ref('');
+const fileError = ref(''), failedUpload = shallowRef<File>();
+const validationError = ref('');
 const notice = ref('');
 const writeFailure = ref<{ message: string; details: FieldError[] }>();
 let routeVersion = 0;
@@ -60,11 +63,13 @@ const batchId = computed(() => (route.params.item ? String(route.params.item) : 
 const sourceName = computed(() => batchId.value && typeof window.history.state?.importFilename === 'string'
   ? window.history.state.importFilename : '');
 const requestedPage = computed(() => pageNumber(route.query.page));
+const errorsOnly = computed(() => route.query.errors === '1');
+const locatedRow = computed(() => Number(route.query.row) || undefined);
 const previousImport = computed(() => {
   const previous = batchId.value && window.history.state?.previousImport;
   if (previous) return {
     path: '/manage/imports/' + previous.id,
-    query: { page: previous.page, row: previous.row },
+    query: { page: previous.page, row: previous.row, errors: previous.errors },
     state: { importFilename: previous.filename },
   };
 });
@@ -103,6 +108,11 @@ function stillCurrent(id: string, serial: number) {
 }
 function readFailed(reason: unknown, page?: number) {
   if (noAccess(reason)) {
+    loadSerial++;
+    rowRequest++;
+    loading.value = false;
+    failedUpload.value = undefined;
+    fileError.value = validationError.value = '';
     batch.value = undefined;
     rowPage.value = undefined;
     writeFailure.value = undefined;
@@ -121,7 +131,7 @@ async function loadRows(page: number, serial = loadSerial) {
   try {
     const { data } = await getStudentImportRows({
       path: { id: current.id },
-      query: { page, page_size: 100 },
+      query: { page, page_size: 100, errors_only: errorsOnly.value || undefined, locate_row: locatedRow.value },
       throwOnError: true,
     });
     if (!isCurrent()) return;
@@ -165,10 +175,11 @@ function openPicker() {
   if (!busy.value) picker.value?.click();
 }
 function acceptFile(next: File | undefined) {
-  error.value = '';
   if (!next || busy.value) return;
+  fileError.value = chosenName.value = '';
+  failedUpload.value = undefined;
   if (!/\.xlsx$/i.test(next.name) || next.size > 5_242_880) {
-    error.value = '请选择不超过 5 MB 的 .xlsx 学生建档模板';
+    fileError.value = '请选择不超过 5 MB 的 .xlsx 学生建档模板';
     return;
   }
   chosenName.value = next.name;
@@ -193,7 +204,8 @@ async function uploadFile(source: File) {
   if (busy.value) return;
   const version = routeVersion;
   busy.value = true;
-  error.value = '';
+  fileError.value = '';
+  failedUpload.value = undefined;
   writeFailure.value = undefined;
   notice.value = '';
   try {
@@ -210,13 +222,17 @@ async function uploadFile(source: File) {
     notice.value = '文件已受理，正在校验…';
     const page = rowPage.value?.page ?? requestedPage.value;
     const previous = batch.value && batch.value.status !== 'committed' ? {
-      id: batch.value.id, page, row: page === requestedPage.value ? route.query.row : undefined, filename: sourceName.value,
+      id: batch.value.id, page, row: route.query.row, errors: route.query.errors, filename: sourceName.value,
     } : null;
     const target = { path: '/manage/imports/' + result.data.data.id, state: { importFilename: source.name, previousImport: previous } };
     if (batchId.value) await router.push(target);
     else await router.replace(target);
   } catch (reason) {
-    if (currentRoute(version)) error.value = message(reason);
+    if (!currentRoute(version)) return;
+    fileError.value = message(reason);
+    if (noAccess(reason)) readFailed(reason);
+    else if (!(reason instanceof ApiError) || !reason.status || reason.status >= 500 || reason.status === 429)
+      failedUpload.value = source;
   } finally {
     if (!disposed) busy.value = false;
   }
@@ -255,7 +271,7 @@ async function retry() {
   if (!current || current.id !== batchId.value || busy.value) return;
   const version = routeVersion;
   busy.value = true;
-  error.value = '';
+  validationError.value = '';
   const body = { expected_version: current.version };
   try {
     const result = await retryStudentImportValidation({
@@ -270,20 +286,27 @@ async function retry() {
     notice.value = '已重新排队校验…';
     void pollNow();
   } catch (reason) {
-    if (currentRoute(version)) error.value = message(reason);
+    if (!currentRoute(version)) return;
+    if (noAccess(reason)) readFailed(reason);
+    else {
+      validationError.value = message(reason);
+      if (reason instanceof ApiError && reason.status === 409) await loadBatch(current.id, { quiet: true });
+    }
   } finally {
     if (!disposed) busy.value = false;
   }
 }
 watch(
-  [batchId, requestedPage],
-  ([id, page], [previousId]) => {
+  [batchId, requestedPage, errorsOnly, locatedRow],
+  ([id, page, errors], [previousId, , previousErrors]) => {
     if (id && id === previousId) {
+      if (errors !== previousErrors) rowPage.value = undefined;
       void loadRows(page);
       return;
     }
     routeVersion++;
-      notice.value = '';
+    fileError.value = validationError.value = notice.value = '';
+    failedUpload.value = undefined;
     chosenName.value = '';
     writeFailure.value = undefined;
     void loadBatch(id);
@@ -315,7 +338,7 @@ watch(
   <div
     v-if="!batchId && !busy"
     class="dropzone reading-area"
-    :class="{ dragging, busy }"
+    :class="{ dragging }"
     role="button"
     tabindex="0"
     aria-label="选择或拖入学生建档模板"
@@ -327,17 +350,22 @@ watch(
     @drop.prevent="drop"
   >
     <UiIcon name="Upload" />
-    <p>{{ busy ? '正在上传…' : dragging ? '松开即上传' : '拖拽文件到此处，或点击选择' }}</p>
+    <p>{{ dragging ? '松开即上传' : '拖拽文件到此处，或点击选择' }}</p>
     <small v-if="chosenName">{{ chosenName }}</small>
   </div>
   <p v-if="busy && !batchId" role="status">正在上传 {{ chosenName }}…</p>
-  <p v-if="error" role="alert">{{ error }} <button type="button" @click="batch?.status === 'validating' ? pollNow() : batchId && loadBatch(batchId)">重试读取</button></p>
+  <p v-if="fileError" role="alert">{{ fileError }}
+    <button v-if="failedUpload" :disabled="busy" @click="uploadFile(failedUpload)">重试上传</button>
+    <button v-else :disabled="busy" @click="openPicker">重新选择名单</button>
+  </p>
+  <p v-if="validationError" role="alert">{{ validationError }}</p>
+  <p v-if="error" role="alert">{{ error }} <button v-if="batchId" type="button" @click="batch?.status === 'validating' ? pollNow() : loadBatch(batchId)">重试读取</button></p>
   <p v-if="notice" role="status" class="notice">{{ notice }}</p>
   <section v-if="writeFailure" class="conflict-panel" role="alert">
     <p><strong>确认未完成：</strong>{{ writeFailure.message }}</p>
     <ul>
       <li v-for="(item, index) in writeFailure.details" :key="index">
-        <template v-if="item.row">原表第 {{ item.row }} 行：</template>{{ item.message }}
+        <RouterLink v-if="item.row" :to="{ path: route.path, query: { row: item.row } }">定位原表第 {{ item.row }} 行</RouterLink> {{ item.message }}
       </li>
     </ul>
     <p v-if="writeFailure.details.length">整批未写入。请按原表行号核对资料，完成修正后重新上传</p>
@@ -379,6 +407,10 @@ watch(
     第 {{ rowFailure.page }} 页明细读取失败。{{ rowFailure.message }}
     <button type="button" @click="loadRows(rowFailure.page)">重试第 {{ rowFailure.page }} 页</button>
   </p>
+  <StatusFilter v-if="batch && (batch.error_count || errorsOnly)" label="预览范围" :model-value="errorsOnly ? 'errors' : 'all'"
+    :options="{ all: '全部行', errors: '仅看错误行' }"
+    @update:model-value="router.replace({ query: { errors: $event === 'errors' ? '1' : undefined } })" />
+  <p v-if="errorsOnly && rowPage && !rowPage.total">当前批次没有预览错误行</p>
   <section v-if="batch && rowPage?.items.length" class="batch-rows">
     <h2>逐行预览</h2>
     <div class="scroll-table">
@@ -405,7 +437,8 @@ watch(
             tabindex="-1"
             :class="{ 'row-error': row.action === 'error' }"
           >
-            <th scope="row">{{ row.row_number }}</th>
+            <th scope="row"><RouterLink v-if="errorsOnly" :to="{ path: route.path, query: { row: row.row_number } }"
+              :aria-label="'在全部行中定位原表第 ' + row.row_number + ' 行'">{{ row.row_number }}</RouterLink><template v-else>{{ row.row_number }}</template></th>
             <td>{{ display(row, 'student_no') }}</td>
             <td>{{ display(row, 'name') }}</td>
             <td>{{ display(row, 'grade') }}</td>
@@ -421,7 +454,7 @@ watch(
               <p v-if="confirmationIssues.has(row.row_number)">确认时发现：{{ confirmationIssues.get(row.row_number)?.message }}</p>
               <RouterLink v-if="canCorrect(row)" class="button compact" :to="{
                 path: '/manage/students/' + row.student_no + '/edit',
-                query: { batch: batch.id, row: row.row_number, page: rowPage.page },
+                query: { batch: batch.id, row: row.row_number, page: rowPage.page, errors: route.query.errors },
                 state: { importFilename: sourceName },
               }">修正资料</RouterLink>
               <span v-else-if="!row.errors?.length && !confirmationIssues.has(row.row_number)">—</span>
@@ -467,10 +500,6 @@ watch(
   border-style: solid;
   background: var(--brand-tint);
   color: var(--brand);
-}
-.dropzone.busy {
-  cursor: progress;
-  opacity: 0.85;
 }
 .dropzone .ui-icon {
   width: 28px;

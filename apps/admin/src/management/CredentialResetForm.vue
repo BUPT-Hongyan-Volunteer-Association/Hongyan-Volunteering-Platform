@@ -4,7 +4,7 @@ import { computed, nextTick, ref } from 'vue';
 import { ApiError, createCommand, resetPassword, type AccountSummary } from '@hongyan/contracts';
 
 const props = defineProps<{ account: AccountSummary; self: boolean }>();
-const emit = defineEmits<{ saved: [AccountSummary]; reload: [] }>();
+const emit = defineEmits<{ saved: [AccountSummary]; reload: []; denied: [id: string] }>();
 const editing = ref(false), verified = ref(false), busy = ref(false), stale = ref(false);
 const reason = ref(''), error = ref('');
 const temporaryPassword = ref('');
@@ -41,7 +41,8 @@ async function submit() {
     if (!Number.isSafeInteger(data.data.version)) { emit('reload'); return; }
     emit('saved', { ...account, version: data.data.version, credential_pending: !issuing.value });
   } catch (e) {
-    stale.value = e instanceof ApiError && (e.body?.code === 'version_conflict' || e.status === 403 || e.status === 404);
+    if (e instanceof ApiError && [401, 403, 404].includes(e.status ?? 0)) { emit('denied', id); return; }
+    stale.value = e instanceof ApiError && e.body?.code === 'version_conflict';
     error.value = e instanceof ApiError ? e.message : '操作结果未确认，请重试';
   } finally { busy.value = false; }
 }

@@ -50,13 +50,13 @@ const batchId = computed(() => typeof route.query.batch === 'string' && /^[\da-f
 const rowNumber = computed(() => Number(route.query.row));
 const importPage = computed(() => pageNumber(route.query.page));
 const { data: sourceRow, error: sourceError, refresh: readSource } = usePageRead(
-  () => [student.value?.id, batchId.value, importPage.value, rowNumber.value].join('/'),
+  () => [student.value?.id, batchId.value, importPage.value, rowNumber.value, route.query.errors].join('/'),
   async signal => {
     const number = student.value?.student_no;
     if (!number || !batchId.value || !Number.isSafeInteger(rowNumber.value) || rowNumber.value < 2) return;
     try {
       const { data } = await getStudentImportRows({ path: { id: batchId.value },
-        query: { page: importPage.value, page_size: 100 }, signal, throwOnError: true });
+        query: { page: importPage.value, page_size: 100, errors_only: route.query.errors === '1' || undefined, locate_row: rowNumber.value }, signal, throwOnError: true });
       return data.data.items.find(row => row.row_number === rowNumber.value && row.student_no === number);
     } catch (failure) {
       if (!signal.aborted && failure instanceof ApiError && (failure.status === 401 || failure.status === 403)) {
@@ -80,7 +80,7 @@ function sourceValue(field: Field) {
 const back = computed(() => {
   if (batchId.value) return {
     path: '/manage/imports/' + batchId.value,
-    query: { page: route.query.page, row: route.query.row },
+    query: { page: route.query.page, row: route.query.row, errors: route.query.errors },
     state: { returnFocus: 'import-row-' + route.query.row, importFilename: window.history.state?.importFilename },
   };
   if (student.value && route.query.workspace === student.value.id)

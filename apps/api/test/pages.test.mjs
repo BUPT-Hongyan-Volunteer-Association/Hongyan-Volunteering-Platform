@@ -1686,7 +1686,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       const countReads = req => {
         if (req.method() !== 'GET') return;
         const path = new URL(req.url()).pathname;
-        if (path === '/api/v1/admin/activity-reviews') reads.queue++;
+        if (path === '/api/v1/admin/activity-reviews/summaries') reads.queue++;
         else if (path.startsWith('/api/v1/admin/activity-reviews/')) reads.detail++;
         else if (path.startsWith('/api/v1/organizer/activities/')) reads.managed++;
       };

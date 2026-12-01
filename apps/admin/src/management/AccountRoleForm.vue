@@ -6,7 +6,7 @@ import { computed, nextTick, ref } from 'vue';
 import { ApiError, createCommand, setAccountRoles, type AccountRoles, type AccountSummary, type RoleReplacement } from '@hongyan/contracts';
 
 const props = defineProps<{ account: AccountSummary; now: number; role: 'organizer' | 'reviewer' | 'tech_admin' }>();
-const emit = defineEmits<{ saved: [AccountRoles, string]; reload: [] }>();
+const emit = defineEmits<{ saved: [AccountRoles, string]; reload: []; denied: [id: string] }>();
 const command = createCommand();
 const editing = ref<'grant' | 'remove'>();
 const term = ref<'permanent' | 'limited'>('permanent'), end = ref(''), reason = ref('');
@@ -63,7 +63,8 @@ async function submit() {
       ? (removing ? '已收回负责人资格，学生身份保留' : '负责人资格已保存，本次操作不会分配活动')
       : title.value + (removing ? '已收回' : '已保存'));
   } catch (failure) {
-    stale.value = failure instanceof ApiError && (failure.status === 403 || failure.status === 404 || failure.body?.code === 'version_conflict');
+    if (failure instanceof ApiError && [401, 403, 404].includes(failure.status ?? 0)) { emit('denied', props.account.account_id); return; }
+    stale.value = failure instanceof ApiError && failure.body?.code === 'version_conflict';
     error.value = stale.value ? '资料或权限已变化，请重新核对后再办理'
       : failure instanceof ApiError && failure.status ? failure.message : '结果未确认，可用相同内容重试';
   } finally { busy.value = false; }

@@ -392,7 +392,7 @@ test('报名重报、审核复核与退出记录', async t => {
       await visible(row);
       const note = teacher.getByLabel('审核意见（驳回必填）');
       await note.fill('已核对服务安排，稍后提交');
-      const queue = await holdResponse(teacher, url => url.pathname === '/api/v1/admin/activity-reviews');
+      const queue = await holdResponse(teacher, url => url.pathname === '/api/v1/admin/activity-reviews/summaries');
       const same = await holdResponse(teacher, url => url.pathname.endsWith('/' + pending.id));
       try {
         await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));

@@ -48,6 +48,18 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       const workspace = admin + '/manage/students/' + target.id + '/account';
       await teacher.goto(workspace);
       await visible(card.getByText(numbers[1], { exact: true }));
+      const standalone = await teacher.context().newPage();
+      await standalone.goto(admin + '/manage/accounts');
+      await standalone.getByLabel('学生学号').fill(numbers[1]);
+      await button(standalone, '查询账号').click();
+      await accountSecurity(standalone).click();
+      await button(standalone, '停用账号').click();
+      await standalone.getByLabel('办理原因').fill('保留这份未提交的办理原因');
+      const exact = '/admin/accounts/' + target.account_id;
+      const allowed = standalone.waitForResponse(r => r.url().endsWith(exact));
+      await standalone.evaluate(() => window.dispatchEvent(new Event('focus')));
+      assert.equal((await allowed).status(), 200);
+      assert.equal(await standalone.getByLabel('办理原因').inputValue(), '保留这份未提交的办理原因');
       await db.roleGrant.create({ data: { account_id: target.account_id, role: 'reviewer' } });
       try {
         await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -56,7 +68,16 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await teacher.reload();
         await visible(teacher.getByText('当前身份无法办理该账号。'));
         assert.equal(await link(teacher.getByRole('navigation', { name: '学生详情分区' }), '账号与角色').count(), 0);
+        await standalone.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await visible(standalone.getByText('没有找到可查看的账号', { exact: true }));
+        assert.equal(await standalone.getByLabel('办理原因').count(), 0);
+        await standalone.goto(admin + '/manage/students?q=' + numbers[1]);
+        const restricted = standalone.getByRole('row').filter({ hasText: numbers[1] });
+        await visible(restricted);
+        assert.equal(await restricted.getByRole('link', { name: /核对.*账号|修正资料/ }).count(), 0);
+        await visible(link(restricted, '查看时长'));
       } finally {
+        await standalone.close();
         await db.roleGrant.delete({ where: { account_id_role: { account_id: target.account_id, role: 'reviewer' } } });
       }
       assert.deepEqual(writes, []);
@@ -387,6 +408,31 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await button(helper, '登录').click();
         await visible(helper.getByRole('heading', { name: '账号管理' }));
       } finally { await oldSession.context().close(); }
+    });
+    await t.test('审核员在第二页办理最后一项后回到仍有 20 项的待审首页', async () => {
+      const sample = await db.activityReview.findFirstOrThrow({ where: { status: 'pending' }, include: { reviewed_snapshot: true } });
+      const existing = await db.activityReview.count({ where: { status: 'pending' } });
+      for (let i = 0; i < 21 - existing; i++) {
+        const activity = await db.activity.create({ data: {
+          activity_code: 'AUDIT-PAGE-' + i, status: 'pending_review', working_revision: 1,
+          members: { create: { account_id: sample.submitted_by, member_role: 'owner' } },
+          revisions: { create: { revision: 1, revision_state: 'pending_review', created_by: sample.submitted_by,
+            content: { ...sample.reviewed_snapshot.content, title: '审核分页活动' + i } } },
+        } });
+        await db.activityReview.create({ data: { activity_id: activity.id, revision: 1, submitted_by: sample.submitted_by,
+          created_at: new Date(Date.UTC(2000, 0, 1 + i)) } });
+      }
+      await teacher.goto(admin);
+      await link(teacher, '查看活动审核队列').click();
+      await button(teacher, '下一页').click();
+      await teacher.getByRole('link', { name: /审核分页活动0 · 版本/ }).click();
+      await teacher.getByLabel('审核意见（驳回必填）').fill('退回补充资料');
+      await button(teacher, '驳回').click();
+      await teacher.waitForURL(url => url.pathname === '/reviews' && !url.searchParams.has('page'));
+      await visible(teacher.getByText('已驳回', { exact: true }).first());
+      await teacher.locator('.record-list-pane .entry-list a').nth(19).waitFor();
+      assert.equal(await teacher.locator('.record-list-pane .entry-list a').count(), 20);
+      assert.equal(await db.activityReview.count({ where: { status: 'pending' } }), 20);
     });
   }, ['student', 'owner', 'helper', 'teacher', 'tech']);
 });

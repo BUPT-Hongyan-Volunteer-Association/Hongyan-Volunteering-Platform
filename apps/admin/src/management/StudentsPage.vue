@@ -23,7 +23,7 @@ const { data, loading, error, refresh: load } = usePageRead(() => route.query, a
     q: typeof route.query.q === 'string' ? route.query.q : undefined,
     grade: selectedGrade.value === 'all' ? undefined : selectedGrade.value,
     status: status.value === 'all' ? undefined : status.value,
-    page: page.value, page_size: size,
+    page: page.value, page_size: size, include_management: true,
   }, signal, throwOnError: true })).data.data);
 const rows = computed(() => data.value?.items ?? []);
 const total = computed(() => data.value?.total ?? 0);
@@ -160,11 +160,11 @@ function goPage(next: number) {
               <span class="state-chip" :class="{ neutral: student.status !== 'active' }">
                 {{ student.status === 'active' ? '启用' : '停用' }}
               </span>
-              <RouterLink :id="'account-' + student.account_id" class="button compact account-link" :to="{ path: '/manage/accounts/' + student.account_id, query: { students: route.fullPath } }"
+              <RouterLink v-if="student.can_manage" :id="'account-' + student.account_id" class="button compact account-link" :to="{ path: '/manage/accounts/' + student.account_id, query: { students: route.fullPath } }"
                 :aria-label="'核对' + student.name + '的账号'">核对账号</RouterLink>
             </td>
             <td><div class="page-actions">
-              <RouterLink :id="'profile-' + student.student_no" class="button compact" :to="{ path: '/manage/students/' + student.student_no + '/edit', query: { students: route.fullPath } }">修正资料</RouterLink>
+              <RouterLink v-if="student.can_manage" :id="'profile-' + student.student_no" class="button compact" :to="{ path: '/manage/students/' + student.student_no + '/edit', query: { students: route.fullPath } }">修正资料</RouterLink>
               <RouterLink :id="'hours-' + student.id" class="button compact" :to="{ path: '/manage/students/' + student.id + '/hours', query: { name: student.name, students: route.fullPath } }">查看时长</RouterLink>
             </div></td>
           </tr>

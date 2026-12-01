@@ -173,6 +173,12 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
         result.data.items.map((r) => r.id),
         expected.slice((page - 1) * 2, page * 2).map((r) => r.id),
       );
+      const summaries = await teacher.request(queue + '/summaries?page_size=2&page=' + page);
+      assert.equal(summaries.status, 200);
+      assert.equal(summaries.data.total, result.data.total);
+      assert.deepEqual(summaries.data.items, result.data.items.map(r => ({
+        id: r.id, title: r.snapshot.content.title, revision: r.revision, status: r.status, created_at: r.created_at,
+      })));
       for (const review of result.data.items) {
         const { is_current_pending, item_availability, published_registration_revision, ...snapshot } = (await teacher.request(queue + '/' + review.id)).data;
         assert.deepEqual(review, snapshot);
@@ -196,6 +202,10 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal(filtered.data.items[0].id, seen.filter((r) => r.status === 'approved')[1].id);
     assert.equal((await student.request(queue)).status, 403);
     assert.equal((await teacher.request(queue + '?page_size=101')).status, 422);
+
+    assert.equal((await teacher.request(queue + '/summaries?status=approved&page_size=1&page=2')).data.items[0].id, filtered.data.items[0].id);
+    assert.equal((await student.request(queue + '/summaries')).status, 403);
+    assert.equal((await teacher.request(queue + '/summaries?page_size=101')).status, 422);
 
     const history = path + '/revisions';
     const all = (await owner.request(history)).data.items;

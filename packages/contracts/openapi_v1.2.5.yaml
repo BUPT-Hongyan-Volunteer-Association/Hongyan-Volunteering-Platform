@@ -968,6 +968,61 @@ paths:
                 required:
                 - data
                 - request_id
+  /admin/activity-reviews/summaries:
+    get:
+      operationId: list_activity_review_summaries
+      summary: 分页查询审核队列标题与状态
+      tags:
+      - 活动
+      x-requirement: FR01
+      x-acceptance:
+      - AC03
+      x-roles:
+      - reviewer
+      - tech_admin
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - pending
+          - approved
+          - rejected
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/page_size'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/activity_review_summary_page'
+                  request_id:
+                    type: string
+                    format: uuid
+                additionalProperties: false
+                required:
+                - data
+                - request_id
   /admin/activity-reviews/{id}/decision:
     post:
       operationId: review_activity
@@ -3533,6 +3588,14 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: errors_only
+        in: query
+        schema: { type: boolean }
+        description: 仅返回预览中的错误行，页数按筛选结果计算。
+      - name: locate_row
+        in: query
+        schema: { type: integer, minimum: 2 }
+        description: 定位指定原表行所在页，覆盖 page，须在当前筛选范围内。
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
       responses:
@@ -3645,6 +3708,10 @@ paths:
           enum:
           - active
           - inactive
+      - name: include_management
+        in: query
+        schema: { type: boolean }
+        description: 返回每条记录对当前操作者的 can_manage，无此参数时保留常规档案列表。
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
       responses:
@@ -7430,6 +7497,10 @@ components:
           enum:
           - active
           - inactive
+        can_manage:
+          type: boolean
+          readOnly: true
+          description: 学生目录返回当前操作者能否办理账号及修正档案。
         account_id:
           type: string
           format: uuid
@@ -10164,6 +10235,37 @@ components:
         page: *pageNumber
         page_size: *pageSize
         total: *pageTotal
+      additionalProperties: false
+      required:
+      - items
+      - page
+      - page_size
+      - total
+    activity_review_summary_page:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, revision, status, created_at]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+              revision: { type: integer, minimum: 1 }
+              status: { type: string, enum: [pending, approved, rejected, withdrawn, cancelled] }
+              created_at: { type: string, format: date-time }
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
       additionalProperties: false
       required:
       - items
