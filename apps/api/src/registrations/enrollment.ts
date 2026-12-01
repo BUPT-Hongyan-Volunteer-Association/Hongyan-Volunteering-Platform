@@ -74,6 +74,13 @@ export function inventoryFromCounts(content: ActivityInput | undefined, counts: 
 
 type Change = { item_id: string; status: string; previous?: string; id?: string };
 const active = (status?: string) => activeRegistrationStatuses.some((s) => s === status);
+export function capacityConflict(pool: ReturnType<typeof inventoryFromCounts>[number]) {
+  if (pool.accepted_count > pool.capacity) return '录取名额不足';
+  if (pool.waitlisted_count > pool.waitlist_capacity) return '候补名额不足';
+  if (pool.active_count > pool.capacity + pool.waitlist_capacity) return '报名已满';
+  return '';
+}
+
 export async function checkCapacity(tx: Tx, activity_id: string, content: ActivityInput, changes: Change[]) {
   const inventory = await registrationInventory(tx, activity_id, content, new Set(changes.map(change => change.item_id)));
   const byItem = new Map(inventory.map((pool) => [pool.item_id ?? wholeItemId, pool]));
@@ -85,14 +92,7 @@ export async function checkCapacity(tx: Tx, activity_id: string, content: Activi
     pool.waitlisted_count += Number(change.status === 'waitlisted') - Number(change.previous === 'waitlisted');
   }
   for (const [id, pool] of byItem) {
-    const reason =
-      pool.accepted_count > pool.capacity
-        ? '录取名额不足'
-        : pool.waitlisted_count > pool.waitlist_capacity
-          ? '候补名额不足'
-          : pool.active_count > pool.capacity + pool.waitlist_capacity
-            ? '报名已满'
-            : '';
+    const reason = capacityConflict(pool);
     if (!reason) continue;
     const message = pool.item_label + ' · ' + reason;
     throw new BusinessError(
@@ -124,6 +124,16 @@ export function checkSelections(content: ActivityInput, ids: string[]) {
   if (error) invalid('item_ids', error);
 }
 
+export function checkStudentSelections(content: ActivityInput, rows: Pick<Registration, 'student_id' | 'item_id'>[]) {
+  const selected = new Map<string, string[]>();
+  for (const row of rows) {
+    const items = selected.get(row.student_id);
+    if (items) items.push(row.item_id);
+    else selected.set(row.student_id, [row.item_id]);
+  }
+  for (const ids of selected.values()) checkSelections(content, ids);
+}
+
 export async function checkReactivation(
   tx: Tx,
   activity_id: string,
@@ -141,13 +151,7 @@ export async function checkReactivation(
     where: { activity_id, student_id: { in: students }, status: { in: activeRegistrationStatuses } },
     select: { student_id: true, item_id: true },
   });
-  const selected = new Map<string, string[]>();
-  for (const row of [...current, ...rows]) {
-    const items = selected.get(row.student_id) ?? [];
-    items.push(row.item_id);
-    selected.set(row.student_id, items);
-  }
-  for (const ids of selected.values()) checkSelections(content, ids);
+  checkStudentSelections(content, [...current, ...rows]);
 }
 
 export function questionnaireVersion(questions: Questions = []) {
