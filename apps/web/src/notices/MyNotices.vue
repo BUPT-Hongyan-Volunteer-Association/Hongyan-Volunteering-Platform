@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import './notices.css';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, inject, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   acknowledgeNotice,
@@ -10,6 +10,8 @@ import {
   readNotice,
   type Notice,
 } from '@hongyan/contracts';
+import { onPageReturn } from '@hongyan/ui/onPageReturn';
+import { inboxCountsKey } from './inbox';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
@@ -59,15 +61,21 @@ watch(
     feedback.value = '';
   },
 );
+const inboxCounts = inject(inboxCountsKey)!;
+const globalList = computed(() => !item.value && !activity.value && !search.value.trim()
+  && !route.query.notice_kind && !route.query.notice_id);
+const listDenied = ref(false);
 const {
   data: listing,
   error: listError,
   loading: listLoading,
   refresh: refreshList,
+  clear: clearList,
 } = usePageRead(
   () => JSON.stringify([activity.value, page.value, search.value, range.value]),
   async (signal) => {
-    const filter = range.value, q = search.value.trim();
+    listDenied.value = false;
+    const filter = range.value, q = search.value.trim(), global = !q && !activity.value;
     const { data } = await listMyNotices({
       query: {
         activity_id: activity.value, page: page.value, page_size: 10, q: q || undefined,
@@ -77,14 +85,22 @@ const {
       },
       signal, throwOnError: true,
     });
-    return { ...data.data, filter, q };
+    return { ...data.data, filter, q, global };
   },
-  undefined, { keepPrevious: true },
+  revokeInbox, { keepPrevious: true },
 );
+const attention = computed(() => listDenied.value ? { attention: 0 }
+  : listing.value?.global ? listing.value.inbox_counts : undefined);
+watchEffect(onCleanup => {
+  if (!globalList.value || (listError.value && !listDenied.value)) return;
+  inboxCounts.value = attention;
+  onCleanup(() => { if (inboxCounts.value === attention) inboxCounts.value = undefined; });
+});
 const {
   data: detail,
   error: detailError,
   refresh: refreshDetail,
+  clear: clearDetail,
 } = usePageRead(item, async (signal) => {
   const id = item.value;
   if (!id) return;
@@ -169,13 +185,22 @@ const focus = () => {
   if (item.value) void refreshDetail(false);
 };
 const reloadInbox = () => void refreshList(false);
+function revokeInbox() {
+  listDenied.value = true;
+  clearList();
+  clearDetail();
+  feedback.value = '';
+  listError.value = '当前身份无法读取通知';
+  if (item.value) detailError.value = listError.value;
+}
+onPageReturn(focus);
 onMounted(() => {
-  window.addEventListener('focus', focus);
+  window.addEventListener('hongyan-inbox-denied', revokeInbox);
   window.addEventListener('hongyan-inbox-changed', reloadInbox);
   window.addEventListener('hongyan-notice-updated', reloadInbox);
 });
 onUnmounted(() => {
-  window.removeEventListener('focus', focus);
+  window.removeEventListener('hongyan-inbox-denied', revokeInbox);
   window.removeEventListener('hongyan-inbox-changed', reloadInbox);
   window.removeEventListener('hongyan-notice-updated', reloadInbox);
 });

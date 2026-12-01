@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
-import { onMounted, onUnmounted, ref } from 'vue';
+import { inject, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue';
 import { listMyNotices } from '@hongyan/contracts';
 import { noAccess } from '@hongyan/ui/usePageRead';
 
+import { inboxCountsKey } from './inbox';
+
+const inbox = inject(inboxCountsKey)!;
 const count = ref<number>();
 let request: AbortController | undefined;
 let timer: number | undefined;
 
 async function refresh(event?: Event) {
   if (document.hidden) return;
+  // The visible inbox owns focus and write refreshes. Poll the single-row source
+  // in the background so an unchanged count never reloads the entire inbox.
+  if (inbox.value && event) return;
   request?.abort();
   const current = new AbortController();
   request = current;
@@ -25,9 +31,23 @@ async function refresh(event?: Event) {
     // 收件箱已在焦点和本人写入时刷新，仅广播后台发现的变化。
     if (changed && !event) window.dispatchEvent(new Event('hongyan-inbox-changed'));
   } catch (error) {
-    if (!current.signal.aborted && noAccess(error)) count.value = 0;
+    if (!current.signal.aborted && noAccess(error)) {
+      count.value = 0;
+      window.dispatchEvent(new Event('hongyan-inbox-denied'));
+    }
   }
 }
+watch(inbox, (source) => {
+  request?.abort();
+  if (!source) void refresh(new Event('scope'));
+});
+watchEffect(() => {
+  const supplied = inbox.value?.value;
+  if (supplied) {
+    request?.abort();
+    count.value = supplied.attention;
+  }
+});
 function visibility() {
   window.clearInterval(timer);
   if (document.hidden) {
@@ -39,7 +59,7 @@ function visibility() {
 onPageReturn(() => void refresh(new Event('focus')));
 onMounted(() => {
   visibility();
-  void refresh();
+  if (!inbox.value) void refresh();
   document.addEventListener('visibilitychange', visibility);
   window.addEventListener('hongyan-notice-updated', refresh);
 });
