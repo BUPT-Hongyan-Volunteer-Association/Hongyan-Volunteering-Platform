@@ -6,6 +6,7 @@ import { Database } from '../database.js';
 import { BusinessError, denied, expired } from '../http.js';
 import { studentView } from '../students/student-profile.js';
 import { cookieHash } from './session.service.js';
+import { validRoleAt } from './account-access.js';
 
 export const SessionAccess = (mode: 'anonymous' | 'limited' | 'login') =>
   SetMetadata('session_access', mode);
@@ -49,7 +50,7 @@ export class SessionGuard implements CanActivate {
             must_change_password: true,
             student: true,
             roles: {
-              where: { OR: [{ expires_at: null }, { expires_at: { gt: now } }] },
+              where: validRoleAt(now),
               select: { role: true },
             },
           },

@@ -196,7 +196,7 @@ export class HourBatchesController {
   async retry(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
     const batch = await this.db.hourImportBatch.findFirst({where:{id,activity:managedScope(req.actor)},select:{activity_id:true}});
     if (!batch) return invisible();
-    const response = await this.commands.run(req,{activityId:batch.activity_id},'manage',async (tx) => {
+    const response = await this.commands.runScopedActivity(req, batch.activity_id, 'manage', async (tx) => {
       const {expected_version} = validate<VersionAction>('version_action',req.body);
       const current = await tx.hourImportBatch.findUniqueOrThrow({where:{id},select:{version:true}});
       checkVersion(current.version,expected_version);

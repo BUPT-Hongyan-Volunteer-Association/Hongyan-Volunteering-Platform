@@ -161,7 +161,7 @@ export class AttendanceController {
     @Body() body: unknown,
     @Query('scope') scope?: string,
   ) {
-    return this.workflow.run(req, { activityId: activity_id }, 'workspace', async (tx, activity) => {
+    return this.workflow.run(req, { publishedActivityId: activity_id }, 'workspace', async (tx, activity) => {
       const input = validate<AttendanceBatchInput>('attendance_batch_input', body);
       const service_date = dateOnly(input.service_date);
       checkSchedule(activity!, input.service_date);
@@ -196,7 +196,7 @@ export class AttendanceController {
     @Body() body: unknown,
     @Query('scope') scope?: string,
   ) {
-    return this.workflow.run(req, { activityId: activity_id }, 'workspace', async (tx, activity) => {
+    return this.workflow.run(req, { publishedActivityId: activity_id }, 'workspace', async (tx, activity) => {
       const input = validate<AttendanceInput>('attendance_input', body);
       const fields = exceptionFields(input);
       const key = { activity_id, student_id, service_date: dateOnly(day) };
@@ -233,7 +233,7 @@ export class AttendanceController {
     @Body() body: unknown,
     @Query('scope') scope?: string,
   ) {
-    return this.workflow.run(req, { activityId: activity_id }, 'workspace', async (tx) => {
+    return this.workflow.runScopedActivity(req, activity_id, 'workspace', async (tx) => {
       const { expected_version } = validate<VersionAction>('version_action', body);
       const where = { activity_id_student_id_service_date: { activity_id, student_id, service_date: dateOnly(day) } };
       const current = await tx.attendanceRecord.findUnique({ where });

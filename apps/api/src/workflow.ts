@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { studentId, type Actor, type SessionRequest } from './auth/session.guard.js';
+import { validRoleAt } from './auth/account-access.js';
 import { Database, json, stable, type Tx } from './database.js';
 import { BusinessError, denied, envelope, expired, invalid, invisible } from './http.js';
 import { publicActivityStatuses } from './activities/filters.js';
@@ -9,7 +10,7 @@ import { includeView, managedScope, staff, teamManagerScope, workspaceScope, typ
 export type Reauthorize = () => Promise<Actor>;
 export type Target =
   | { activityId: string }
-  | { rosterId: string }
+  | { publishedActivityId: string }
   | { teamId: string }
   | { activityIds: (tx: Tx) => Promise<string[]> }
   | { reviewId: string }
@@ -22,7 +23,7 @@ type Write = () => Promise<unknown>;
 
 async function targetActivityId(tx: Tx, target: Exclude<Target, { activityIds: unknown } | { teamId: string } | null>) {
   if ('activityId' in target) return target.activityId;
-  if ('rosterId' in target) return target.rosterId;
+  if ('publishedActivityId' in target) return target.publishedActivityId;
   if ('requestId' in target) {
     const request = await tx.exitRequest.findUnique({ where: { id: target.requestId }, select: { registration: { select: { activity_id: true } } } });
     if (!request) invisible();
@@ -67,8 +68,18 @@ export class Workflow {
     });
   }
 
+  // 调用方仅依赖活动锁和权限，无法误用未加载的版本或评审记录。
+  runScopedActivity(
+    req: SessionRequest, activityId: string, access: 'manage' | 'workspace' | 'self' | 'review',
+    execute: (tx: Tx, actor: Actor, reauthorize: Reauthorize) => Promise<unknown>,
+    scope?: string, commandInput?: unknown,
+  ) {
+    return this.runCommand(req, { scopeActivityId: activityId }, access,
+      (tx, _row, actor, reauthorize) => () => execute(tx, actor, reauthorize), scope, commandInput);
+  }
+
   private async runCommand(
-    req: SessionRequest, target: Target | { accountId: string }, access: Access,
+    req: SessionRequest, target: Target | { accountId: string } | { scopeActivityId: string }, access: Access,
     prepare: (...args: CommandArgs) => Write | Promise<Write>,
     scope?: string,
     commandInput: unknown = req.body ?? {},
@@ -86,6 +97,7 @@ export class Workflow {
     return this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${stable(identity)},0))`;
       let row: LoadedActivity | null = null;
+      let activityId: string | undefined;
       let ids: string[] | undefined;
       if (target && 'accountId' in target) {
         await tx.$queryRaw`SELECT id FROM account WHERE id IN (${target.accountId}::uuid, ${account_id}::uuid) ORDER BY id FOR UPDATE`;
@@ -98,17 +110,19 @@ export class Workflow {
           SELECT id FROM activity WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
         if (!ids.length || locked.length !== ids.length) invisible();
       } else if (target) {
-        const id = await targetActivityId(tx, target);
+        const id = 'scopeActivityId' in target ? target.scopeActivityId : await targetActivityId(tx, target);
         // Enrollment, promotion and restoration compete for the same item capacity.
-        const [locked] = await tx.$queryRaw<{ id: string; published_revision: number | null }[]>
-          `SELECT id, published_revision FROM activity WHERE id=${id}::uuid FOR UPDATE`;
-        if (!locked) invisible();
-        const recruitment = access === 'apply' || 'registrationId' in target || 'requestId' in target || 'rosterId' in target;
-        const revision = locked.published_revision ?? -1;
-        row = await tx.activity.findUnique({ where: { id }, include: recruitment ? {
-          ...includeView, revisions: { where: { revision, revision_state: 'approved' } }, reviews: { take: 0 },
-        } : includeView });
-        if (!row || (row.deleted_at && access !== 'deleteDraft')) invisible();
+        const [locked] = await tx.$queryRaw<{ id: string; published_revision: number | null; deleted_at: Date | null }[]>
+          `SELECT id, published_revision, deleted_at FROM activity WHERE id=${id}::uuid FOR UPDATE`;
+        if (!locked || (locked.deleted_at && access !== 'deleteDraft')) invisible();
+        activityId = locked.id;
+        if (!('scopeActivityId' in target)) {
+          const publishedOnly = 'registrationId' in target || 'requestId' in target || 'publishedActivityId' in target;
+          row = await tx.activity.findUnique({ where: { id }, include: publishedOnly ? {
+            ...includeView, revisions: { where: { revision: locked.published_revision ?? -1, revision_state: 'approved' } },
+            reviews: { take: 0 },
+          } : includeView }) ?? invisible();
+        }
       }
       if (access === 'tech' && !target)
         await tx.$queryRaw`SELECT id FROM account WHERE id=${account_id}::uuid FOR UPDATE`;
@@ -121,9 +135,9 @@ export class Workflow {
             must_change_password: false,
             sessions: { some: { id_hash: req.sessionHash, expires_at: { gt: now } } },
           },
-          include: {
+          select: {
             student: { select: { id: true } },
-            roles: { where: { OR: [{ expires_at: null }, { expires_at: { gt: now } }] } },
+            roles: { where: validRoleAt(now), select: { role: true } },
           },
         });
         if (!account) expired();
@@ -142,8 +156,8 @@ export class Workflow {
         if (ids && access === 'manage' && await tx.activity.count({
           where: { id: { in: ids }, ...managedScope(actor) },
         }) !== ids.length) invisible();
-        if ((access === 'manage' || access === 'workspace') && row && !await tx.activity.findFirst({
-          where: { id: row.id, ...(access === 'workspace' ? workspaceScope(actor, scope) : managedScope(actor)) },
+        if ((access === 'manage' || access === 'workspace') && activityId && !await tx.activity.findFirst({
+          where: { id: activityId, ...(access === 'workspace' ? workspaceScope(actor, scope) : managedScope(actor)) },
           select: { id: true },
         })) invisible();
         return actor;

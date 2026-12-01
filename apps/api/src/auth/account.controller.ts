@@ -6,6 +6,7 @@ import { BusinessError, envelope, expired, invalid } from '../http.js';
 import { hashPassword, matches } from './password.js';
 import { clearCookie, issueSession, setCookie } from './session.service.js';
 import { SessionAccess, type SessionRequest } from './session.guard.js';
+import { validRoleAt } from './account-access.js';
 
 const dummyHash = hashPassword(randomBytes(32).toString('hex'));
 const badCredentials = () => new BusinessError(401, 'invalid_credentials', '账号或密码不正确');
@@ -59,10 +60,8 @@ export class AccountController {
         where: { key },
       });
       return tx.roleGrant.findMany({
-        where: {
-          account_id: account.id,
-          OR: [{ expires_at: null }, { expires_at: { gt: new Date() } }],
-        },
+        where: { account_id: account.id, ...validRoleAt(new Date()) },
+        select: { role: true },
       });
     });
     setCookie(res, issued);

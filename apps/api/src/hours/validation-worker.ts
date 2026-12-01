@@ -1,6 +1,7 @@
 import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import type { FieldError } from '@hongyan/contracts/types';
 import { managedScope } from '../activities/read.js';
+import { validRoleAt } from '../auth/account-access.js';
 import { Database, json, type Tx } from '../database.js';
 import { BusinessError, denied } from '../http.js';
 import { ImportValidationQueue, type ImportClaim } from '../jobs/import-queue.js';
@@ -11,7 +12,8 @@ import { warningSnapshot } from './warnings.js';
 
 async function validationActor(tx: Tx, accountId: string) {
   const account = await tx.account.findUnique({ where: { id: accountId, active: true, must_change_password: false },
-    include: { roles: { where: { OR: [{ expires_at: null }, { expires_at: { gt: new Date() } }] } } } });
+    select: { id: true, username: true, display_name: true,
+      roles: { where: validRoleAt(new Date()), select: { role: true } } } });
   if (!account) return denied();
   return { account_id: account.id, username: account.username, display_name: account.display_name,
     roles: account.roles.map(role => role.role), must_change_password: false };

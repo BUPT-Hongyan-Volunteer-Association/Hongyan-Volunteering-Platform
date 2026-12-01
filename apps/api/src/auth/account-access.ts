@@ -3,6 +3,10 @@ import { Prisma, type Role } from '../generated/prisma/client.js';
 import { BusinessError } from '../http.js';
 import type { Actor } from './session.guard.js';
 
+export function validRoleAt(now: Date): Prisma.RoleGrantWhereInput {
+  return { OR: [{ expires_at: null }, { expires_at: { gt: now } }] };
+}
+
 export function excludedAccountRoles(actor: Actor): Role[] {
   return actor.roles.includes('tech_admin') ? [] : ['reviewer', 'tech_admin'];
 }
