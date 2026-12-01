@@ -32,12 +32,19 @@ function setQueue(query: { status?: string; page: number }) {
 const { data: batch, error: detailError, loading: detailLoading, refresh: loadBatch } = usePageRead(id, async (signal) =>
   id.value ? (await getHourBatch({ path: { id: id.value }, signal, throwOnError: true })).data.data : undefined,
 );
-const page = ref(1), size = ref(20), only = ref(false), activeNumber = ref<number>();
+const rowFilter = ref({ batch: id.value, page: 1, size: 20, only: false }), activeNumber = ref<number>();
+watch(id, batch => { rowFilter.value = { ...rowFilter.value, batch, page: 1, only: false }; }, { flush: 'sync' });
+function setRowFilter(only: boolean, size: number) {
+  if (rowFilter.value.only !== only || rowFilter.value.size !== size)
+    rowFilter.value = { ...rowFilter.value, only, size, page: 1 };
+}
 const { data: detail, error: rowsError, loading: rowsLoading, refresh: loadRows, clear: clearRows } = usePageRead(
-  () => [id.value, page.value, size.value, only.value], async (signal) => id.value ? (await getHourBatchRows({
-    path: { id: id.value }, query: { page: page.value, page_size: size.value, misconduct_requires_review: only.value || undefined },
-    signal, throwOnError: true,
-  })).data.data : undefined, () => void loadBatch(),
+  rowFilter, async signal => {
+    const { batch, page, size, only } = rowFilter.value;
+    if (!batch) return;
+    return (await getHourBatchRows({ path: { id: batch }, query: { page, page_size: size, misconduct_requires_review: only || undefined },
+      signal, throwOnError: true })).data.data;
+  }, () => void loadBatch(),
 );
 const rows = computed(() => detail.value?.items ?? []);
 const canDecide = computed(() => batch.value?.status === 'pending_review' && batch.value.submitted_by !== props.profile.account_id);
@@ -74,7 +81,6 @@ watch(detail, (current) => {
     if (first) activate(first.row_number);
   }
 });
-watch([only, size], () => { page.value = 1; });
 
 const reviewWarnings = useReviewWarnings(() => batch.value);
 const { warnings } = reviewWarnings;
@@ -90,7 +96,7 @@ let live = true;
 onScopeDispose(() => { live = false; });
 watch(id, () => {
   for (const key of Object.keys(drafts)) delete drafts[Number(key)];
-  only.value = false; page.value = 1; activeNumber.value = undefined;
+  activeNumber.value = undefined;
   reviewWarnings.reset(); basis.value = ''; reason.value = '';
   problem.value = ''; result.value = ''; busy.value = false;
   command.confirmed();
@@ -197,10 +203,11 @@ async function decide(decision: 'approved' | 'rejected') {
       </header>
       <p><strong>全批 {{ batch.row_count ?? 0 }} 行 · 预计差额 {{ signed(batch.projected_delta_hours) }} 小时</strong></p>
       <div class="page-actions review-tools">
-        <StatusFilter label="原表行范围" :model-value="only ? 'pending' : 'all'"
-          :options="{ all: '全部', pending: '待核实行' }" @update:model-value="only = $event === 'pending'" />
+        <StatusFilter label="原表行范围" :model-value="rowFilter.only ? 'pending' : 'all'"
+          :options="{ all: '全部', pending: '待核实行' }" @update:model-value="setRowFilter($event === 'pending', rowFilter.size)" />
         <label class="size">每页
-          <UiSelect label="每页" v-model="size" :options="[5, 20, 50].map(value => ({ value, label: value + ' 条' }))" />
+          <UiSelect label="每页" :model-value="rowFilter.size" :options="[5, 20, 50].map(value => ({ value, label: value + ' 条' }))"
+            @update:model-value="setRowFilter(rowFilter.only, $event)" />
         </label>
       </div>
       <p v-if="rowsError" role="alert">{{ rowsError }} <button @click="loadRows()">重读明细</button></p>
@@ -250,7 +257,8 @@ async function decide(decision: 'approved' | 'rejected') {
           </td></tr></template></tbody>
         </table>
       </div>
-      <Pager v-if="detail && detail.total > detail.page_size" :page="page" :size="detail.page_size" :total="detail.total" @change="page = $event" />
+      <Pager v-if="detail && detail.total > detail.page_size" :page="rowFilter.page" :size="detail.page_size" :total="detail.total"
+        @change="rowFilter = { ...rowFilter, page: $event }" />
 
       <HourWarnings :warnings="warnings" />
       <p v-if="result" role="status">{{ result }}</p>

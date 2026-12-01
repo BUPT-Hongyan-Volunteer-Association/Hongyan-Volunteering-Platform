@@ -3,63 +3,32 @@ import { ref } from 'vue';
 import {
   getActivityRevision,
   listActivityRevisions,
-  type ActivityRevision,
-  type ActivityRevisionPage,
 } from '@hongyan/contracts';
 import ActivitySnapshot from '@hongyan/ui/ActivitySnapshot.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import { revisionLabels } from '@hongyan/ui/activityDisplay';
-import { noAccess } from '@hongyan/ui/usePageRead';
+import { usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ id: string }>();
 const emit = defineEmits<{ denied: [] }>();
-const history = ref<ActivityRevisionPage>();
-const viewed = ref<ActivityRevision>();
-const page = ref(1),
-  loading = ref(false),
-  error = ref('');
-let request = 0;
-
-async function loadPage(next: number) {
-  const turn = ++request;
+const page = ref(1), revision = ref(0);
+const { data: history, loading, error: listError, refresh: readPage, clear: clearList } = usePageRead(null,
+  async signal => (await listActivityRevisions({ path: { id: props.id }, query: { page: page.value }, signal, throwOnError: true })).data.data,
+  () => emit('denied'),
+);
+const { data: viewed, error: detailError, refresh: readRevision, clear: clearDetail } = usePageRead(null,
+  async signal => (await getActivityRevision({ path: { id: props.id, revision: revision.value }, signal, throwOnError: true })).data.data,
+  () => { clearList(); emit('denied'); },
+);
+function loadPage(next: number) {
   page.value = next;
-  loading.value = true;
-  history.value = undefined;
-  viewed.value = undefined;
-  error.value = '';
-  try {
-    const { data } = await listActivityRevisions({
-      path: { id: props.id },
-      query: { page: next },
-      throwOnError: true,
-    });
-    if (turn === request) history.value = data.data;
-  } catch (e) {
-    if (turn !== request) return;
-    error.value = e instanceof Error ? e.message : '版本历史读取失败';
-    if (noAccess(e)) emit('denied');
-  } finally {
-    if (turn === request) loading.value = false;
-  }
+  clearDetail();
+  detailError.value = '';
+  void readPage();
 }
-async function inspect(revision: number) {
-  const turn = ++request;
-  viewed.value = undefined;
-  error.value = '';
-  try {
-    const { data } = await getActivityRevision({
-      path: { id: props.id, revision },
-      throwOnError: true,
-    });
-    if (turn === request) viewed.value = data.data;
-  } catch (e) {
-    if (turn !== request) return;
-    if (noAccess(e)) {
-      history.value = undefined;
-      emit('denied');
-    }
-    error.value = e instanceof Error ? e.message : '版本读取失败';
-  }
+function inspect(next: number) {
+  revision.value = next;
+  void readRevision();
 }
 function toggle(event: Event) {
   if ((event.currentTarget as HTMLDetailsElement).open && !history.value && !loading.value)
@@ -71,8 +40,8 @@ function toggle(event: Event) {
   <details class="history" @toggle="toggle">
     <summary>版本历史</summary>
     <p v-if="loading" role="status">正在读取版本…</p>
-    <p v-if="error" role="alert">
-      {{ error }} <button @click="loadPage(page)">重新读取版本</button>
+    <p v-if="listError || detailError" role="alert">
+      {{ listError || detailError }} <button @click="loadPage(page)">重新读取版本</button>
     </p>
     <template v-if="history">
       <div class="page-actions">
