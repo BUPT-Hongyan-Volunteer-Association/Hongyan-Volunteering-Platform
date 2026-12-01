@@ -13,7 +13,7 @@ import RecordWorkspace from './RecordWorkspace.vue';
 import HourCorrectionForm from './HourCorrectionForm.vue';
 import HourWarnings from './HourWarnings.vue';
 import { beijing, useReviewWarnings } from './hourDisplay';
-import { message, noAccess, pageNumber, usePageRead } from './usePageRead';
+import { message, noAccess, onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 
 const props = defineProps<{ admin?: boolean; profile?: Profile; writesPaused?: boolean; activityId?: string; accountId?: string }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -45,6 +45,9 @@ const { data: group, error: detailError, loading: detailLoading, refresh: loadGr
     return result;
   },
 );
+onPageOverflow(() => id.value || creating.value ? undefined : queue.value, last => {
+  void router.replace({ query: { ...route.query, group_page: last > 1 ? String(last) : undefined } });
+});
 const listQuery = computed(() => ({ page: route.query.page, group_page: route.query.group_page, group_status: route.query.group_status }));
 function saved(next: HourCorrectionGroup) {
   savedMessage.value = '修复组已提交审核';

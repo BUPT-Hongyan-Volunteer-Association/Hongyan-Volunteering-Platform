@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listManagedActivities } from '@hongyan/contracts';
-import { pageCount, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -18,11 +18,7 @@ const { data: result, error, refresh: load } = usePageRead(() => route.fullPath,
   }, signal, throwOnError: true });
   return data.data;
 });
-watch(result, rows => {
-  if (!rows) return;
-  const last = pageCount(rows);
-  if (rows.page > last) changePage(last);
-});
+onPageOverflow(result, changePage);
 function search(pending = pendingOnly.value) {
   const target = { path: route.path, query: { q: query.value.trim() || undefined, owner_unavailable: pending ? 'true' : undefined } };
   if (router.resolve(target).fullPath === route.fullPath) void load();

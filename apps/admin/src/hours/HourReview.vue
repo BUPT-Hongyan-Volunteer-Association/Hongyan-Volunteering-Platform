@@ -13,7 +13,7 @@ import UiSelect from '@hongyan/ui/UiSelect.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import HourWarnings from '@hongyan/ui/HourWarnings.vue';
 import { actions, useReviewWarnings, beijing, misconductLabels, modes, signed, statuses } from '@hongyan/ui/hourDisplay';
-import { message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { message, noAccess, onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ profile: Profile }>();
 const route = useRoute(), router = useRouter();
@@ -26,6 +26,9 @@ const { data: queue, error: queueError, loading: queueLoading, refresh: loadQueu
     query: { scope: 'review', page: queuePage.value, status: status.value === 'all' ? undefined : status.value }, signal, throwOnError: true,
   })).data.data,
 );
+onPageOverflow(queue, last => {
+  void router.replace({ query: { ...route.query, page: last > 1 ? String(last) : undefined } });
+});
 function setQueue(query: { status?: string; page: number }) {
   void router.push({ path: '/hours', query: { ...route.query, ...query } });
 }

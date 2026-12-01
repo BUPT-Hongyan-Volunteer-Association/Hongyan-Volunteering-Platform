@@ -9,6 +9,17 @@ export function pageCount(page: { total: number; page_size: number }) {
   return Math.max(1, Math.ceil(page.total / page.page_size));
 }
 
+export function onPageOverflow(
+  source: WatchSource<{ page: number; total: number; page_size: number } | undefined>,
+  moveTo: (page: number) => void,
+) {
+  watch(source, result => {
+    if (!result) return;
+    const last = pageCount(result);
+    if (result.page > last) moveTo(last);
+  });
+}
+
 export function pageNumber(raw: unknown) {
   const value = Number(raw);
   return Number.isSafeInteger(value) && value > 0 ? value : 1;

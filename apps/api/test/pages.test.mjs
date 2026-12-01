@@ -291,6 +291,15 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           await visible(teacher.getByText(empty, { exact: true }));
           await fits(teacher);
         }
+        for (const [path, pageKey, filter] of [
+          ['/hours', 'page', 'status=pending_review'],
+          ['/manage/appeals', 'appeal_page', 'appeal_status=pending'],
+          ['/manage/corrections', 'group_page', 'group_status=pending_review'],
+        ]) {
+          await teacher.goto(admin + path + '?' + filter + '&' + pageKey + '=2');
+          await teacher.waitForURL(url => url.pathname === path && !url.searchParams.has(pageKey));
+          assert.equal(new URL(teacher.url()).searchParams.toString(), filter);
+        }
         for (const [section, label, choice, key, value] of [
           ['时长审核', '批次状态', '系统校验失败', 'status', 'failed'],
           ['活动审核', '审核状态', '已批准', 'status', 'approved'],
