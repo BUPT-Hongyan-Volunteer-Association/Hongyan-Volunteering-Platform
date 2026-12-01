@@ -1,5 +1,5 @@
 import type { Prisma } from '../generated/prisma/client.js';
-import { denied, invalid } from '../http.js';
+import { denied, invalid, isUuid } from '../http.js';
 import { parseCalendarDate } from './schedule.js';
 
 type Query = Record<string, string>;
@@ -37,7 +37,7 @@ export function parseActivityFilters(q: Query, management: boolean, requiredWind
   if (q.registration_phase !== undefined && !phases.includes(q.registration_phase)) invalid('registration_phase', '报名阶段筛选值无效');
   if (q.review_status !== undefined && !reviewStatuses.includes(q.review_status)) invalid('review_status', '审核状态筛选值无效');
   if (q.revision_scope !== undefined && !['working', 'published'].includes(q.revision_scope)) invalid('revision_scope', '版本范围无效');
-  if (q.owner_account_id !== undefined && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(q.owner_account_id)) invalid('owner_account_id', '负责人编号无效');
+  if (q.owner_account_id !== undefined && !isUuid(q.owner_account_id)) invalid('owner_account_id', '负责人编号无效');
   if (q.is_ongoing !== undefined && !['true', 'false'].includes(q.is_ongoing)) invalid('is_ongoing', '进行中筛选值无效');
   if (requiredWindow || q.from !== undefined || q.to !== undefined) return dateRange(q);
 }

@@ -11,7 +11,7 @@ import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { registrationLabels } from './labels';
+import { registrationLabels } from '@hongyan/contracts/activity';
 
 const route = useRoute();
 const router = useRouter();

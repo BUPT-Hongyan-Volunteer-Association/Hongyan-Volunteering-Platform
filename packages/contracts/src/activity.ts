@@ -6,6 +6,15 @@ export function isUnpublishedDraft(activity: Pick<Activity, 'status' | 'publishe
 
 export const activeRegistrationStatuses: Registration['status'][] = ['submitted', 'waitlisted', 'accepted'];
 
+export const registrationLabels: Record<Registration['status'], string> = {
+  accepted: '已录取',
+  submitted: '已提交，待审核',
+  waitlisted: '候补中',
+  rejected: '未录取',
+  withdrawn: '已撤回',
+  exited: '已退出',
+};
+
 export function canChangeRegistration(status: string, decision: RegistrationDecision['decision']) {
   return ['submitted', 'waitlisted', 'rejected'].includes(status) && status !== decision;
 }
@@ -58,6 +67,12 @@ export function matchesCampus(value: string | undefined, filter: string) {
     name === selected ||
     (name === campuses[2] && (selected === campuses[0] || selected === campuses[1]))
   );
+}
+
+export function parseCalendarDate(value: unknown): Date | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return null;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value + 'T') ? date : null;
 }
 
 export const localDate = (value: string | number | Date) =>

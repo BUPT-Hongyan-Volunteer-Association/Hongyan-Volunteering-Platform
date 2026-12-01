@@ -8,12 +8,11 @@ import { Workflow } from '../workflow.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { denied, envelope, invalid, invisible } from '../http.js';
+import { denied, envelope, invalid, isUuid, invisible } from '../http.js';
 import { organizerFeedbackTypes } from './events.js';
 import { appealActivity, appealActivityScope, appealInclude, appealViews, createAppeal, decideAppeal, openAppealStates, resolutionSources } from './appeals.js';
 
 type QueryValues = Record<string, string>;
-const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 @Controller()
 export class HourAppealsController {
@@ -60,7 +59,7 @@ export class HourAppealsController {
     const page = pagination(query);
     const { status, appeal_id: id } = query;
     if (status !== undefined && !['pending', 'in_review', 'resolved', 'rejected'].includes(status)) invalid('status', '反馈状态无效');
-    if (id !== undefined && !uuid.test(id)) invalid('appeal_id', '反馈编号无效');
+    if (id !== undefined && !isUuid(id)) invalid('appeal_id', '反馈编号无效');
     return this.db.$transaction(async (tx) => {
       if (activity && !await tx.activity.findFirst({ where: activity, select: { id: true } })) invisible();
       const where = { ...scope, status, id };

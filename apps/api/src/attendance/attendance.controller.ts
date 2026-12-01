@@ -11,7 +11,7 @@ import { workspaceScope, pagination, publishedRevision, type LoadedActivity } fr
 import { parseCalendarDate, serviceDayMilliseconds } from '../activities/schedule.js';
 import { incidentParticipants } from '../hours/incident-data.js';
 import { validate } from '../validation.js';
-import { checkVersion, BusinessError, envelope, invalid, invisible } from '../http.js';
+import { checkVersion, BusinessError, envelope, invalid, isUuid, invisible } from '../http.js';
 import { Workflow } from '../workflow.js';
 import { type Tx, Database } from '../database.js';
 import type { SessionRequest } from '../auth/session.guard.js';
@@ -103,7 +103,7 @@ export class AttendanceController {
     if (query.purpose !== undefined && query.purpose !== 'incident') invalid('purpose', '选人用途无效');
     const selected = typeof query.student_ids === 'string' ? query.student_ids.split(',') : undefined;
     if (query.student_ids !== undefined && (!selected || selected.length > 100 ||
-      selected.some(id => !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))))
+      selected.some(id => !isUuid(id))))
       invalid('student_ids', '每次可核对最多 100 个有效学生编号');
     const population = query.purpose === 'incident' ? incidentParticipants(activity_id) : { registrations: { some: { activity_id } } };
     return this.db.$transaction(async tx => {

@@ -20,7 +20,7 @@ import type {
 import type { Prisma } from '../generated/prisma/client.js';
 import { Database } from '../database.js';
 import { audit } from '../audit.js';
-import { BusinessError, denied, envelope, invalid, invisible, checkVersion, wrongState } from '../http.js';
+import { BusinessError, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState } from '../http.js';
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
@@ -41,11 +41,10 @@ const noticeKinds = [
   'other',
 ];
 const snapshot = { isolationLevel: 'RepeatableRead' } as const;
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Filters = Record<string, string>;
 
 function uuid(q: Filters, field: string) {
-  if (q[field] !== undefined && !uuidPattern.test(q[field])) invalid(field, '标识格式错误');
+  if (q[field] !== undefined && !isUuid(q[field])) invalid(field, '标识格式错误');
   return q[field];
 }
 

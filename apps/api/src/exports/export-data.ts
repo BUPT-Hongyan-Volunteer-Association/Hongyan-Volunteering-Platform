@@ -1,3 +1,4 @@
+import { registrationLabels } from '@hongyan/contracts/activity';
 import type { ExportInput, SurveyAnswer } from '@hongyan/contracts/types';
 import { type Actor, studentId } from '../auth/session.guard.js';
 import type { ExportJob } from '../generated/prisma/client.js';
@@ -15,14 +16,6 @@ import type { ExportCell, ExportSheet } from '../workbook.js';
 
 export const exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-const registrationLabels: Record<string, string> = {
-  accepted: '已录取',
-  submitted: '已提交，待审核',
-  waitlisted: '候补中',
-  rejected: '未录取',
-  withdrawn: '已撤回',
-  exited: '已退出',
-};
 const receiptLabels: Record<ReceiptStatus, string> = {
   unread: '未读',
   read: '已读未确认',
@@ -234,7 +227,7 @@ async function rosterContent(tx: Tx, scope: StoredScope, file: FileHandle): Prom
     await writeExportRows(file, page.map(row => {
       const applied = registrationView(row);
       const cells: ExportCell[] = [row.student.account.display_name, row.student.student_no, dateTimeText(row.submitted_at),
-        registrationLabels[row.status] ?? row.status, row.item_label ?? '整批报名'];
+        registrationLabels[applied.status] ?? row.status, row.item_label ?? '整批报名'];
       function addAnswers(answers: SurveyAnswer[], previous = 0) {
         for (const answer of answers) {
           const key = JSON.stringify([previous, answer.question_id, answer.type, answer.title]);

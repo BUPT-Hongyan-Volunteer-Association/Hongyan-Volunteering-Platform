@@ -26,7 +26,7 @@ import { Workflow } from '../workflow.js';
 import { validate } from '../validation.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
-import { denied, envelope, invalid, invisible } from '../http.js';
+import { denied, envelope, invalid, isUuid, invisible } from '../http.js';
 import { createRequestCheck, canWithdraw, reapplicationStatus, canDecide, decideBatch, apply, registrationView, includeResponse, rosterOrderBy, rosterWhere } from './registration.js';
 
 const zeroCounts: RosterStatusCounts = {
@@ -73,7 +73,7 @@ export class RegistrationController {
     const student_id = studentId(req.actor);
     if (
       q.id !== undefined &&
-      (typeof q.id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(q.id))
+      !isUuid(q.id)
     )
       invalid('id', '报名编号无效');
     const where = { id: q.id, student_id, status: statusFilter(q.status) };

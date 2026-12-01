@@ -4,7 +4,7 @@ import { type Actor, studentId } from '../auth/session.guard.js';
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { parseCalendarDate } from '../activities/schedule.js';
 import type { Tx } from '../database.js';
-import { denied, invalid, invisible } from '../http.js';
+import { denied, invalid, isUuid, invisible } from '../http.js';
 import { dateText } from './ledger-data.js';
 
 export type HourLedgerScope =
@@ -21,7 +21,7 @@ export interface HourLedgerFilters {
 
 export function hourLedgerFilters(query: Record<string, string>): HourLedgerFilters {
   const { from_date, to_date, include_history, record_id } = query;
-  if (record_id !== undefined && (typeof record_id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(record_id)))
+  if (record_id !== undefined && !isUuid(record_id))
     invalid('record_id', '记录编号无效');
   if (include_history !== undefined && include_history !== 'true' && include_history !== 'false')
     invalid('include_history', '历史筛选只接受 true 或 false');
