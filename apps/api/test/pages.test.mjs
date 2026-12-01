@@ -437,6 +437,15 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(student.locator('.chart rect[aria-pressed=true]'));
       await visible(button(student, '查看活动'));
       await fits(student);
+      await button(student, '今天').click();
+      assert.equal(
+        await student.getByRole('group', { name: '时间刻度' }).getByRole('button', { name: '周', exact: true }).getAttribute('aria-pressed'),
+        'true',
+      );
+      assert.equal(
+        new URL(student.url()).searchParams.get('date'),
+        new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+      );
     });
 
     await t.test('公开地点获批后更新，学生确认变更，负责人可刷新回执', async () => {
@@ -1211,16 +1220,6 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await link(student, '返回日程').click();
       await student.waitForURL(week);
       await visible(student.locator('.chart rect[aria-pressed=true]'));
-      await student.setViewportSize({ width: 390, height: 844 });
-      await button(student, '今天').click();
-      assert.equal(
-        await scale.getByRole('button', { name: '周', exact: true }).getAttribute('aria-pressed'),
-        'true',
-      );
-      assert.equal(
-        new URL(student.url()).searchParams.get('date'),
-        new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
-      );
     });
 
     await t.test('三端菜单贴合触发框，报名阶段可以选回所有阶段', async () => {

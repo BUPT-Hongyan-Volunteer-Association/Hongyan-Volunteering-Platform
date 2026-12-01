@@ -380,6 +380,7 @@ test('报名重报、审核复核与退出记录', async t => {
       const blocked = button(student, '重新报名机会已用完');
       await visible(blocked);
       assert.equal(await blocked.isDisabled(), true);
+      assert.equal(await db.registrationHistory.count({ where: { registration_id: row.id, status: 'submitted' } }), 2);
     });
     await t.test('审核队列和详情在焦点复核时保持原位，切换记录和失权清除旧详情', async () => {
       const pending = await db.activityReview.findFirstOrThrow({where:{status:'pending'}});
