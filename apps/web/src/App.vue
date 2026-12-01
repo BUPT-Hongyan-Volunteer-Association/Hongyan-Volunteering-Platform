@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { router, studentNav, managedNav } from './router';
-import { computed } from 'vue';
+import { computed, provide, shallowRef } from 'vue';
+import { inboxCountsKey } from './notices/inbox';
 import { useRoute } from 'vue-router';
 import type { Profile } from '@hongyan/contracts';
 import { hasStudentAccess } from './identity';
@@ -10,6 +11,7 @@ import AccountIdentity from '@hongyan/ui/AccountIdentity.vue';
 import BrandName from '@hongyan/ui/BrandName.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 
+provide(inboxCountsKey, shallowRef());
 const route = useRoute();
 const canManage = (profile: Profile) => profile.roles.includes('organizer');
 const isCurrent = (to: string) => route.meta.nav === to;
@@ -24,6 +26,7 @@ const crumb = computed(() => route.meta.title);
 <template>
   <AccountGate v-slot="{ profile, busy, logout }">
     <div
+      :key="profile.account_id"
       class="app-shell student-shell"
       :class="{
         detailRoute: $route.path.startsWith('/activities/'),
