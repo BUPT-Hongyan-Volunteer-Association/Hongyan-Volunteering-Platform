@@ -23,8 +23,13 @@ const sourceQuery = computed(() => ({ page: page.value > 1 ? page.value : undefi
 function applySearch(q: string) {
   return router.push({ path: '/managed', query: { q: q.trim() || undefined } });
 }
-const { data, loading, error, refresh: load } = usePageRead(() => [page.value, term.value], async signal =>
-  (await listManagedActivities({ query: { scope: 'managed', q: term.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true })).data.data, undefined, { keepPrevious: true });
+const { data, loading, error, refresh: load } = usePageRead(() => [page.value, term.value], async signal => {
+  const q = term.value;
+  const { data } = await listManagedActivities({
+    query: { scope: 'managed', q: q || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true,
+  });
+  return { ...data.data, term: q };
+}, undefined, { keepPrevious: true });
 function openDelete(activity: Activity) {
   selected.value = activity;
   failure.value = feedback.value = '';
@@ -91,7 +96,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
       <UiIcon name="FolderOpened" />
       <p>{{ term ? '没有匹配的管理活动' : '暂无可管理的活动' }}</p>
     </div>
-    <ul v-else class="managed-list" :aria-busy="loading" :inert="loading">
+    <ul v-else class="managed-list" :aria-busy="loading" :inert="data.page !== page || data.term !== term">
       <li v-for="a in data.items" :key="a.id">
         <div class="managed-info">
           <div class="meta-line">{{ a.activity_code }}</div>
