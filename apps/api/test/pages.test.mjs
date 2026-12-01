@@ -1814,10 +1814,23 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await withdrawDialog.waitFor({ state: 'hidden' });
       assert.equal((await db.registration.findUniqueOrThrow({ where: { id: original } })).status, 'submitted');
       await button(student, '撤回报名').click();
-      await button(withdrawDialog, '确认撤回').click();
-      await visible(student.getByText('已撤回报名', { exact: true }));
-      assert.equal(await student.getByRole('heading', { name: '恢复申请' }).count(), 0);
-      assert.equal(await button(student, '撤回报名').count(), 0);
+      const afterWithdrawal = await holdResponse(student, url =>
+        url.pathname.endsWith('/me/registrations') && url.searchParams.get('id') === original, { status: 503 });
+      const withdrawalWrites = [];
+      const countWrite = req => { if (req.method() === 'POST' && req.url().endsWith('/' + original + '/withdraw')) withdrawalWrites.push(req); };
+      student.on('request', countWrite);
+      try {
+        try {
+          await button(withdrawDialog, '确认撤回').click();
+          await afterWithdrawal.received;
+          await visible(student.getByText('已撤回报名', { exact: true }));
+          assert.equal(await student.getByRole('heading', { name: '恢复申请' }).count(), 0);
+          assert.equal(await button(student, '撤回报名').count(), 0);
+        } finally { await afterWithdrawal.release(); }
+        await button(student, '重新读取').click();
+        await visible(link(student, '重新报名'));
+        assert.equal(withdrawalWrites.length, 1);
+      } finally { student.off('request', countWrite); }
       await link(student, '重新报名').click();
       assert.equal(new URL(student.url()).searchParams.get('reapply'), original);
       await button(student, '重新申请报名').click();
