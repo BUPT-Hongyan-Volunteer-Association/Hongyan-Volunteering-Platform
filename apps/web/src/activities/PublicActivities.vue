@@ -25,7 +25,7 @@ import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { pageNumber } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
-defineProps<{ profile: Profile }>();
+const props = defineProps<{ profile: Profile }>();
 const route = useRoute(),
   router = useRouter();
 const rows = ref<Activity[]>([]),
@@ -90,6 +90,14 @@ const listQuery = computed(() => ({
   view: undefined,
 }));
 let serial = 0;
+let pendingPath = '';
+let leftPage = false;
+function invalidateReturnRead() {
+  leftPage = true;
+}
+function onVisibilityChange() {
+  if (document.hidden) invalidateReturnRead();
+}
 let scrollPosition = 0;
 const rememberScroll = () => {
   scrollPosition = window.scrollY;
@@ -100,6 +108,7 @@ function filter(changes: LocationQueryRaw) {
 }
 async function load(keepDetail = false) {
   const index = ++serial;
+  pendingPath = route.fullPath;
   busy.value = true;
   error.value = '';
   if (!keepDetail) {
@@ -150,7 +159,10 @@ async function load(keepDetail = false) {
       error.value = e instanceof Error ? e.message : '读取失败';
     }
   } finally {
-    if (index === serial) busy.value = false;
+    if (index === serial) {
+      pendingPath = '';
+      busy.value = false;
+    }
   }
 }
 function applied(records: Registration[]) {
@@ -185,11 +197,25 @@ watch([detail, rows], ([current, list], _, cleanup) => {
   }, Math.min(2147483647, delay));
   cleanup(() => window.clearTimeout(timer));
 });
-onPageReturn(refreshDetail);
+watch(() => hasStudentAccess(props.profile) && props.profile.student?.id, () => {
+  rows.value = [];
+  loadedListPath.value = '';
+  void load();
+});
+// A focus event during navigation can use the ongoing read. Returning after a blur
+// must verify the current permissions and registration state with a new request.
+onPageReturn(() => {
+  if (leftPage || pendingPath !== route.fullPath) refreshDetail();
+  leftPage = false;
+});
 onMounted(() => {
+  window.addEventListener('blur', invalidateReturnRead);
+  document.addEventListener('visibilitychange', onVisibilityChange);
   narrow.addEventListener('change', resize); calendarHidden.addEventListener('change', resize);
 });
 onUnmounted(() => {
+  window.removeEventListener('blur', invalidateReturnRead);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
   narrow.removeEventListener('change', resize); calendarHidden.removeEventListener('change', resize);
   serial++;
 });

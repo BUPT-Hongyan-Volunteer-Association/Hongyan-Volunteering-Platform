@@ -56,14 +56,32 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       assert.equal(new URL((await refresh).url()).searchParams.get('q'), title);
       assert.equal(await query.inputValue(), '尚未提交的搜索词');
 
-      const details = await holdResponse(student, url => url.pathname === '/api/v1/activities/' + first.id);
+      const detailPath = '/api/v1/activities/' + first.id;
+      const details = await holdResponse(student, url => url.pathname === detailPath);
+      let detailReads = 0;
+      const countDetail = req => { if (new URL(req.url()).pathname === detailPath) detailReads++; };
+      student.on('request', countDetail);
       await link(student, title).click();
       try {
         await details.received;
         await visible(student.getByRole('heading', { name: title }));
         await visible(student.getByText('正在读取报名信息…'));
         assert.equal(await student.locator('form.signup').count(), 0);
-      } finally { await details.release(); }
+        const focusChecked = student.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/me');
+        await student.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await focusChecked;
+        assert.equal(detailReads, 1, '导航在途时聚焦复用同页读取');
+        const rechecked = student.waitForResponse(r => new URL(r.url()).pathname === detailPath);
+        await student.evaluate(() => {
+          window.dispatchEvent(new Event('blur'));
+          window.dispatchEvent(new Event('focus'));
+        });
+        await rechecked;
+        assert.equal(detailReads, 2, '离开页面再返回时重新核对身份与名额');
+      } finally {
+        student.off('request', countDetail);
+        await details.release();
+      }
       await student.getByText('正在读取报名信息…').waitFor({ state: 'detached' });
       const back = await holdResponse(student, publicList);
       await link(student, '返回活动列表').click();

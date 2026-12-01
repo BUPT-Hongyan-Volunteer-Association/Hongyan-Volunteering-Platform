@@ -11986,9 +11986,8 @@ components:
 x-rules-enforcement: 'off'
 x-auth-initial-policy: student_number_suffix_6
 x-confirmed-capacity:
-  students: 2000多
-  organizers: 50
   scope: 本学院志协
+  planning_basis: 首期预计录入 4,000–5,000 人，平台承载按第 17 章在实际部署条件下验证。
 x-template:
   version: v1.5
   worksheet: 时长录入
