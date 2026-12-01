@@ -11,7 +11,7 @@ const props = defineProps<{
   purpose: UploadEvidenceData['body']['purpose']; activityId?: string; targetId?: string; sourceFileId?: string;
   label?: string; files?: FileResource[]; disabled?: boolean;
 }>();
-const emit = defineEmits<{ pending: [value: boolean]; denied: [] }>();
+const emit = defineEmits<{ pending: [value: boolean]; denied: [reason?: unknown] }>();
 const uploaded = ref<FileResource[]>([]), pending = ref<File>(), busy = ref(false), error = ref('');
 const discardFile = ref<InstanceType<typeof ConfirmAction>>();
 const command = createCommand();
@@ -57,7 +57,7 @@ async function upload() {
   } catch (reason) {
     if (!current.signal.aborted) {
       error.value = message(reason);
-      if (noAccess(reason)) emit('denied');
+      if (noAccess(reason)) emit('denied', reason);
     }
   } finally { if (!current.signal.aborted) busy.value = false; }
 }

@@ -31,10 +31,11 @@ export class HourAppealsController {
   @Header('Cache-Control', 'private, no-store')
   async activities(@Req() req: SessionRequest, @Query() query: QueryValues) {
     const scope = appealActivityScope(studentId(req.actor));
-    const { status = 'published', q, page, page_size } = query;
-    if (status !== 'archived' && !publicActivityStatuses.includes(status)) invalid('status', '活动状态筛选值无效');
+    const { activity_id, status = activity_id ? undefined : 'published', q, page, page_size } = query;
+    if (activity_id !== undefined && (typeof activity_id !== 'string' || !uuid.test(activity_id))) invalid('activity_id', '活动编号无效');
+    if (status !== undefined && status !== 'archived' && !publicActivityStatuses.includes(status)) invalid('status', '活动状态筛选值无效');
     if (q !== undefined && (typeof q !== 'string' || q.length > 100)) invalid('q', '搜索词过长或格式无效');
-    const result = await activityPage(this.db, { ...scope, status }, 'public', { q, page, page_size }, { range: undefined });
+    const result = await activityPage(this.db, { ...scope, ...(status && { status }), ...(activity_id && { id: activity_id }) }, 'public', { q, page, page_size }, { range: undefined });
     return envelope({ ...result, items: result.items.map(({ id, title, activity_code }) => ({ id, title, activity_code })) });
   }
 

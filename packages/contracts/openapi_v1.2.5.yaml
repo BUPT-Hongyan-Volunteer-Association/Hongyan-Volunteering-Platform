@@ -4358,6 +4358,10 @@ paths:
       x-acceptance: [AC08, AC09]
       x-roles: [student, organizer]
       parameters:
+      - name: activity_id
+        in: query
+        description: 精确复核本人可反馈的指定活动。此时未传 status 表示查全部可反馈状态。
+        schema: {type: string, format: uuid}
       - name: q
         in: query
         schema: {type: string, maxLength: 100}
@@ -11919,7 +11923,7 @@ components:
       required: true
       schema:
         type: string
-      description: 通过/auth/csrf获得，登录及Cookie会话的写请求均校验。
+      description: 通过/auth/csrf获得，登录及Cookie会话的写请求均校验。凭据不匹配时返回 403 forbidden，details.field 为 csrf_token。
     idempotency:
       name: Idempotency-Key
       in: header

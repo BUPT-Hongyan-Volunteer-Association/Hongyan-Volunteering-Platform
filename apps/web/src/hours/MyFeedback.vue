@@ -2,12 +2,13 @@
 import { localDate } from '@hongyan/contracts/activity';
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
-import { ApiError, createAppeal, createCommand, type AppealInput } from '@hongyan/contracts';
+import { ApiError, createAppeal, createCommand, isCsrfMismatch, listMyAppealActivities, listMyHours, listMyIncidents, type AppealInput } from '@hongyan/contracts';
 import ActivityChoice from '@hongyan/ui/ActivityChoice.vue';
 import EvidenceUpload from '@hongyan/ui/EvidenceUpload.vue';
 import FormLeaveGuard from '../FormLeaveGuard.vue';
 import HourAppeals from '@hongyan/ui/HourAppeals.vue';
 import HourIncidents from '@hongyan/ui/HourIncidents.vue';
+import { useFormSession } from '@hongyan/ui/formSession';
 import { message, noAccess } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(), router = useRouter();
@@ -27,9 +28,12 @@ function changesForm(to: RouteLocationNormalized, from: RouteLocationNormalized)
   return to.path !== from.path || to.query.new !== from.query.new ||
     to.query.target !== from.query.target || to.query.kind !== from.query.kind;
 }
+const { recover } = useFormSession();
+const sessionNeedsCheck = ref(false);
 let formVersion = 0;
 onScopeDispose(() => { formVersion++; });
 watch([type, linked, editing], () => {
+  sessionNeedsCheck.value = false;
   if (editing.value) saved.value = false;
   formVersion++; busy.value = false; evidence.value = []; evidencePending.value = false;
   description.value = ''; activity.value = ''; day.value = ''; hours.value = ''; error.value = ''; command.confirmed();
@@ -41,6 +45,35 @@ async function accessLost(text = '当前身份或记录已变化，请重新核�
   await router.replace('/mine/feedback');
   denied.value = false;
   error.value = text;
+}
+async function checkFeedbackSession() {
+  const version = formVersion;
+  sessionNeedsCheck.value = true;
+  const state = await recover();
+  if (version !== formVersion || state === 'changed') return;
+  if (state === 'ready') {
+    try {
+      const id = linked.value;
+      const options = { throwOnError: true as const };
+      let available = true;
+      if (id && type.value === 'hours') available = (await listMyHours({ ...options, query: { record_id: id } })).data.data.total > 0;
+      else if (id) available = (await listMyIncidents({ ...options, query: { incident_id: id } })).data.data.items[0]?.status === 'confirmed';
+      else if (activity.value) available = (await listMyAppealActivities({ ...options, query: { activity_id: activity.value } })).data.data.total > 0;
+      if (version !== formVersion) return;
+      if (!available) { await accessLost(); return; }
+      sessionNeedsCheck.value = false;
+      error.value = '会话已更新，填写内容已保留。请核对后重试。';
+      return;
+    } catch (reason) {
+      if (version !== formVersion) return;
+      if (noAccess(reason)) { await accessLost(message(reason)); return; }
+    }
+  }
+  error.value = '会话或反馈对象尚未核实，填写内容已保留。再次提交时将先重新核实。';
+}
+async function evidenceDenied(reason?: unknown) {
+  if (isCsrfMismatch(reason)) await checkFeedbackSession();
+  else await accessLost();
 }
 async function submit() {
   if (!description.value.trim() || busy.value || evidencePending.value) return;
@@ -54,6 +87,7 @@ async function submit() {
   };
   busy.value = true; error.value = ''; saved.value = false;
   try {
+    if (sessionNeedsCheck.value) { await checkFeedbackSession(); return; }
     const { data } = await createAppeal({ body, throwOnError: true,
       headers: command.headers('create_appeal', linked.value ?? activity.value + '/' + day.value, body) });
     if (version !== formVersion) return;
@@ -63,6 +97,7 @@ async function submit() {
     await appeals.value?.refresh(false);
   } catch (reason) {
     if (version !== formVersion) return;
+    if (isCsrfMismatch(reason)) { await checkFeedbackSession(); return; }
     if (noAccess(reason)) await accessLost(message(reason));
     else error.value = message(reason);
     if (reason instanceof ApiError && reason.status !== undefined && reason.status < 500) command.confirmed();
@@ -94,7 +129,7 @@ async function submit() {
         </label>
         <EvidenceUpload v-model="evidence" purpose="appeal_evidence" label="反馈材料（选填）"
           :target-id="linked" :activity-id="linked ? undefined : activity" :disabled="busy || (!linked && !activity)"
-          @pending="evidencePending = $event" @denied="accessLost()" />
+          @pending="evidencePending = $event" @denied="evidenceDenied" />
       </fieldset>
       <div class="page-actions">
         <button type="submit" class="primary" :disabled="busy || evidencePending || !description.trim() || (!linked && (!activity || !day))">提交反馈</button>

@@ -11,6 +11,7 @@ import { ref, computed, watch, nextTick, onScopeDispose } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   ApiError,
+  isCsrfMismatch,
   createActivity,
   getManagedActivity,
   updateActivityDraft,
@@ -25,6 +26,7 @@ import {
 } from '@hongyan/contracts';
 
 import UiIcon from '@hongyan/ui/UiIcon.vue';
+import { useFormSession } from '@hongyan/ui/formSession';
 import { noAccess } from '@hongyan/ui/usePageRead';
 import ActivityHistory from './ActivityHistory.vue';
 import { fieldGroups, fieldLabel, fieldValue, activityFields as fields } from '@hongyan/ui/activityFields';
@@ -300,6 +302,30 @@ function payload(partial: boolean) {
 }
 const command = createCommand();
 const savedNew = ref(false);
+const { recover } = useFormSession();
+const sessionNeedsCheck = ref(false);
+async function checkEditorSession() {
+  const target = id.value;
+  sessionNeedsCheck.value = true;
+  const recovery = await recover();
+  if (!mounted || id.value !== target || recovery === 'changed') return;
+  if (recovery === 'ready') {
+    try {
+      if (target) {
+        const { data } = await getManagedActivity({ path: { id: target }, throwOnError: true });
+        if (!mounted || id.value !== target) return;
+        emit('loaded', data.data);
+      }
+      sessionNeedsCheck.value = false;
+      message.value = '会话已更新，填写内容已保留。请核对后重新提交。';
+      return;
+    } catch (reason) {
+      if (!mounted || id.value !== target) return;
+      if (noAccess(reason)) { revokeEditor(); return; }
+    }
+  }
+  message.value = '会话或活动权限尚未核实，填写内容已保留。再次提交时将先重新核实。';
+}
 const withdrawDialog = ref<InstanceType<typeof ConfirmAction>>();
 const withdrawDisabled = computed(() => !pending.value || props.writesPaused || busy.value
   || versionUnavailable.value || conflict.value || !reason.value.trim());
@@ -327,6 +353,7 @@ async function run(action: 'save' | 'submit' | 'withdraw') {
   const path = { id: target };
   let nextId = target;
   try {
+    if (sessionNeedsCheck.value) { await checkEditorSession(); return; }
     if (action === 'save' && !target) {
       const body = payload(false) as ActivityInput;
       const result = await createActivity({
@@ -370,6 +397,7 @@ async function run(action: 'save' | 'submit' | 'withdraw') {
     }
   } catch (e) {
     if (mounted && id.value === target) {
+      if (isCsrfMismatch(e)) { await checkEditorSession(); return; }
       report(e);
       if (noAccess(e)) revokeEditor();
       if (Object.keys(fieldErrors.value).length) {
@@ -410,6 +438,7 @@ watch(
     }
     accessDenied.value = false;
     savedNew.value = false;
+    sessionNeedsCheck.value = false;
     imageRequest++;
     imageLoading.value = false;
     detail.value = undefined;

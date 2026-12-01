@@ -33,6 +33,7 @@
     "./RecordWorkspace.vue": "./src/RecordWorkspace.vue",
     "./useJobPoll": "./src/useJobPoll.ts",
     "./onPageReturn": "./src/onPageReturn.ts",
+    "./formSession": "./src/formSession.ts",
     "./usePageRead": "./src/usePageRead.ts",
     "./hourDisplay": "./src/hourDisplay.ts",
     "./useSelection": "./src/useSelection.ts",

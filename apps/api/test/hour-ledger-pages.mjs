@@ -328,7 +328,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await link(student, '通知').click();
   await text(student, '本人反馈已有处理结果').click();
   await link(student, '查看这条反馈').click();
-  assert.equal(new URL(student.url()).pathname, wrongPath);
+  await student.waitForURL(url => url.pathname === wrongPath);
   await shown(text(student, '本人错记时长已撤销'));
   assert.equal(await text(student, b.account.display_name).count(), 0);
   await secondStudent.goto(web + missingPath);
