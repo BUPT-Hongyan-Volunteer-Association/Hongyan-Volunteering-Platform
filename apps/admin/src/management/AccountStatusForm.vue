@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
+import { computed, nextTick, ref } from 'vue';
 import { ApiError, createCommand, setAccountStatus, updateStudent, type AccountStatusPatch, type AccountSummary } from '@hongyan/contracts';
 
 const props = defineProps<{ account: AccountSummary; self: boolean }>();
@@ -9,12 +10,20 @@ const action = computed(() => disabling.value ? '停用' : '启用');
 const editing = ref(false), reason = ref(''), error = ref(''), stale = ref(false), busy = ref(false);
 const verified = ref(false);
 const needsVerification = computed(() => !!props.account.student_id && !disabling.value);
+const opener = ref<HTMLButtonElement>();
 const command = createCommand();
 
 function open() {
   reason.value = error.value = '';
   verified.value = false;
   editing.value = true;
+}
+async function discard() {
+  editing.value = false;
+  reason.value = '';
+  verified.value = false;
+  await nextTick();
+  opener.value?.focus();
 }
 async function submit() {
   if (busy.value || stale.value || !reason.value.trim() || (needsVerification.value && !verified.value)) return;
@@ -48,7 +57,7 @@ async function submit() {
 </script>
 
 <template>
-  <button v-if="!editing" @click="open">{{ action }}账号</button>
+  <button v-if="!editing" ref="opener" @click="open">{{ action }}账号</button>
   <form v-else class="status-form" @submit.prevent="submit">
     <fieldset class="form-section" :disabled="stale || busy">
       <legend>{{ action }}账号 · {{ account.display_name }}（{{ account.username }}）</legend>
@@ -59,7 +68,7 @@ async function submit() {
       <label>办理原因<textarea v-model="reason" required rows="2" :maxlength="account.student_id ? 500 : 2000" /></label>
       <div class="page-actions">
         <button class="primary" :disabled="!reason.trim() || (needsVerification && !verified)">{{ busy ? '正在办理…' : '确认' + action }}</button>
-        <button type="button" @click="editing = false">取消</button>
+        <DiscardFormButton :dirty="!!reason || verified" :disabled="busy || stale" @discard="discard" />
       </div>
     </fieldset>
     <p v-if="error" role="alert">{{ error }}</p>

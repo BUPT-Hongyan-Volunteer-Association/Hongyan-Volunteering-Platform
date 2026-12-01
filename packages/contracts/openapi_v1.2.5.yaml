@@ -4,7 +4,7 @@ info:
   version: 1.2.5
   description: 鸿雁志愿服务平台现行接口契约。沿用/api/v1，本次校订后按本文件重新生成客户端。确认学生初始密码为学号后六位，首次登录强制改密。学号和班级均为十位数字，建档不含在校状态。时长以录入单为准，整数部分最多三位、最多一位小数。本轮聚焦平台搭建与功能实现，暂不考虑部署维护。业务字段、枚举及错误码使用snake_case，自动限制固定off。
     沿用：时长模板末列是否有违纪情况，时长与违规核实合并审批。规则未确定时正常审核时长，处罚固定未启用。按表头识别七列与兼容六列，不仅依赖文件名或版本号。
-  x-document-revision: 2026-11-30-r10
+  x-document-revision: 2026-12-01-r11
 servers:
 - url: /api/v1
   description: 同源相对路径，不指向已部署服务
@@ -783,7 +783,7 @@ paths:
     post:
       operationId: cancel_activity
       summary: 紧急取消活动
-      description: 本活动成员及后台可取消尚未结束的draft、pending_review或published活动，须原因及expected_version。锁定活动并取消pending审核、待处理退出与恢复申请。停止新报名、新录取及恢复，保留原报名决定、已有时长和事实记录，通知曾报名者。不会把取消转成学生违纪。历史时长补录、更正与修复仍通过各自审核。
+      description: 本活动成员及后台可取消尚未结束的pending_review或published活动，须原因及expected_version。对draft活动返回409 invalid_state。锁定活动并取消pending审核、待处理退出与恢复申请。停止新报名、新录取及恢复，保留原报名决定、已有时长和事实记录，通知曾报名者。不会把取消转成学生违纪。历史时长补录、更正与修复仍通过各自审核。
       tags:
       - 活动
       x-requirement: FR01
@@ -1444,7 +1444,7 @@ paths:
     post:
       operationId: apply_for_activity
       summary: 提交活动报名
-      description: 从会话取本人学生ID。要求学生启用、活动published，服务器判定registration_opens_at <= now < registration_closes_at。学生与活动报名项唯一，多项报名同事务提交，重复请求返回原记录，withdrawn可在窗口内重提，rejected不可自助重提，exited使用恢复申请。off模式不使用异常次数限制资格。
+      description: 从会话取本人学生ID。要求学生启用、活动published，服务器判定registration_opens_at <= now < registration_closes_at。学生与活动报名项唯一，多项报名同事务提交，重复请求返回原记录，withdrawn可在窗口内成功重提一次，整批按原报名、分批按原报名项计数。再次撤回后重复报名返回409 invalid_state，含已耗尽项目的多项提交整批失败。失败、重放和对有效报名重复提交均不增加次数。rejected不可自助重提，exited使用恢复申请。off模式不使用异常次数限制资格。
         withdrawn在窗口内重提时更新原registration_id、递增版本并保留历次提交及撤回时间。分批报名附当前 published_revision，旧版本返回 409 后须核对最新项目再提交。同一学生在同一活动和问卷版本下补报时共用答卷。
       tags:
       - 报名
@@ -5683,7 +5683,7 @@ paths:
     post:
       operationId: create_restoration_request
       summary: 退出后申请恢复报名
-      description: 仅本人exited、学生启用且活动published，原报名窗口截止不阻止此恢复申请。每个报名最多一个pending恢复，pending不占名额。分批按原报名项的服务结束核验，整批按日期发布可办理至北京时间结束日当天，整批精确安排须有未开始的获批时段。
+      description: 仅本人exited、学生启用且活动published，原报名窗口截止不阻止此恢复申请。同一条报名记录（分批时为同一报名项）最多成功提交一次恢复申请，已有历史申请同样计入。提交后即用尽次数，撤回、驳回或再次退出都不重置。幂等重试返回原申请，另行重复提交返回409 invalid_state。待处理期间不占名额。分批按原报名项的服务结束核验，整批按日期发布可办理至北京时间结束日当天，整批精确安排须有未开始的获批时段。
       tags:
       - FR02
       x-requirement: FR02
@@ -8228,8 +8228,14 @@ components:
         decision_reason:
           type: string
         can_withdraw: {type: boolean, description: 本人报名当前可撤回。}
+        reapplication_used: {type: boolean, description: 该报名是否已成功使用撤回后唯一一次重新报名机会。}
+        reapplication_status:
+          type: string
+          enum: [open, closed, item_unavailable, limit_reached]
+          description: 本人已撤回的报名返回。limit_reached 表示已用完重新报名机会。open 表示原报名项仍在当前报名窗口内，可前往活动核对余量、选择限制与问卷后重新提交。
         can_request_exit: {type: boolean}
-        can_request_restoration: {type: boolean}
+        can_request_restoration: {type: boolean, description: 当前报名已退出、仍在恢复期限内且尚未使用唯一一次申请机会。}
+        restoration_request_used: {type: boolean, description: 本人报名查询返回，曾成功提交过恢复申请即为 true，含历史记录及已撤回或已驳回申请。}
         pending_exit_request_id:
           type: string
           format: uuid

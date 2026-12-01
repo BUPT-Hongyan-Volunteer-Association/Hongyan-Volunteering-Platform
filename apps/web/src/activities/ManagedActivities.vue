@@ -6,10 +6,11 @@ import { useRoute, useRouter } from 'vue-router';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { activityPrimaryStatus } from '@hongyan/ui/activityDisplay';
 import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
 const props = defineProps<{ profile: Profile }>();
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref<InstanceType<typeof ConfirmAction>>();
 const selected = ref<Activity>();
 const deleting = ref(false), failure = ref(''), feedback = ref('');
 const command = createCommand();
@@ -119,18 +120,8 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
         </div>
       </li>
     </ul>
-    <dialog ref="dialog" aria-labelledby="draft-delete-title" aria-describedby="draft-delete-description"
-      @cancel="deleting && $event.preventDefault()">
-      <form @submit.prevent="confirmDelete">
-        <h2 id="draft-delete-title">删除草稿</h2>
-        <p id="draft-delete-description">确定删除「{{ selected?.title }}」？删除后无法恢复编辑。</p>
-        <p v-if="failure" role="alert">{{ failure }}</p>
-        <div class="page-actions dialog-actions">
-          <button type="button" autofocus :disabled="deleting" @click="dialog?.close()">取消</button>
-          <button type="submit" class="delete-draft" :disabled="deleting">{{ deleting ? '正在删除…' : '确认删除' }}</button>
-        </div>
-      </form>
-    </dialog>
+    <ConfirmAction ref="dialog" title="删除草稿" :description="`确定删除「${selected?.title}」？删除后无法恢复编辑。`"
+      confirm-label="确认删除" busy-label="正在删除…" :busy="deleting" :error="failure" @confirm="confirmDelete" />
     <Pager
       v-if="data && data.total > data.page_size"
       :page="page"
@@ -143,11 +134,6 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
 <style scoped>
 button.delete-draft { background:var(--danger); border-color:var(--danger); color:white; }
 button.delete-draft:enabled:hover { background:#802a20; border-color:#802a20; color:white; }
-dialog { max-width:min(28rem, 90vw); padding:20px; border:1px solid var(--line); border-radius:var(--radius); }
-dialog::backdrop { background:#17243a55; }
-dialog h2 { margin-top:0; }
-dialog p { overflow-wrap:anywhere; }
-.dialog-actions { justify-content:flex-end; margin-top:16px; }
 .managed-list {
   list-style: none;
   padding: 0;

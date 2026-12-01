@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./DiscardFormButton.vue": "./src/DiscardFormButton.vue",
+    "./ConfirmAction.vue": "./src/ConfirmAction.vue",
     "./ActivityLifecycle.vue": "./src/ActivityLifecycle.vue",
     "./MemberCandidateSearch.vue": "./src/MemberCandidateSearch.vue",
     "./ActivityMemberListView.vue": "./src/ActivityMemberListView.vue",

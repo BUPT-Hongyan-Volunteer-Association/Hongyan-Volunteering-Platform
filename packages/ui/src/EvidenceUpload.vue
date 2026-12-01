@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onScopeDispose, ref, watch } from 'vue';
 import { createCommand, uploadEvidence, type FileResource, type UploadEvidenceData } from '@hongyan/contracts';
+import ConfirmAction from './ConfirmAction.vue';
 import EvidenceFiles from './EvidenceFiles.vue';
 import { fileHash } from './files';
 import { message, noAccess } from './usePageRead';
@@ -12,6 +13,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ pending: [value: boolean]; denied: [] }>();
 const uploaded = ref<FileResource[]>([]), pending = ref<File>(), busy = ref(false), error = ref('');
+const discardFile = ref<InstanceType<typeof ConfirmAction>>();
 const command = createCommand();
 let active: AbortController | undefined;
 function clearPending() {
@@ -79,8 +81,11 @@ function choose(event: Event) {
     <p v-if="error" role="alert">
       {{ pending?.name }} · {{ error }}
       <button type="button" class="compact" :disabled="disabled" @click="upload">重试上传</button>
-      <button type="button" class="compact" :disabled="disabled" @click="clearPending">取消此文件</button>
+      <button type="button" class="compact" :disabled="disabled" @click="discardFile?.showModal()">取消此文件</button>
     </p>
+    <ConfirmAction v-if="pending && error" ref="discardFile" title="取消此文件"
+      :description="`确定取消「${pending.name}」？如需重新上传，请再次选择文件。`"
+      dismiss-label="保留文件" confirm-label="确认取消文件" :disabled="disabled || busy" @confirm="clearPending" />
     <EvidenceFiles :ids="ids" :files="[...(files ?? []), ...uploaded]" :label="label ?? '依据附件'" removable
       :disabled="disabled || busy" @remove="id => ids = ids.filter(item => item !== id)" @denied="emit('denied')" />
   </div>

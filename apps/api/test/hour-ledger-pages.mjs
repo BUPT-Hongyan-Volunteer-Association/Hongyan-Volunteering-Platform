@@ -138,10 +138,17 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await student.goto(web + '/mine/hours');
   await link(student, '反馈这笔时长').click();
   await student.getByLabel('情况说明').fill('这笔 2.0 小时并非本人服务，请复核。');
+  const discardFeedback = student.getByRole('dialog', { name: '放弃未保存的内容？' });
+  await button(student, '取消').click();
+  await button(discardFeedback, '继续编辑').click();
+  assert.equal(await student.getByLabel('情况说明').inputValue(), '这笔 2.0 小时并非本人服务，请复核。');
   const pending = await holdResponse(student, '**/api/v1/me/appeals');
   await button(student, '提交反馈').click();
   await pending.received;
-  await link(student, '取消').click();
+  await button(student, '返回反馈列表').click();
+  const pendingLeave = student.getByRole('dialog', { name: '提交中，返回反馈列表？' });
+  await shown(pendingLeave.getByText(/离开后仍可能提交成功/));
+  await button(pendingLeave, '返回反馈列表').click();
   const feedback = link(student, /错账反馈 · 时长账务验收活动/);
   await shown(feedback);
   await pending.release();
@@ -162,19 +169,31 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await shown(text(secondStudent, '反馈已提交'));
   const missingPath = new URL(secondStudent.url()).pathname;
 
-  await tab(owner, '时长反馈');
-  await link(owner, /错账反馈 · 时长账务验收活动/).click();
-  await link(owner, '新建关联修复组').click();
-  await owner.getByLabel('源时长记录').locator('option').filter({ hasText: a.account.display_name }).waitFor({ state: 'attached' });
-  await owner.getByLabel('目标学号').fill(b.student_no);
-  await owner.getByLabel('目标姓名').fill(b.account.display_name);
-  await owner.getByLabel('该笔修复原因').fill('报名表位置错位，归档后复核身份');
-  await button(owner, '加入修复组').click();
-  await shown(text(owner, '已添加 1 / 100 对'));
-  await owner.getByLabel('整组修复原因').fill('按当日签到与归档登记核对');
-  await button(owner, '提交修复组审核').click();
-  await shown(text(owner, '修复组已提交审核'));
-  const groupId = new URL(owner.url()).pathname.split('/').at(-1);
+  async function submitRepair() {
+    await tab(owner, '时长反馈');
+    await link(owner, /错账反馈 · 时长账务验收活动/).click();
+    await link(owner, '新建关联修复组').click();
+    await owner.getByLabel('源时长记录').locator('option').filter({ hasText: a.account.display_name }).waitFor({ state: 'attached' });
+    await owner.getByLabel('目标学号').fill(b.student_no);
+    await owner.getByLabel('目标姓名').fill(b.account.display_name);
+    await owner.getByLabel('该笔修复原因').fill('报名表位置错位，归档后复核身份');
+    await button(owner, '加入修复组').click();
+    await shown(text(owner, '已添加 1 / 100 对'));
+    await owner.getByLabel('整组修复原因').fill('按当日签到与归档登记核对');
+    await button(owner, '提交修复组审核').click();
+    await shown(text(owner, '修复组已提交审核'));
+    return new URL(owner.url()).pathname.split('/').at(-1);
+  }
+  const withdrawnId = await submitRepair();
+  const withdraw = owner.getByRole('dialog', { name: '撤回修复组' });
+  await button(owner, '撤回修复组').click();
+  await button(withdraw, '取消').click();
+  assert.equal((await db.hourCorrectionGroup.findUniqueOrThrow({ where: { id: withdrawnId } })).status, 'pending_review');
+  await button(owner, '撤回修复组').click();
+  await withdraw.getByLabel('撤回原因').fill('重新核对源账和目标');
+  await button(withdraw, '确认撤回修复组').click();
+  await shown(text(owner, '修复组已撤回'));
+  const groupId = await submitRepair();
   for (const [page, total] of [[student, '2.0'], [secondStudent, '0.0']]) {
     await page.goto(web + '/mine/hours');
     await shown(text(page, '筛选范围内累计 ' + total + ' 小时'));
@@ -384,4 +403,44 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await shown(warningList.getByText('第 1 对 ·', { exact: true }));
   await shown(warningList.getByText('第 2 对 ·', { exact: true }));
   assert.equal(await warningList.locator('li').count(), 2);
+
+  const target = await db.hourRecord.findFirstOrThrow({ where: { student_id: b.id, activity_id: activity.id, status: 'current' } });
+  await owner.goto(web + '/managed/' + activity.id + '/hours?record=' + target.id);
+  await owner.getByText('处理', { exact: true }).click();
+  const incident = await db.incident.findFirstOrThrow({ where: { student_id: a.id, activity_id: activity.id, status: 'confirmed' } });
+  await teacher.goto(admin + '/manage/incidents?incident_id=' + incident.id);
+  for (const [page, start, title, submit, suffix] of [
+    [owner, '申请撤销', '申请撤销整笔时长', '提交撤销申请', '/hour-records/' + target.id + '/void-requests'],
+    [teacher, '处理撤销', '撤销已确认异常', '确认撤销异常', '/incidents/' + incident.id + '/revoke'],
+  ]) {
+    let writes = 0;
+    const matches = request => request.method() === 'POST' && request.url().endsWith(suffix);
+    const count = request => { if (matches(request)) writes++; };
+    page.on('request', count);
+    try {
+      const dialog = page.getByRole('dialog', { name: title });
+      await button(page, start).click();
+      await dialog.getByLabel('撤销原因').fill('暂缓办理');
+      await button(dialog, '取消').click();
+      const discard = page.getByRole('dialog', { name: '放弃未保存的内容？' });
+      await button(discard, '继续编辑').click();
+      assert.equal(await dialog.getByLabel('撤销原因').inputValue(), '暂缓办理');
+      await page.keyboard.press('Escape');
+      await button(discard, '确认放弃').click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(writes, 0);
+      await button(page, start).click();
+      assert.equal(await button(dialog, submit).isDisabled(), true);
+      await dialog.getByLabel('撤销原因').fill('复核原始记录后撤销');
+      const [response] = await Promise.all([
+        page.waitForResponse(r => matches(r.request())),
+        button(dialog, submit).click(),
+      ]);
+      assert.ok(response.ok(), String(response.status()));
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(writes, 1);
+    } finally { page.off('request', count); }
+  }
+  assert.equal(await db.hourImportBatch.count({ where: { void_record_id: target.id, status: 'pending_review' } }), 1);
+  assert.equal((await db.incident.findUniqueOrThrow({ where: { id: incident.id } })).status, 'revoked');
 }

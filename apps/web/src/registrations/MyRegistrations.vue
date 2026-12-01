@@ -5,6 +5,7 @@ import { listMyRegistrations, type Registration } from '@hongyan/contracts';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
 import RegistrationAnswers from './RegistrationAnswers.vue';
 import RequestQueue from './RequestQueue.vue';
+import WithdrawRegistration from './WithdrawRegistration.vue';
 import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
@@ -47,6 +48,7 @@ const rows = computed(() =>
   (displayed.value ?? []).map((row) => ({
     id: row.id,
     activityId: row.activity_id,
+    reapply: row.reapplication_status,
     archived: row.activity_status === 'archived',
     canViewActivity: row.activity_status !== 'archived' || row.status === 'accepted',
     title: row.activity_title || '活动报名',
@@ -59,6 +61,9 @@ const rows = computed(() =>
       row.pending_exit_request_id && '退出申请待处理',
       row.pending_restoration_request_id && '恢复申请待处理',
       row.item_label,
+      row.reapplication_status === 'limit_reached' && '重新报名机会已用完',
+      item.value && row.reapplication_status === 'closed' && '当前未开放报名，无法重新报名',
+      item.value && row.reapplication_status === 'item_unavailable' && '原报名项已调整，可到活动详情查看当前开放的报名项',
       row.decision_reason && '处理说明 · ' + row.decision_reason,
     ]
       .filter(Boolean)
@@ -66,6 +71,10 @@ const rows = computed(() =>
   })),
 );
 const feedback = ref('');
+function changed(msg: string) {
+  feedback.value = msg;
+  void load();
+}
 function filter(value: string) {
   void router.push({ path: '/registrations', query: { status: value || undefined } });
 }
@@ -98,7 +107,11 @@ onUnmounted(() => {
       <RecordSummaryList v-if="rows.length" :records="rows" :aria-busy="refreshing" :inert="!result">
         <template #action="{ row }">
           <RouterLink class="button primary compact" v-if="!item" :to="{ path: '/registrations/' + row.id, query: route.query }">办理与进度</RouterLink>
-          <RouterLink class="button compact" v-if="row.canViewActivity"
+          <WithdrawRegistration v-if="item && result?.items[0]?.can_withdraw" :key="row.id + ':' + result.items[0].version"
+            :registration="result.items[0]" :paused="refreshing" @changed="changed" />
+          <RouterLink v-if="item && row.reapply === 'open'" class="button primary compact"
+            :to="{ path: '/activities/' + row.activityId, query: { reapply: row.id }, state: { registrationReturn: route.fullPath } }">重新报名</RouterLink>
+          <RouterLink class="button compact" v-else-if="row.canViewActivity"
             :to="{
               path: '/activities/' + row.activityId,
               query: { scope: row.archived ? 'mine' : undefined },
@@ -109,9 +122,9 @@ onUnmounted(() => {
         </template>
       </RecordSummaryList>
       <p v-else>{{ item ? '未找到该报名记录' : '暂无符合条件的报名记录' }}</p>
+      <RequestQueue v-if="item && result?.items[0] && ['accepted', 'exited'].includes(result.items[0].status)" :key="item"
+        :registration="result.items[0]" :writes-paused="refreshing" @changed="changed" />
       <RegistrationAnswers v-if="item && displayed[0]" :registration="displayed[0]" />
-      <RequestQueue :key="item" v-if="item && result?.items[0]" :registration="result.items[0]" :writes-paused="refreshing"
-        @changed="msg => { feedback = msg; load(); }" />
       <Pager
         v-if="!item && lastList"
         :page="page"

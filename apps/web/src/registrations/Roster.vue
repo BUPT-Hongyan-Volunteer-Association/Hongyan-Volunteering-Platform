@@ -3,6 +3,7 @@
 let selectionClearedOnLeave = false;
 </script>
 <script setup lang="ts">
+import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import { peopleHandoff, type PeoplePurpose } from './people-handoff';
 import RegistrationAnswers from './RegistrationAnswers.vue';
 import AnswerFilters from './AnswerFilters.vue';
@@ -485,7 +486,7 @@ onUnmounted(() => {
   <section v-if="inspected" class="record">
     <div class="page-title">
       <h3 ref="detailHeading" tabindex="-1">{{ inspected.student_name }}的报名记录</h3>
-      <button @click="closeDetail">收起记录</button>
+      <DiscardFormButton :key="inspected.id" label="收起记录" :dirty="!!singleReason" :disabled="saving" @discard="closeDetail" />
     </div>
     <dl>
       <dt>学号</dt>

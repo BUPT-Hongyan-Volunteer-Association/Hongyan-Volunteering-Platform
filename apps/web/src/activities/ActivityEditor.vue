@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UiSelect from '@hongyan/ui/UiSelect.vue';
+import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
 import RecruitmentEditor from './RecruitmentEditor.vue';
 import WeeklyExceptions from './WeeklyExceptions.vue';
@@ -280,6 +281,17 @@ function payload(partial: boolean) {
   return patch;
 }
 const command = createCommand();
+const withdrawDialog = ref<InstanceType<typeof ConfirmAction>>();
+const withdrawDisabled = computed(() => !pending.value || props.writesPaused || busy.value
+  || versionUnavailable.value || conflict.value || !reason.value.trim());
+async function confirmWithdraw() {
+  if (withdrawDisabled.value) return;
+  const dialog = withdrawDialog.value;
+  await run('withdraw');
+  dialog?.close();
+}
+watch(() => detail.value?.current_review?.id, () => { reason.value = ''; });
+
 async function run(action: 'save' | 'submit' | 'withdraw') {
   if (
     unresolved.value.length || imageLoading.value ||
@@ -631,14 +643,15 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
         </button>
       </div>
     </div>
-    <div v-if="pending" class="withdraw">
-      <label>撤回原因 <input v-model="reason" /></label
-      ><button
-        :disabled="writesPaused || busy || versionUnavailable || conflict || !reason.trim()"
-        @click="run('withdraw')"
-      >
-        撤回送审
-      </button>
+    <div v-if="pending && detail?.current_review" class="withdraw">
+      <label>撤回原因 <input v-model="reason" /></label>
+      <button :disabled="withdrawDisabled" @click="withdrawDialog?.showModal()">撤回送审</button>
+      <ConfirmAction ref="withdrawDialog" :key="detail.current_review.id + '/' + detail.current_review.version"
+        title="撤回送审" confirm-label="确认撤回" busy-label="正在撤回…"
+        :description="`确定撤回「${detail.current_review.snapshot.content.title}」的送审版本 ${detail.current_review.revision}？${detail.published_snapshot ? '已发布版本继续对学生可见。' : '活动将回到草稿，可修改后重新送审。'}`"
+        :busy="busy" :disabled="withdrawDisabled" @confirm="confirmWithdraw">
+        <p>撤回原因 · {{ reason }}</p>
+      </ConfirmAction>
     </div>
     <ActivityHistory v-if="detail" :id="detail.activity.id" :key="detail.activity.id + detail.activity.version" @denied="emit('denied')" />
   </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { ApiError, applyForActivity, createCommand, type Activity, type Registration, type RegistrationInput, type Student } from '@hongyan/contracts';
 import { activeRegistrationStatuses, registrationItemLabel, sameRegistrationItem, createSelectionCheck } from '@hongyan/contracts/activity';
 import { registrationLabels } from '../registrations/labels';
@@ -25,7 +26,15 @@ const savedAnswer = computed(() => {
 const existing = computed(() => new Map(mine.value.map(row => [row.item_id, row])));
 const inventory = computed(() => new Map((props.activity.item_availability ?? []).map(row => [row.item_id, row])));
 const isOpen = computed(() => !!props.student && props.activity.status === 'published' && props.activity.registration_phase === 'open');
-const wholeStatus = computed(() => existing.value.get(undefined)?.status ?? props.activity.my_registration_status);
+const wholeRegistration = computed(() => existing.value.get(undefined));
+const wholeStatus = computed(() => wholeRegistration.value?.status ?? props.activity.my_registration_status);
+const reapplyLimitText = '重新报名机会已用完';
+function priorBlock(status?: Registration['status'], reapplicationUsed = false) {
+  if (!status) return;
+  if (status === 'withdrawn') return reapplicationUsed ? reapplyLimitText : undefined;
+  return registrationLabels[status];
+}
+const wholeBlock = computed(() => priorBlock(wholeStatus.value, wholeRegistration.value?.reapplication_used));
 const wholeRemaining = computed(() => inventory.value.get(undefined)?.remaining);
 const itemOptions = computed(() => {
   const held = new Set(selected.value);
@@ -36,18 +45,41 @@ const itemOptions = computed(() => {
   return new Map(items.value.map(item => {
     const prior = existing.value.get(item.id);
     const pool = inventory.value.get(item.id);
-    const reason = prior && prior.status !== 'withdrawn' ? registrationLabels[prior.status]
-      : pool?.remaining === 0 ? '报名已满' : check(held.has(item.id) ? undefined : item);
+    const reason = priorBlock(prior?.status, prior?.reapplication_used)
+      ?? (pool?.remaining === 0 ? '报名已满' : check(held.has(item.id) ? undefined : item));
     return [item.id, { item, label: pool?.item_label ?? registrationItemLabel(item), remaining: pool?.remaining, reason }];
   }));
 });
-const wholeAvailable = computed(() => (!wholeStatus.value || wholeStatus.value === 'withdrawn') && wholeRemaining.value !== 0);
+const wholeAvailable = computed(() => !wholeBlock.value && wholeRemaining.value !== 0);
 const canApply = computed(() => isOpen.value && (batch.value ? items.value.some(item => !itemOptions.value.get(item.id)!.reason) : wholeAvailable.value));
 const buttonLabel = computed(() => {
   if (saving.value) return '正在提交…';
-  if (!batch.value && wholeStatus.value && (wholeStatus.value !== 'withdrawn' || !canApply.value)) return registrationLabels[wholeStatus.value];
-  if (!batch.value && wholeRemaining.value === 0) return '报名已满';
-  return !batch.value && wholeStatus.value === 'withdrawn' ? '重新申请报名' : '申请报名';
+  if (batch.value) return '申请报名';
+  if (wholeBlock.value) return wholeBlock.value;
+  if (wholeRemaining.value === 0) return '报名已满';
+  if (wholeStatus.value === 'withdrawn') return isOpen.value ? '重新申请报名' : registrationLabels.withdrawn;
+  return '申请报名';
+});
+const submittingAgain = computed(() => batch.value
+  ? [...selected.value].some(id => existing.value.get(id)?.status === 'withdrawn')
+  : wholeStatus.value === 'withdrawn');
+const route = useRoute();
+const signupForm = ref<HTMLFormElement>();
+onMounted(() => {
+  const id = route.query.reapply;
+  if (typeof id !== 'string') return;
+  const prior = mine.value.find(row => row.id === id);
+  if (!prior || prior.status !== 'withdrawn') error.value = '原报名状态已变化，请核对当前报名记录。';
+  else if (prior.reapplication_used) error.value = reapplyLimitText;
+  else if (!isOpen.value) error.value = '当前不在报名时间内。';
+  else if (batch.value) {
+    const option = prior.item_id && itemOptions.value.get(prior.item_id);
+    if (!option) error.value = '原报名项已调整，请核对当前报名项目。';
+    else if (option.reason) error.value = option.label + ' · ' + option.reason;
+    else selected.value.add(option.item.id);
+  } else if (prior.item_id) error.value = '原报名项已调整，请核对当前报名方式。';
+  else if (!wholeAvailable.value) error.value = '报名已满';
+  signupForm.value?.focus();
 });
 watch(() => props.activity, (current, previous) => {
   if (!previous) return;
@@ -125,7 +157,7 @@ async function submit() {
 }
 </script>
 <template>
-  <form class="signup" @submit.prevent="submit">
+  <form ref="signupForm" class="signup" tabindex="-1" aria-label="活动报名" @submit.prevent="submit">
     <fieldset v-if="batch" id="signup-items" tabindex="-1" class="signup-group">
       <legend>报名项目</legend>
       <label v-for="{ item, label, remaining, reason } in itemOptions.values()" :key="item.id" class="signup-item">
@@ -159,6 +191,7 @@ async function submit() {
       <button class="primary" type="submit" :disabled="!canApply || saving || refreshing">{{ buttonLabel }}</button>
       <small v-if="error" role="alert">{{ error }}</small>
       <small v-else-if="success" role="status">{{ success }}</small>
+      <small v-else-if="submittingAgain && canApply">每个报名项只能重新报名一次，成功提交后即用掉这次机会。</small>
       <small v-else-if="!student">需要学生身份才能报名</small>
       <small v-else-if="!isOpen && !wholeStatus">{{ activity.registration_phase === 'not_open' ? '尚未开放报名' : '当前报名已关闭' }}</small>
       <slot />

@@ -6,6 +6,7 @@ import {
   ApiError, createCommand, getHourCorrectionGroup, listActivityHourCorrectionGroups, listHourCorrectionGroups,
   reviewHourCorrectionGroup, withdrawHourCorrectionGroup, type HourCorrectionGroup, type Profile,
 } from '@hongyan/contracts';
+import ConfirmAction from './ConfirmAction.vue';
 import Pager from './Pager.vue';
 import StatusFilter from './StatusFilter.vue';
 import RecordWorkspace from './RecordWorkspace.vue';
@@ -51,6 +52,8 @@ function saved(next: HourCorrectionGroup) {
   void loadQueue();
 }
 
+const withdrawalReason = ref('');
+const withdrawDialog = ref<InstanceType<typeof ConfirmAction>>();
 const actor = computed(() => props.profile?.account_id ?? props.accountId);
 const canReview = computed(() => props.admin && group.value?.status === 'pending_review' && group.value.submitted_by !== actor.value);
 const canWithdraw = computed(() => group.value?.status === 'pending_review' && (props.admin || group.value.submitted_by === actor.value));
@@ -69,11 +72,16 @@ onScopeDispose(() => { live = false; });
 watch(id, () => {
   reviewWarnings.reset(); reason.value = ''; problem.value = ''; busy.value = false; command.confirmed();
 });
+function openWithdrawal() {
+  withdrawalReason.value = '';
+  problem.value = '';
+  withdrawDialog.value?.showModal();
+}
 async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
   const current = group.value;
   if (!current || paused.value || (decision === 'withdrawn' ? !canWithdraw.value : !canReview.value)) return;
   problem.value = ''; savedMessage.value = '';
-  const note = reason.value.trim();
+  const note = (decision === 'withdrawn' ? withdrawalReason.value : reason.value).trim();
   if (!note && (decision !== 'approved' || warnings.value.length)) {
     problem.value = '请填写处理原因或警告接受依据'; return;
   }
@@ -171,14 +179,19 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
           <HourWarnings :warnings="warnings" repair-pairs />
           <p v-if="problem" role="alert">{{ problem }}</p>
           <template v-if="canReview || canWithdraw">
-            <label class="correction-reason">{{ warnings.length && canReview ? '处理意见与警告接受依据' : '处理意见' }}
+            <label v-if="canReview" class="correction-reason">{{ warnings.length ? '处理意见与警告接受依据' : '处理意见' }}
               <textarea v-model="reason" maxlength="2000" rows="3" :disabled="paused" />
             </label>
             <div class="page-actions">
               <button v-if="canReview" class="primary" :disabled="paused" @click="act('approved')">批准整组</button>
               <button v-if="canReview" :disabled="paused" @click="act('rejected')">驳回整组</button>
-              <button v-if="canWithdraw" :disabled="paused" @click="act('withdrawn')">撤回修复组</button>
+              <button v-if="canWithdraw" :disabled="paused" @click="openWithdrawal">撤回修复组</button>
             </div>
+            <ConfirmAction v-if="canWithdraw" :key="group.id + ':' + group.version" ref="withdrawDialog"
+              title="撤回修复组" :description="`确定撤回修复组 ${group.id.slice(0, 8)}？组内 ${group.items.length} 对错帐将退出审核，台账保留原记录。`"
+              confirm-label="确认撤回修复组" :busy="busy" :disabled="paused || !withdrawalReason.trim()" :discard-changes="!!withdrawalReason" :error="problem" @confirm="act('withdrawn')">
+              <label class="correction-reason">撤回原因<textarea v-model="withdrawalReason" maxlength="2000" rows="3" required :disabled="busy" /></label>
+            </ConfirmAction>
           </template>
         </template>
       </template>

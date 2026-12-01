@@ -207,6 +207,7 @@ model Registration {
   response_id     String?               @db.Uuid
   response        QuestionnaireResponse? @relation(fields: [response_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   decision_reason String?
+  reapplication_used Boolean             @default(false)
   exit_requests   ExitRequest[]
   history         RegistrationHistory[]
   submitted_at    DateTime              @default(now()) @db.Timestamptz(3)

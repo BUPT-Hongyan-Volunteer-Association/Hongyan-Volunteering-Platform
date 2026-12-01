@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
+import { computed, nextTick, ref } from 'vue';
 import { ApiError, createCommand, resetPassword, type AccountSummary } from '@hongyan/contracts';
 
 const props = defineProps<{ account: AccountSummary; self: boolean }>();
@@ -9,12 +10,21 @@ const reason = ref(''), error = ref('');
 const temporaryPassword = ref('');
 const issuing = computed(() => props.account.credential_pending === true);
 const action = computed(() => issuing.value ? '签发临时凭证' : '重置登录凭证');
+const opener = ref<HTMLButtonElement>();
 const command = createCommand();
 function open() {
   temporaryPassword.value = issuing.value ? 'T9' + crypto.randomUUID().replaceAll('-', '') : '';
   verified.value = false;
   reason.value = error.value = '';
   editing.value = true;
+}
+async function discard() {
+  editing.value = false;
+  temporaryPassword.value = '';
+  reason.value = '';
+  verified.value = false;
+  await nextTick();
+  opener.value?.focus();
 }
 async function submit() {
   if (!verified.value || !reason.value.trim() || busy.value || stale.value) return;
@@ -38,7 +48,7 @@ async function submit() {
 </script>
 
 <template>
-  <button v-if="!editing" @click="open">{{ action }}</button>
+  <button v-if="!editing" ref="opener" @click="open">{{ action }}</button>
   <form v-else @submit.prevent="submit">
     <fieldset class="form-section" :disabled="busy || stale">
       <legend>{{ action }} · {{ account.display_name }}（{{ account.username }}）</legend>
@@ -51,7 +61,7 @@ async function submit() {
       <label>{{ issuing ? '签发原因' : '重置原因' }}<textarea v-model="reason" rows="2" maxlength="2000" required placeholder="填写办理原因，请勿录入密码或证件号码" /></label>
       <div class="page-actions">
         <button class="primary" :disabled="!verified || !reason.trim()">{{ busy ? '正在办理…' : issuing ? '确认签发' : '确认重置' }}</button>
-        <button type="button" @click="editing = false; temporaryPassword = ''">取消</button>
+        <DiscardFormButton :dirty="!!reason || verified" :disabled="busy || stale" @discard="discard" />
       </div>
     </fieldset>
     <p v-if="error" role="alert">{{ error }}</p>
