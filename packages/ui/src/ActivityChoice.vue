@@ -6,16 +6,17 @@ import { usePageRead } from './usePageRead';
 
 const props = defineProps<{ label: string; scope: 'appeal' | 'managed' | 'all'; disabled?: boolean; initialLabel?: string }>();
 const selected = defineModel<string>({ required: true });
-const query = ref(''), term = ref(''), page = ref(1);
-const status = ref<'published' | 'completed' | 'cancelled' | 'archived'>('published');
+type Status = 'published' | 'completed' | 'cancelled' | 'archived';
+const query = ref(''), filter = ref({ term: '', page: 1, status: 'published' as Status });
 const size = 15, labels = new Map<string, string>();
 const { data, loading, error, refresh } = usePageRead(
-  () => [props.scope, term.value, page.value, status.value], async (signal) => {
+  () => [props.scope, filter.value], async (signal) => {
     const options = { signal, throwOnError: true as const };
-    const filter = { q: term.value || undefined, page: page.value, page_size: size };
+    const { term, page, status } = filter.value;
+    const query = { q: term || undefined, page, page_size: size };
     const response = props.scope === 'appeal'
-      ? await listMyAppealActivities({ ...options, query: { ...filter, status: status.value } })
-      : await listManagedActivities({ ...options, query: { ...filter, scope: props.scope, revision_scope: 'published' } });
+      ? await listMyAppealActivities({ ...options, query: { ...query, status } })
+      : await listManagedActivities({ ...options, query: { ...query, scope: props.scope, revision_scope: 'published' } });
     return response.data.data;
   },
 );
@@ -28,7 +29,10 @@ const options = computed(() => {
   }
   return items.map(({ id }) => ({ id, text: labels.get(id)! }));
 });
-function search() { page.value = 1; term.value = query.value.trim(); }
+function search() {
+  const term = query.value.trim();
+  if (filter.value.page !== 1 || filter.value.term !== term) filter.value = { ...filter.value, page: 1, term };
+}
 </script>
 <template>
   <div class="activity-choice">
@@ -37,7 +41,8 @@ function search() { page.value = 1; term.value = query.value.trim(); }
         @keydown.enter.prevent="search" />
       <button type="button" :disabled="disabled" @click="search">搜索{{ label }}</button>
       <label v-if="scope === 'appeal'">活动状态
-        <select v-model="status" aria-label="活动状态" :disabled="disabled" @change="page = 1">
+        <select :value="filter.status" aria-label="活动状态" :disabled="disabled"
+          @change="filter = { ...filter, status: ($event.target as HTMLSelectElement).value as Status, page: 1 }">
           <option value="published">已发布</option><option value="completed">已结束</option><option value="cancelled">已取消</option><option value="archived">历史档案</option>
         </select>
       </label>
@@ -51,7 +56,7 @@ function search() { page.value = 1; term.value = query.value.trim(); }
     <p v-if="error" role="alert">{{ error }} <button type="button" @click="refresh()">重读活动</button></p>
     <p v-else-if="loading" role="status">正在读取活动…</p>
     <p v-else-if="!options.length">没有匹配的获批活动</p>
-    <Pager v-if="data && data.total > data.page_size" :page="page" :size="data.page_size" :total="data.total" @change="page = $event" />
+    <Pager v-if="data && data.total > data.page_size" :page="filter.page" :size="data.page_size" :total="data.total" @change="filter = { ...filter, page: $event }" />
   </div>
 </template>
 <style scoped>

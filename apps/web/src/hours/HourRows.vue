@@ -9,20 +9,22 @@ import { actions, fields, misconductLabels, signed } from '@hongyan/ui/hourDispl
 const props = defineProps<{ batchId:string }>();
 const emit = defineEmits<{ denied:[] }>();
 type Action = NonNullable<GetHourBatchRowsData['query']>['action'];
-const action = ref<NonNullable<Action>|'all'>('all'), needsReview = ref(false), page = ref(1);
+const filter = ref<{ action: NonNullable<Action> | 'all'; needsReview: boolean; page: number }>({
+  action: 'all', needsReview: false, page: 1,
+});
 const size = 20;
 const heading = ref<HTMLHeadingElement>();
 function showErrors() {
-  page.value = 1;
-  needsReview.value = false;
-  action.value = 'error';
+  if (filter.value.page !== 1 || filter.value.needsReview || filter.value.action !== 'error')
+    filter.value = { page: 1, needsReview: false, action: 'error' };
   heading.value?.focus();
 }
 defineExpose({ showErrors });
 const filters = [{value:'all',label:'全部动作'},...(['add','correct','review_only','skip_identical','error','void'] as const).map((value) => ({value,label:actions[value]}))];
-const {data,error,loading,refresh} = usePageRead(() => [props.batchId,page.value,action.value,needsReview.value],async (signal) => {
-  return (await getHourBatchRows({path:{id:props.batchId},query:{page:page.value,page_size:size,
-      action:action.value === 'all' ? undefined : action.value, misconduct_requires_review:needsReview.value || undefined},
+const {data,error,loading,refresh} = usePageRead(() => [props.batchId,filter.value],async (signal) => {
+  const { page, action, needsReview } = filter.value;
+  return (await getHourBatchRows({path:{id:props.batchId},query:{page,page_size:size,
+      action:action === 'all' ? undefined : action, misconduct_requires_review:needsReview || undefined},
       signal,throwOnError:true})).data.data;
 }, () => emit('denied'));
 </script>
@@ -30,9 +32,10 @@ const {data,error,loading,refresh} = usePageRead(() => [props.batchId,page.value
   <section>
     <h3 ref="heading" tabindex="-1">逐行核对</h3>
     <div class="filters">
-      <label>行处理方式<UiSelect label="行处理方式" :model-value="action" :options="filters"
-        @update:model-value="(next) => { page=1; action=next as typeof action }" /></label>
-      <label><input v-model="needsReview" type="checkbox" @change="page=1" />只看违纪待核实行</label>
+      <label>行处理方式<UiSelect label="行处理方式" :model-value="filter.action" :options="filters"
+        @update:model-value="next => filter = { ...filter, page: 1, action: next as typeof filter.action }" /></label>
+      <label><input :checked="filter.needsReview" type="checkbox"
+        @change="filter = { ...filter, page: 1, needsReview: ($event.target as HTMLInputElement).checked }" />只看违纪待核实行</label>
     </div>
     <p v-if="error" role="alert">{{ error }} <button @click="refresh()">重读明细</button></p>
     <p v-else-if="loading" role="status">正在读取原表明细…</p>
@@ -68,7 +71,7 @@ const {data,error,loading,refresh} = usePageRead(() => [props.batchId,page.value
         </table>
       </div>
       <p>当前条件共 {{ data.total }} 行</p>
-      <Pager v-if="data.total > data.page_size" :page="page" :size="data.page_size" :total="data.total" @change="(next) => page=next" />
+      <Pager v-if="data.total > data.page_size" :page="filter.page" :size="data.page_size" :total="data.total" @change="filter = { ...filter, page: $event }" />
     </template>
   </section>
 </template>
