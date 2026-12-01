@@ -64,4 +64,4 @@ const dateClock = format({
   minute: '2-digit',
 });
 export const timelineColors = ['#3B82F6', '#10B981', '#8B5CF6', '#06B6D4', '#F97316', '#84CC16'];
-export const localDateTime = (iso: string) => dateClock.format(new Date(iso));
+export const localDateTime = (value: string | Date) => dateClock.format(typeof value === 'string' ? new Date(value) : value);
