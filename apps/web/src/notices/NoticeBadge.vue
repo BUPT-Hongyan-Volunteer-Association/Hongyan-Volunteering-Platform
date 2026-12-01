@@ -31,7 +31,10 @@ async function refresh(event?: Event) {
     // 收件箱已在焦点和本人写入时刷新，仅广播后台发现的变化。
     if (changed && !event) window.dispatchEvent(new Event('hongyan-inbox-changed'));
   } catch (error) {
-    if (!current.signal.aborted && noAccess(error)) count.value = 0;
+    if (!current.signal.aborted && noAccess(error)) {
+      count.value = 0;
+      window.dispatchEvent(new Event('hongyan-inbox-denied'));
+    }
   }
 }
 watch(inbox, (source) => {

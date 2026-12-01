@@ -70,6 +70,7 @@ const {
   error: listError,
   loading: listLoading,
   refresh: refreshList,
+  clear: clearList,
 } = usePageRead(
   () => JSON.stringify([activity.value, page.value, search.value, range.value]),
   async (signal) => {
@@ -86,7 +87,7 @@ const {
     });
     return { ...data.data, filter, q, global };
   },
-  () => { listDenied.value = true; }, { keepPrevious: true },
+  () => { listDenied.value = true; clearDetail(); }, { keepPrevious: true },
 );
 const attention = computed(() => listDenied.value ? { attention: 0 }
   : listing.value?.global ? listing.value.inbox_counts : undefined);
@@ -99,6 +100,7 @@ const {
   data: detail,
   error: detailError,
   refresh: refreshDetail,
+  clear: clearDetail,
 } = usePageRead(item, async (signal) => {
   const id = item.value;
   if (!id) return;
@@ -183,12 +185,21 @@ const focus = () => {
   if (item.value) void refreshDetail(false);
 };
 const reloadInbox = () => void refreshList(false);
+function revokeInbox() {
+  listDenied.value = true;
+  clearList();
+  clearDetail();
+  feedback.value = '';
+  listError.value = '当前身份无法读取通知';
+}
 onPageReturn(focus);
 onMounted(() => {
+  window.addEventListener('hongyan-inbox-denied', revokeInbox);
   window.addEventListener('hongyan-inbox-changed', reloadInbox);
   window.addEventListener('hongyan-notice-updated', reloadInbox);
 });
 onUnmounted(() => {
+  window.removeEventListener('hongyan-inbox-denied', revokeInbox);
   window.removeEventListener('hongyan-inbox-changed', reloadInbox);
   window.removeEventListener('hongyan-notice-updated', reloadInbox);
 });
