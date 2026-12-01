@@ -2,7 +2,7 @@ import type { ActivityInput, ActivityPublicationContent } from '@hongyan/contrac
 import { activeRegistrationStatuses, activityBounds, sameRegistrationItem } from '@hongyan/contracts/activity';
 import type { Tx } from '../database.js';
 import { BusinessError, invalid } from '../http.js';
-import { checkSelections, registrationInventory, wholeItemId } from '../registrations/enrollment.js';
+import { capacityConflict, checkStudentSelections, inventoryFromCounts, wholeItemId } from '../registrations/enrollment.js';
 
 function checkIds(entries: { id: string }[], field: string) {
   const seen = new Set<string>();
@@ -81,16 +81,17 @@ export async function checkRecruitmentRevision(
   tx: Tx, activityId: string, old: ActivityPublicationContent | undefined, next: ActivityPublicationContent,
 ) {
   if (!old) return;
-  const used = await tx.registration.groupBy({
-    by: ['item_id'], where: { activity_id: activityId },
+  // 历史报名保护旧报名项，只有有效状态参与名额计算。
+  const counts = await tx.registration.groupBy({
+    by: ['item_id', 'status'], where: { activity_id: activityId }, _count: true,
   });
-  if (!used.length) return;
+  if (!counts.length) return;
   const conflict = (message: string): never => { throw new BusinessError(409, 'capacity_conflict', message); };
   if ((old.registration_mode ?? 'whole') !== (next.registration_mode ?? 'whole'))
     conflict('已有报名记录，无法更换报名模式');
   const previousItems = new Map(old.registration_items?.map(item => [item.id, item]));
   const nextItems = new Map(next.registration_items?.map(item => [item.id, item]));
-  for (const { item_id } of used) {
+  for (const item_id of new Set(counts.map(row => row.item_id))) {
     if (item_id === wholeItemId) continue;
     const before = previousItems.get(item_id), after = nextItems.get(item_id);
     if (!before || !after || !sameRegistrationItem(before, after))
@@ -99,18 +100,9 @@ export async function checkRecruitmentRevision(
   if ((old.allow_multiple_roles && !next.allow_multiple_roles) || (old.allow_multiple_slots && !next.allow_multiple_slots)) {
     const active = await tx.registration.findMany({ where: { activity_id: activityId, status: { in: activeRegistrationStatuses } },
       select: { student_id: true, item_id: true } });
-    const selections = new Map<string, string[]>();
-    for (const row of active) {
-      const selected = selections.get(row.student_id) ?? [];
-      selected.push(row.item_id);
-      selections.set(row.student_id, selected);
-    }
-    for (const ids of selections.values()) checkSelections(next, ids);
+    checkStudentSelections(next, active);
   }
-  const inventory = await registrationInventory(tx, activityId, next);
-  for (const row of inventory) {
-    if (row.accepted_count > row.capacity || row.waitlisted_count > row.waitlist_capacity ||
-      row.active_count > row.capacity + row.waitlist_capacity)
-      conflict(row.item_label + '的名额不能少于当前已占人数');
+  for (const pool of inventoryFromCounts(next, counts)) {
+    if (capacityConflict(pool)) conflict(pool.item_label + '的名额不能少于当前已占人数');
   }
 }
