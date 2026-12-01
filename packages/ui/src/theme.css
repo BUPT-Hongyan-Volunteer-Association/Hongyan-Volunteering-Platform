@@ -34,8 +34,6 @@
   --control-height: 40px;
   --compact-height: 32px;
   --form-width: 42rem;
-  --success: #246741;
-  --warning: #795913;
   --date-field-height: var(--control-height);
   --el-color-primary: var(--brand);
   --el-color-primary-light-3: #335caf;
