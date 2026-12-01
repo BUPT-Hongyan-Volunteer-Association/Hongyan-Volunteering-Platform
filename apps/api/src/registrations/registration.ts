@@ -248,6 +248,7 @@ export async function apply(
   if (withdrawn.some(row => row.reapplication_used))
     throw new BusinessError(409, 'invalid_state', '该报名项的重新报名机会已用完');
   const fresh = ids.filter((id) => !byItem.has(id));
+  let freshWithoutAnswers: Registration[] | undefined;
   if (withdrawn.length || fresh.length) {
     const adding = [...fresh, ...withdrawn.map((row) => row.item_id)];
     checkSelections(approved, [
@@ -286,8 +287,10 @@ export async function apply(
         })
       : [];
     await recordChanges(tx, [], [...resumed, ...created], received, actor);
+    // 全是首次报名且没有答卷时，返回行已经包含完整视图，初始历史也没有旧答卷。
+    if (created.length === ids.length && response_id === null) freshWithoutAnswers = created;
   }
-  const rows = await tx.registration.findMany({
+  const rows = freshWithoutAnswers ?? await tx.registration.findMany({
     where: { ...relation, item_id: { in: ids } },
     include: includeResponse,
   });

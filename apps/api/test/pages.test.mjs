@@ -56,14 +56,32 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       assert.equal(new URL((await refresh).url()).searchParams.get('q'), title);
       assert.equal(await query.inputValue(), '尚未提交的搜索词');
 
-      const details = await holdResponse(student, url => url.pathname === '/api/v1/activities/' + first.id);
+      const detailPath = '/api/v1/activities/' + first.id;
+      const details = await holdResponse(student, url => url.pathname === detailPath);
+      let detailReads = 0;
+      const countDetail = req => { if (new URL(req.url()).pathname === detailPath) detailReads++; };
+      student.on('request', countDetail);
       await link(student, title).click();
       try {
         await details.received;
         await visible(student.getByRole('heading', { name: title }));
         await visible(student.getByText('正在读取报名信息…'));
         assert.equal(await student.locator('form.signup').count(), 0);
-      } finally { await details.release(); }
+        const focusChecked = student.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/me');
+        await student.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await focusChecked;
+        assert.equal(detailReads, 1, '导航在途时聚焦复用同页读取');
+        const rechecked = student.waitForResponse(r => new URL(r.url()).pathname === detailPath);
+        await student.evaluate(() => {
+          window.dispatchEvent(new Event('blur'));
+          window.dispatchEvent(new Event('focus'));
+        });
+        await rechecked;
+        assert.equal(detailReads, 2, '离开页面再返回时重新核对身份与名额');
+      } finally {
+        student.off('request', countDetail);
+        await details.release();
+      }
       await student.getByText('正在读取报名信息…').waitFor({ state: 'detached' });
       const back = await holdResponse(student, publicList);
       await link(student, '返回活动列表').click();
@@ -579,6 +597,36 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       assert.equal(unchanged.status, 'pending');
       assert.equal(unchanged.version, request.version);
       assert.equal((await db.registration.findUniqueOrThrow({ where: { id: registration.id } })).status, 'accepted');
+    });
+
+    await t.test('角标读取卡住后下一轮恢复，迟到的旧计数不能覆盖', async () => {
+      const page = await student.context().newPage();
+      try {
+        await page.clock.install();
+        await page.addInitScript(() => {
+          const fetch = window.fetch.bind(window);
+          let reads = 0;
+          window.fetch = async (input, init) => {
+            const response = await fetch(input, init);
+            const url = new URL(response.url);
+            if (!response.ok || !url.pathname.endsWith('/me/notices') || url.searchParams.get('page_size') !== '1') return response;
+            const body = await response.json();
+            body.data.inbox_counts.attention = ++reads;
+            // 已经收到旧响应，故意延迟交付给组件，模拟取消后仍迟到的结果。
+            if (reads === 1) await new Promise(resolve => { window.finishOldBadge = resolve; });
+            return Response.json(body);
+          };
+        });
+        await page.goto(web);
+        await page.waitForFunction(() => typeof window.finishOldBadge === 'function');
+        await page.clock.fastForward(31_000);
+        await page.clock.fastForward(30_000);
+        const latest = page.locator('.notice-badge').getByText('2', { exact: true });
+        await visible(latest);
+        await page.evaluate(() => window.finishOldBadge());
+        await settleRender(page);
+        assert.equal(await latest.count(), 1);
+      } finally { await page.close(); }
     });
 
     await t.test('发布活动通知，收件箱去重提醒与筛选切换', async () => {

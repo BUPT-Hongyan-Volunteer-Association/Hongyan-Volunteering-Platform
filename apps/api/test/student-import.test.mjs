@@ -1210,6 +1210,44 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       }
     });
 
+    await t.test('已有 5,000 份档案时，下一批建档的学生能首次登录并报名', async () => {
+      const existing = await db.student.count();
+      const fill = Array.from({ length: 5_000 - existing }, (_, index) => ({
+        id: randomUUID(), username: String(8600000000 + index), display_name: '容量样本' + index,
+      }));
+      await db.$transaction(async tx => {
+        await tx.account.createMany({ data: fill });
+        await tx.student.createMany({ data: fill.map(a => ({ account_id: a.id, student_no: a.username })) });
+        await tx.roleGrant.createMany({ data: fill.map(a => ({ account_id: a.id, role: 'student' })) });
+      });
+      assert.equal(await db.student.count(), 5_000);
+
+      const studentNo = '8700005001';
+      const batch = await uploadImport(teacher, workbook([{ number: 2, values: [studentNo, '新增学生', '', ''] }]));
+      assert.equal(batch.status, 'ready');
+      const committed = await teacher.write('POST', '/admin/student-imports/' + batch.id + '/commit', commitBody(batch));
+      assert.equal(committed.status, 200);
+      assert.equal(committed.data.created_count, 1);
+      assert.equal(await db.student.count(), 5_001);
+
+      const newcomer = browser(base);
+      await newcomer.signIn(studentNo, studentNo.slice(-6), 'test-' + randomUUID());
+      const activity = await db.activity.findUniqueOrThrow({ where: { activity_code: 'P2026-0001' } });
+      const detail = await newcomer.request('/activities/' + activity.id);
+      assert.equal(detail.status, 200);
+      assert.equal(detail.data.registration_phase, 'open');
+      const submitted = await newcomer.write('POST', '/activities/' + activity.id + '/registrations',
+        { published_revision: detail.data.published_revision });
+      assert.equal(submitted.status, 201);
+      const stored = await db.registration.findUniqueOrThrow({
+        where: { id: submitted.data.items[0].id }, include: { student: true, history: true },
+      });
+      assert.equal(stored.activity_id, activity.id);
+      assert.equal(stored.student.student_no, studentNo);
+      assert.equal(stored.status, 'submitted');
+      assert.deepEqual(stored.history.map(h => h.status), ['submitted']);
+    });
+
   } finally {
     await app?.close();
   }

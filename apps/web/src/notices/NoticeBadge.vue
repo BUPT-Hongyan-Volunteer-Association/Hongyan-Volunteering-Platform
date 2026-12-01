@@ -16,9 +16,11 @@ async function refresh(event?: Event) {
   // The visible inbox owns focus and write refreshes. Poll the single-row source
   // in the background so an unchanged count never reloads the entire inbox.
   if (inbox.value && event) return;
+  if (!event && request && !request.signal.aborted) return;
   request?.abort();
   const current = new AbortController();
   request = current;
+  const deadline = window.setTimeout(() => current.abort(), 30_000);
   try {
     const { data } = await listMyNotices({
       query: { page_size: 1, with_counts: true }, cache: 'no-store',
@@ -35,6 +37,9 @@ async function refresh(event?: Event) {
       count.value = 0;
       window.dispatchEvent(new Event('hongyan-inbox-denied'));
     }
+  } finally {
+    window.clearTimeout(deadline);
+    if (request === current) request = undefined;
   }
 }
 watch(inbox, (source) => {
@@ -54,7 +59,11 @@ function visibility() {
     request?.abort();
     return;
   }
-  timer = window.setInterval(refresh, 60_000);
+  // Students opening a shared link together should not all poll again at the same instant.
+  timer = window.setTimeout(() => {
+    void refresh();
+    timer = window.setInterval(refresh, 60_000);
+  }, 45_000 + Math.random() * 15_000);
 }
 onPageReturn(() => void refresh(new Event('focus')));
 onMounted(() => {
