@@ -4,7 +4,7 @@ import { computed, nextTick, onScopeDispose, reactive, ref, watch } from 'vue';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  ApiError, createCommand, getHourBatch, getHourBatchRows, listHourBatchesForReview,
+  ApiError, createCommand, getHourBatch, getHourBatchRows, listHourImportSummaries,
   listIncidentsForReview, reviewHourBatch, type HourBatch, type HourBatchReviewDecision,
   type HourMisconductReviewInput, type Profile,
 } from '@hongyan/contracts';
@@ -22,8 +22,8 @@ const queuePage = computed(() => pageNumber(route.query.page));
 const status = computed(() => String(route.query.status ?? 'pending_review') as HourBatch['status'] | 'all');
 const { data: queue, error: queueError, loading: queueLoading, refresh: loadQueue } = usePageRead(
   () => [id.value, queuePage.value, status.value],
-  async (signal) => id.value ? undefined : (await listHourBatchesForReview({
-    query: { page: queuePage.value, status: status.value === 'all' ? undefined : status.value }, signal, throwOnError: true,
+  async (signal) => id.value ? undefined : (await listHourImportSummaries({
+    query: { scope: 'review', page: queuePage.value, status: status.value === 'all' ? undefined : status.value }, signal, throwOnError: true,
   })).data.data,
 );
 function setQueue(query: { status?: string; page: number }) {

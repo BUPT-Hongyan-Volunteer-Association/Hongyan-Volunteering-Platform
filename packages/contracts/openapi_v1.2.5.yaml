@@ -3038,6 +3038,70 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/hour_batch_submit'
+  /hour-import-summaries:
+    get:
+      operationId: list_hour_import_summaries
+      summary: 查询时长批次摘要
+      description: activity 范围须提供 activity_id，按活动成员权限读取。review 范围按后台审核队列权限读取。批次警告与审批依据在详情读取。
+      tags:
+      - 时长
+      x-requirement: FR04
+      x-acceptance:
+      - AC07
+      x-roles:
+      - organizer
+      - reviewer
+      - tech_admin
+      parameters:
+      - name: scope
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [activity, review]
+      - name: mode
+        in: query
+        schema:
+          type: string
+          enum: [new, correction, void]
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - validating
+          - invalid
+          - ready
+          - pending_review
+          - approved
+          - rejected
+          - failed
+      - name: activity_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/page_size'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          $ref: '#/components/responses/HourImportSummaryPageResponse'
   /admin/hour-imports:
     get:
       operationId: list_hour_batches_for_review
@@ -6861,6 +6925,22 @@ components:
             required:
             - data
             - request_id
+    HourImportSummaryPageResponse:
+      description: 成功
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                $ref: '#/components/schemas/hour_import_summary_page'
+              request_id:
+                type: string
+                format: uuid
+            additionalProperties: false
+            required:
+            - data
+            - request_id
     HourBatchPageResponse:
       description: 成功
       content:
@@ -10235,6 +10315,56 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_row'
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+      required:
+      - items
+      - page
+      - page_size
+      - total
+    hour_import_summary:
+      type: object
+      additionalProperties: false
+      required: [id, activity_id, batch_code, activity_title, mode, status, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/hour_batch/properties/id'
+        activity_id:
+          $ref: '#/components/schemas/hour_batch/properties/activity_id'
+        batch_code:
+          $ref: '#/components/schemas/hour_batch/properties/batch_code'
+        activity_title:
+          $ref: '#/components/schemas/hour_batch/properties/activity_title'
+        source_file_name:
+          $ref: '#/components/schemas/hour_batch/properties/source_file_name'
+        mode:
+          $ref: '#/components/schemas/hour_batch/properties/mode'
+        status:
+          $ref: '#/components/schemas/hour_batch/properties/status'
+        created_at:
+          $ref: '#/components/schemas/hour_batch/properties/created_at'
+        submitted_at:
+          $ref: '#/components/schemas/hour_batch/properties/submitted_at'
+        submitted_by_name:
+          $ref: '#/components/schemas/hour_batch/properties/submitted_by_name'
+        valid_count:
+          $ref: '#/components/schemas/hour_batch/properties/valid_count'
+    hour_import_summary_page:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/hour_import_summary'
         page:
           type: integer
           minimum: 1
