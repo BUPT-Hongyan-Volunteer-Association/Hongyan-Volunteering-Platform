@@ -107,7 +107,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
             <span class="state-chip" :class="{ attention: a.has_pending_review }">{{
               activityPrimaryStatus(a)
             }}</span>
-            <span v-if="a.has_pending_review && a.status !== 'pending_review'" class="state-chip attention">待审核</span>
+            <span v-if="a.has_pending_review && a.status !== 'pending_review'" class="state-chip attention">修订待审</span>
           </div>
           <div class="meta-line">
             <span v-if="a.location"

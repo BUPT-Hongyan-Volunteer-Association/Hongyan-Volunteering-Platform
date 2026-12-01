@@ -2,7 +2,7 @@ import { Controller, Get, Param, ParseUUIDPipe, Query, Req } from '@nestjs/commo
 import { pagination } from '../activities/read.js';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
-import { envelope, invalid } from '../http.js';
+import { envelope, invalid, isUuid } from '../http.js';
 import { hourLedgerFilters, readHourLedger, type HourLedgerScope } from './read-ledger.js';
 
 type QueryValues = Record<string, string>;
@@ -34,8 +34,7 @@ export class HourLedgerController {
       for (const field of ['source_id', 'activity_id'] as const) {
         const value = query[field];
         if (value === undefined) continue;
-        if (typeof value !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value))
-          invalid(field, '编号无效');
+        if (!isUuid(value)) invalid(field, '编号无效');
         filters[field] = value;
       }
     }
