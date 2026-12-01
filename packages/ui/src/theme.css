@@ -150,6 +150,15 @@ button.primary:enabled:hover,
   background: var(--brand-hover);
   color: #fff;
 }
+button.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: white;
+}
+button.danger:enabled:hover {
+  background: #802a20;
+  border-color: #802a20;
+}
 button:disabled {
   cursor: not-allowed;
   background: #f4f6f9;

@@ -106,7 +106,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
           <RouterLink class="button" :to="{ path: '/managed/' + a.id + '/edit', query: sourceQuery }">
             <UiIcon name="EditPen" />编辑送审
           </RouterLink>
-          <button v-if="a.owner_account_id === props.profile.account_id" type="button" class="delete-draft" @click="openDelete(a)">删除</button>
+          <button v-if="a.owner_account_id === props.profile.account_id" type="button" class="danger" @click="openDelete(a)">删除</button>
         </div>
         <div v-else class="page-actions">
           <RouterLink class="button" :to="{ path: '/managed/' + a.id + '/attendance', query: sourceQuery }">
@@ -132,8 +132,6 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
   </div>
 </template>
 <style scoped>
-button.delete-draft { background:var(--danger); border-color:var(--danger); color:white; }
-button.delete-draft:enabled:hover { background:#802a20; border-color:#802a20; color:white; }
 .managed-list {
   list-style: none;
   padding: 0;
