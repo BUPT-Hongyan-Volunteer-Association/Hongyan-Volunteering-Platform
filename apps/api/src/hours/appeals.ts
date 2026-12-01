@@ -6,7 +6,7 @@ import { type Tx } from '../database.js';
 import { studentId, type Actor } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import type { HourAppeal, Prisma } from '../generated/prisma/client.js';
-import { enqueueHourNotices, organizerFeedbackTypes } from './events.js';
+import { enqueueHourNotices, feedbackOrganizer, organizerFeedbackTypes } from './events.js';
 import { bindEvidence, evidenceFileView, withEvidenceFiles } from './evidence.js';
 import { approvedOrigin, approvedTitles } from './read-ledger.js';
 import type { SourceInfo } from './batch-data.js';
@@ -107,10 +107,7 @@ export async function createAppeal(tx: Tx, input: AppealInput, actor: Actor, now
     after: { status: row.status, target_type: row.target_type, activity_id: row.activity_id, service_date: dateText(row.service_date),
       evidence_file_ids: evidence_files.map(file => file.id) } });
   const recipients = organizerFeedbackTypes.includes(row.target_type) ? await tx.student.findMany({
-    where: { id: { not: student_id }, account: { active: true,
-      members: { some: { activity_id: row.activity_id } },
-      roles: { some: { role: 'organizer', OR: [{ expires_at: null }, { expires_at: { gt: now } }] } },
-    } }, select: { id: true },
+    where: { id: { not: student_id }, account: feedbackOrganizer(row.activity_id, now) }, select: { id: true },
   }) : [];
   await enqueueHourNotices(tx, 'hours_feedback', row.id, actor.account_id, recipients.map(({ id }) => ({
     student_id: id, activity_id: row.activity_id, title: '有新的活动反馈',

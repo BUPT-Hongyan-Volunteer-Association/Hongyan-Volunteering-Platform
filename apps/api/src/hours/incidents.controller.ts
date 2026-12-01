@@ -61,7 +61,7 @@ export class HourIncidentsController {
     const occurred_at = new Date(input.occurred_at);
     if (occurred_at > req.receivedAt) invalid('occurred_at', '发生时间不能在未来');
     const service_date = parseCalendarDate(beijingDay(occurred_at))!;
-    return this.workflow.run(req, { activityId: id }, 'workspace', async (tx, _, actor) => {
+    return this.workflow.runScopedActivity(req, id, 'workspace', async (tx, actor) => {
       const person = await tx.student.findFirst({
         where: { id: input.student_id, ...incidentParticipants(id) }, select: { id: true },
       });
@@ -145,7 +145,7 @@ export class HourIncidentsController {
     if (!reason) invalid('reason', '请填写向本人展示的材料说明');
     const ids = input.student_visible_file_ids.map(fileId => fileId.toLowerCase());
     const reference = await this.db.incident.findUnique({ where: { id }, select: { activity_id: true } }) ?? invisible();
-    return this.workflow.run(req, { activityId: reference.activity_id }, 'review', async (tx, _, actor) => {
+    return this.workflow.runScopedActivity(req, reference.activity_id, 'review', async (tx, actor) => {
       const previous = await tx.incident.findUniqueOrThrow({ where: { id } });
       checkVersion(previous.version, input.expected_version);
       if (ids.length) {
@@ -185,7 +185,7 @@ export class HourIncidentsController {
     const reason = input.reason.trim();
     if (!reason) invalid('reason', '请填写核实或撤销原因');
     const reference = await this.db.incident.findUnique({ where: { id }, select: { activity_id: true } }) ?? invisible();
-    return this.workflow.run(req, { activityId: reference.activity_id }, 'review', async (tx, _, actor, reauthorize) => {
+    return this.workflow.runScopedActivity(req, reference.activity_id, 'review', async (tx, actor, reauthorize) => {
       const row = await tx.incident.findUniqueOrThrow({ where: { id } });
       const service_date = dateText(row.service_date);
       await lockLedger(tx, [{ ...row, service_date }]);

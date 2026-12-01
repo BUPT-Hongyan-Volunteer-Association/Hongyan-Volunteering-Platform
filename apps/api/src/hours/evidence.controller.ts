@@ -94,7 +94,7 @@ export class EvidenceController {
     const activity_id = await uploadActivity(this.db, req.actor, input);
     if (!self && !copy && !await this.db.activity.count({ where: { id: activity_id, ...managedScope(req.actor) } })) invisible();
     const content_type = await this.cpu.run('evidence', name, file.buffer, file.mimetype);
-    return this.workflow.run(req, { activityId: activity_id }, self ? 'self' : copy ? 'review' : 'manage', async (tx, _, actor) => {
+    return this.workflow.runScopedActivity(req, activity_id, self ? 'self' : copy ? 'review' : 'manage', async (tx, actor) => {
       if (self || copy) await uploadActivity(tx, actor, input);
       const row = await tx.evidenceFile.create({ data: { ...input, activity_id, uploaded_by: actor.account_id, name,
         content_type, size: file.buffer.length, contents: new Uint8Array(file.buffer), ...(copy && { incident_id: input.target_id }) },

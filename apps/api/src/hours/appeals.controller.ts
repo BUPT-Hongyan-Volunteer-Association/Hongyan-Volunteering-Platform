@@ -95,7 +95,7 @@ export class HourAppealsController {
     if (!staff(req.actor)) denied();
     const input = validate<AppealDecision>('appeal_decision', req.body);
     const appeal = await this.db.hourAppeal.findUnique({ where: { id }, select: { activity_id: true } }) ?? invisible();
-    return this.workflow.run(req, { activityId: appeal.activity_id }, 'review', (tx, _, actor) =>
+    return this.workflow.runScopedActivity(req, appeal.activity_id, 'review', (tx, actor) =>
       decideAppeal(tx, id, { ...input,
         correction_group_id: input.correction_group_id?.toLowerCase(),
         correction_batch_id: input.correction_batch_id?.toLowerCase(),

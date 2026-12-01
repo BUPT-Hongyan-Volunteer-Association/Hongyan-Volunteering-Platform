@@ -1,5 +1,5 @@
 import { hashPassword } from './password.js';
-import { guardPermanentAdminLoss, managedAccountScope } from './account-access.js';
+import { guardPermanentAdminLoss, managedAccountScope, validRoleAt } from './account-access.js';
 import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { AccountStatusPatch, CredentialResetWritable, RoleReplacement, StaffAccountInput } from '@hongyan/contracts/types';
 import { checkVersion, BusinessError, denied, envelope, invalid, invisible } from '../http.js';
@@ -55,7 +55,7 @@ export class AdminAccountsController {
         OR: [{ username: { contains: q } }, { display_name: { contains: q } }],
       } : {},
       status ? { active: status === 'active' } : {},
-      role ? { roles: { some: { role: role as Role, OR: [{ expires_at: null }, { expires_at: { gt: req.receivedAt } }] } } } : {},
+      role ? { roles: { some: { role: role as Role, ...validRoleAt(req.receivedAt) } } } : {},
     ] };
     const [total, rows] = await this.db.$transaction([
       this.db.account.count({ where }),
