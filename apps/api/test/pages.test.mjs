@@ -1287,6 +1287,8 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(student.getByRole('complementary', { name: '日程详情' }));
       const week = student.url();
       await link(student, '查看真实获批详情').click();
+      await student.getByText('查看具体服务时间（3 段）', { exact: true }).click();
+      await visible(student.locator('details[open]').getByText(/14:15–15:45/));
       await link(student, '返回日程').click();
       await student.waitForURL(week);
       await visible(student.locator('.chart rect[aria-pressed=true]'));

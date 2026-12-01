@@ -90,7 +90,14 @@ const conditions: [keyof Activity, string, IconName][] = [
           <dd>{{ serviceDateText(activity.schedule) }}</dd>
           <template v-if="serviceTimes.length">
             <dt>服务时段</dt>
-            <dd><span v-for="(time, i) in serviceTimes" :key="i" class="service-slot">{{ time }}</span><small>北京时间</small></dd>
+            <dd>
+              <template v-if="serviceTimes.length === 1">{{ serviceTimes[0] }}（北京时间）</template>
+              <details v-else>
+                <summary>查看具体服务时间（{{ serviceTimes.length }} 段）</summary>
+                <span v-for="(time, i) in serviceTimes" :key="i" class="service-slot">{{ time }}</span>
+                <small>北京时间</small>
+              </details>
+            </dd>
           </template>
           <dt><UiIcon name="User" />录取名额</dt>
           <dd>{{ activity.capacity }} 人</dd>
