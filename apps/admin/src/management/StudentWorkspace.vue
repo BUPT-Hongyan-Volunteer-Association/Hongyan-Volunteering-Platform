@@ -1,12 +1,21 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed, defineAsyncComponent, h } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getStudentWorkspace, type Profile } from '@hongyan/contracts';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 
-const AccountLookup = defineAsyncComponent(() => import('./AccountLookup.vue'));
-const HourLedger = defineAsyncComponent(() => import('@hongyan/ui/HourLedger.vue'));
+const panelState = {
+  delay: 0,
+  loadingComponent: () => h('p', { role: 'status' }, '正在加载学生分区…'),
+  errorComponent: () => h('p', { role: 'alert' }, [
+    '分区加载失败，请检查网络后重试。 ',
+    // 重新打开当前文档也能恢复浏览器已缓存的模块加载失败，网址和返回位置保持有效。
+    h('button', { type: 'button', onClick: () => window.location.reload() }, '重新加载当前分区'),
+  ]),
+};
+const AccountLookup = defineAsyncComponent({ ...panelState, loader: () => import('./AccountLookup.vue') });
+const HourLedger = defineAsyncComponent({ ...panelState, loader: () => import('@hongyan/ui/HourLedger.vue') });
 
 const props = defineProps<{ profile: Profile }>();
 const route = useRoute(), router = useRouter();
