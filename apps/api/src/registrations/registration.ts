@@ -291,10 +291,11 @@ export async function apply(
 
 export function canRecruit(content: ActivityPublicationContent | undefined, exit = false, now = new Date()) {
   const schedule = content?.schedule;
-  if (!schedule) return false;
+  const time = now.getTime();
+  if (!schedule || !Number.isFinite(time)) return false;
   const boundary = schedule.schedule_type === 'date_range' && !exit ? 'ends_at' : 'starts_at';
-  for (const { slot } of occurrences(schedule)) {
-    if (Date.parse(slot[boundary]) > now.getTime()) return true;
+  for (const { slot } of occurrences(schedule, { from: time })) {
+    if (Date.parse(slot[boundary]) > time) return true;
   }
   return false;
 }
