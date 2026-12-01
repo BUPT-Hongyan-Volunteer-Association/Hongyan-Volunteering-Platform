@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import { beijingInput, beijingISO } from '@hongyan/ui/activityDisplay';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { ApiError, createCommand, setAccountRoles, type AccountRoles, type AccountSummary, type RoleReplacement } from '@hongyan/contracts';
 
 const props = defineProps<{ account: AccountSummary; now: number; role: 'organizer' | 'reviewer' | 'tech_admin' }>();
@@ -10,6 +11,9 @@ const command = createCommand();
 const editing = ref<'grant' | 'remove'>();
 const term = ref<'permanent' | 'limited'>('permanent'), end = ref(''), reason = ref('');
 const busy = ref(false), stale = ref(false), error = ref('');
+const initialTerm = ref(term.value), initialEnd = ref('');
+const dirty = computed(() => !!reason.value || term.value !== initialTerm.value || end.value !== initialEnd.value);
+const grantButton = ref<HTMLButtonElement>(), removeButton = ref<HTMLButtonElement>();
 const roleNames = { organizer: '负责人资格', reviewer: '老师审核员角色', tech_admin: '技术管理员角色' };
 const title = computed(() => roleNames[props.role]);
 const description = {
@@ -25,8 +29,16 @@ function open(action: 'grant' | 'remove') {
   editing.value = action;
   term.value = expiry ? 'limited' : 'permanent';
   end.value = beijingInput(expiry);
+  initialTerm.value = term.value;
+  initialEnd.value = end.value;
   reason.value = '';
   error.value = '';
+}
+async function discard() {
+  const opener = editing.value === 'remove' ? removeButton : grantButton;
+  editing.value = undefined;
+  await nextTick();
+  opener.value?.focus();
 }
 
 async function submit() {
@@ -60,8 +72,8 @@ async function submit() {
 
 <template>
   <div v-if="!editing" class="page-actions">
-    <button class="primary" @click="open('grant')">{{ active ? '调整有效期' : '授予' + title }}</button>
-    <button v-if="grant" @click="open('remove')">收回{{ title }}</button>
+    <button ref="grantButton" class="primary" @click="open('grant')">{{ active ? '调整有效期' : '授予' + title }}</button>
+    <button v-if="grant" ref="removeButton" @click="open('remove')">收回{{ title }}</button>
   </div>
   <form v-else class="grant-form" @submit.prevent="submit">
     <fieldset class="form-section" :disabled="busy || stale">
@@ -79,7 +91,7 @@ async function submit() {
       <label>办理原因<textarea v-model="reason" rows="2" maxlength="2000" required /></label>
       <div class="page-actions">
         <button class="primary" :disabled="busy">{{ busy ? '正在办理…' : editing === 'remove' ? (role === 'organizer' ? '确认收回资格' : '确认收回' + title) : '保存' + title }}</button>
-        <button type="button" @click="editing = undefined">取消</button>
+        <DiscardFormButton :dirty="dirty" :disabled="busy || stale" @discard="discard" />
       </div>
     </fieldset>
     <p v-if="error" role="alert">{{ error }}</p>

@@ -2,6 +2,7 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { ApiError, cancelActivity, completeActivity, createCommand, type ManagedActivityDetail } from '@hongyan/contracts';
 import { lastServiceEnd } from '@hongyan/contracts/activity';
+import ConfirmAction from './ConfirmAction.vue';
 import { localDateTime, statusLabels } from './activityDisplay';
 import { message, noAccess } from './usePageRead';
 
@@ -13,12 +14,13 @@ const evaluated = computed(() => Date.parse(activity.value.state_evaluated_at!))
 const ended = computed(() => deadline.value !== undefined && evaluated.value >= deadline.value);
 const archive = computed(() => activity.value.status === 'archived' ? props.detail.published_snapshot?.content : undefined);
 const published = computed(() => activity.value.status === 'published');
-const open = computed(() => ['draft', 'pending_review', 'published'].includes(activity.value.status));
-const dialog = ref<HTMLDialogElement>();
+const open = computed(() => published.value || activity.value.status === 'pending_review');
+const dialog = ref<InstanceType<typeof ConfirmAction>>();
 const action = ref<'cancel' | 'complete'>('cancel'), reason = ref(''), failure = ref(''), busy = ref(false);
 const label = computed(() => action.value === 'cancel' ? '取消活动' : '标记结束');
 const command = createCommand();
-let reviewedVersion = 0, mounted = true;
+const reviewedVersion = ref(0);
+let mounted = true;
 onScopeDispose(() => { mounted = false; });
 watch([deadline, evaluated], ([end, now], _old, cleanup) => {
   if (!open.value || end === undefined || !(end > now)) return;
@@ -26,14 +28,14 @@ watch([deadline, evaluated], ([end, now], _old, cleanup) => {
   cleanup(() => window.clearTimeout(timer));
 }, { immediate: true });
 function confirm(actionName: typeof action.value) {
-  reviewedVersion = activity.value.version;
+  reviewedVersion.value = activity.value.version;
   action.value = actionName;
   reason.value = failure.value = '';
   dialog.value?.showModal();
 }
 async function submit() {
   if (busy.value || props.paused) return;
-  if (reviewedVersion !== activity.value.version) {
+  if (reviewedVersion.value !== activity.value.version) {
     dialog.value?.close();
     emit('refresh', '活动已变化，请核对当前版本后重新办理');
     return;
@@ -42,7 +44,7 @@ async function submit() {
   failure.value = '';
   const path = { id: activity.value.id };
   try {
-    const version = { expected_version: reviewedVersion };
+    const version = { expected_version: reviewedVersion.value };
     if (action.value === 'cancel') {
       const body = { ...version, reason: reason.value.trim() };
       await cancelActivity({ path, body, headers: command.headers('cancel_activity', path.id, body), throwOnError: true });
@@ -80,30 +82,22 @@ async function submit() {
       <dt>活动地点</dt><dd>{{ archive.location }}</dd>
       <dt>历史建档来源</dt><dd>{{ archive.description }}</dd>
     </dl>
-    <dialog ref="dialog" aria-labelledby="lifecycle-title" @cancel="busy && $event.preventDefault()">
-      <form @submit.prevent="submit">
-        <h2 id="lifecycle-title">{{ label }}</h2>
-        <p><strong>{{ activity.title }}</strong><br>{{ activity.activity_code }} · 活动版本 {{ reviewedVersion }}</p>
-        <p>办理后将关闭招募，收尾待审版本及待处理的退出、恢复申请。已有报名决定和时长记录保留。</p>
-        <label v-if="action === 'cancel'">取消原因<textarea v-model="reason" rows="3" required maxlength="2000" :disabled="busy" /></label>
-        <p v-if="failure" role="alert">{{ failure }}</p>
-        <div class="page-actions">
-          <button type="button" :disabled="busy" @click="dialog?.close()">返回</button>
-          <button class="primary" :disabled="paused || busy || (action === 'cancel' && !reason.trim())">{{ busy ? '正在提交…' : action === 'cancel' ? '确认取消活动' : '确认标记结束' }}</button>
-        </div>
-      </form>
-    </dialog>
+    <ConfirmAction ref="dialog" :title="label"
+      :description="`确定${action === 'cancel' ? '取消' : '结束'}「${activity.title}」？招募将关闭，待审版本及待处理的退出、恢复申请将一并结束。已有报名决定和时长记录会保留。`"
+      :confirm-label="action === 'cancel' ? '确认取消活动' : '确认标记结束'"
+      dismiss-label="返回" busy-label="正在提交…" :danger="action === 'cancel'"
+      :busy="busy" :disabled="paused || (action === 'cancel' && !reason.trim())"
+      :discard-changes="action === 'cancel' && !!reason.trim()" :error="failure" @confirm="submit">
+      <p>{{ activity.activity_code }} · 活动版本 {{ reviewedVersion }}</p>
+      <label v-if="action === 'cancel'" class="cancel-reason">取消原因<textarea v-model="reason" rows="3" required maxlength="2000" :disabled="busy" /></label>
+    </ConfirmAction>
   </section>
 </template>
 <style scoped>
 .lifecycle { margin-block: 12px 20px; }
 .lifecycle > p { margin: 6px 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .lifecycle .cancel { color: var(--danger); }
-dialog { width: min(28rem, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); }
-dialog::backdrop { background: #17243a55; }
 .archive { grid-template-columns: max-content minmax(0, 1fr); margin: 12px 0; gap: 6px 12px; }
 .archive dd { overflow-wrap: anywhere; white-space: pre-wrap; }
-dialog h2 { margin: 0; }
-dialog label { display: grid; gap: 6px; }
-dialog .page-actions { margin-top: 16px; justify-content: flex-end; }
+.cancel-reason { display: grid; gap: 6px; }
 </style>

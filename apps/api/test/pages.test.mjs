@@ -756,6 +756,15 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await link(owner, '更新当前集合信息').click();
       await visible(owner.getByLabel('通知正文'));
       assert.equal(await owner.getByLabel('通知正文').inputValue(), '请到东门集合');
+      // Existing gathering text is the initial value; restoring it leaves a clean form.
+      await owner.getByLabel('通知正文').fill('暂定集合安排');
+      await button(owner, '取消').click();
+      await button(owner.getByRole('dialog', { name: '放弃未保存的内容？' }), '继续编辑').click();
+      assert.equal(await owner.getByLabel('通知正文').inputValue(), '暂定集合安排');
+      await owner.getByLabel('通知正文').fill('请到东门集合');
+      await button(owner, '取消').click();
+      await link(owner, '更新当前集合信息').click();
+      await visible(owner.getByLabel('通知正文'));
       const stale = await owner.context().newPage();
       t.after(() => stale.close());
       await stale.goto(owner.url());
@@ -825,6 +834,11 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(owner.getByRole('heading',{name:'活动编辑与送审'}));
       assert.equal(await owner.getByRole('navigation',{name:'活动工作区'}).count(),0);
       const editUrl = owner.url();
+      assert.equal(await button(owner, '取消活动').count(), 0);
+      const draftId = new URL(editUrl).pathname.split('/')[2];
+      await teacher.goto(admin + '/manage/teams/' + draftId);
+      await visible(teacher.getByRole('heading', { name: '草稿删除演示', exact: true }));
+      assert.equal(await button(teacher, '取消活动').count(), 0);
       await owner.goto(editUrl.replace(/edit$/, 'roster'));
       await owner.waitForURL(editUrl);
       await link(owner,'返回我的管理活动').click();
@@ -1649,8 +1663,20 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(owner.getByRole('heading', { name: '准备撤回的标题', exact: true }));
       await button(owner, '提交审核').click();
       await owner.getByLabel('撤回原因').fill('调整后重送');
+      let withdrawals = 0;
+      const countWithdraw = req => { if (req.method() === 'POST' && req.url().endsWith('/withdraw')) withdrawals++; };
+      owner.on('request', countWithdraw);
+      t.after(() => owner.off('request', countWithdraw));
+      const dialog = owner.getByRole('dialog', { name: '撤回送审' });
       await button(owner, '撤回送审').click();
+      await visible(dialog.getByText(/准备撤回的标题/));
+      await button(dialog, '取消').click();
+      assert.equal(await owner.getByLabel('撤回原因').inputValue(), '调整后重送');
+      assert.equal(withdrawals, 0);
+      await button(owner, '撤回送审').click();
+      await button(dialog, '确认撤回').click();
       await visible(owner.getByRole('heading', { name: demoActivities.open.title, exact: true }));
+      assert.equal(withdrawals, 1);
       assert.equal(await title.inputValue(), demoActivities.open.title);
       await owner.getByRole('button', { name: /使用版本 .* 的内容重新编辑/ }).click();
       assert.equal(await title.inputValue(), '准备撤回的标题');
@@ -1706,11 +1732,22 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         await visible(student.locator('.summary-list[inert]').getByText(demoActivities.open.title));
         assert.equal(await button(student, '撤回报名').count(), 0);
       } finally { await record.release(); }
-      await visible(button(student, '撤回报名'));
+      await visible(button(student.locator('.summary-list'), '撤回报名'));
+      assert.equal(await student.getByRole('group', { name: '申请记录类型' }).count(), 0);
       const original = new URL(student.url()).pathname.split('/').at(-1);
       await button(student, '撤回报名').click();
+      const withdrawDialog = student.getByRole('dialog', { name: '撤回报名' });
+      await visible(withdrawDialog.getByText(demoActivities.open.title, { exact: false }));
+      await student.keyboard.press('Escape');
+      await withdrawDialog.waitFor({ state: 'hidden' });
+      assert.equal((await db.registration.findUniqueOrThrow({ where: { id: original } })).status, 'submitted');
+      await button(student, '撤回报名').click();
+      await button(withdrawDialog, '确认撤回').click();
       await visible(student.getByText('已撤回报名', { exact: true }));
-      await link(student, '查看活动详情').click();
+      assert.equal(await student.getByRole('heading', { name: '恢复申请' }).count(), 0);
+      assert.equal(await button(student, '撤回报名').count(), 0);
+      await link(student, '重新报名').click();
+      assert.equal(new URL(student.url()).searchParams.get('reapply'), original);
       await button(student, '重新申请报名').click();
       await visible(button(student, '已提交，待审核'));
 
@@ -1762,12 +1799,22 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         const reread = student.waitForResponse(r => r.url().includes('/me/exit-requests?'));
         await student.evaluate(() => window.dispatchEvent(new Event('focus')));
         await reread;
-        await visible(student.getByText('暂无符合条件的退出申请', { exact: true }));
+        await visible(student.getByText('暂无退出申请记录', { exact: true }));
       } finally {
         release.resolve();
       }
       await visible(button(student, '撤回退出申请'));
       await visible(student.getByText('退出申请已提交', { exact: true }));
+      const action = button(student, '撤回退出申请');
+      const withdrawDialog = student.getByRole('dialog', { name: '撤回退出申请' });
+      await action.click();
+      await button(withdrawDialog, '取消').click();
+      await action.click();
+      await button(withdrawDialog, '确认撤回').click();
+      await visible(student.getByText('退出申请已撤回', { exact: true }));
+      await student.getByLabel('申请原因').fill('调整后仍无法参加');
+      await button(student, '申请退出整项活动').click();
+      await visible(action);
       await owner.setViewportSize({ width: 1440, height: 900 });
       const queueReads = [];
       const countReads = req => {
@@ -1797,6 +1844,11 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await student.getByLabel('申请原因').fill('时间已协调');
       await button(student, '申请恢复报名').click();
       await visible(button(student, '撤回恢复申请'));
+      assert.equal(await button(student, '申请恢复报名').count(), 0);
+      await button(student, '撤回恢复申请').click();
+      const restoreDialog = student.getByRole('dialog', { name: '撤回恢复申请' });
+      await visible(restoreDialog.getByText(/撤回后无法再申请/));
+      await button(restoreDialog, '取消').click();
       await link(owner, '返回申请列表').click();
       await link(owner, '恢复申请').click();
       await pickOption(owner, '申请状态', '全部状态');
@@ -2362,6 +2414,20 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await capture(owner, 'attendance-mobile');
       await button(changed, '修改').click();
       await button(owner, '撤销记录').click();
+      const withdrawAttendanceDialog = owner.getByRole('dialog', { name: '撤销现场记录' });
+      await button(withdrawAttendanceDialog, '取消').click();
+      await visible(button(owner, '保存修改'));
+      await button(owner, '取消').click();
+      await visible(changed);
+      await button(changed, '修改').click();
+      await owner.getByLabel('异常原因（必填）').fill('尚未保存的说明');
+      await button(owner, '取消').click();
+      await button(owner.getByRole('dialog', { name: '放弃未保存的内容？' }), '确认放弃').click();
+      await visible(changed);
+      await button(changed, '修改').click();
+      assert.equal(await owner.getByLabel('异常原因（必填）').inputValue(), '临时换岗');
+      await button(owner, '撤销记录').click();
+      await button(withdrawAttendanceDialog, '确认撤销记录').click();
       await visible(owner.getByText('共 1 条异常'));
       assert.equal(await changed.count(), 0);
 
@@ -2400,6 +2466,9 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await owner.getByLabel('发生时间（北京时间）').fill(new Date(Date.now() - 86400_000).toISOString().slice(0, 16));
       const facts = '合成验收：现场补登人员的表单回执丢失';
       await owner.getByLabel('事实说明').fill(facts);
+      await button(owner, '取消').click();
+      await owner.keyboard.press('Escape');
+      assert.equal(await owner.getByLabel('事实说明').inputValue(), facts);
       await fits(owner);
 
       const endpoint = '/api/v1/organizer/activities/' + first.id + '/incidents';
@@ -2686,6 +2755,36 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(link(teacher, '交接验收 01'));
       assert.equal(await teacher.getByRole('link', { name: /^交接验收/ }).count(), 20);
       assert.ok(await teacher.getByLabel('仅看待接管活动').isChecked());
+    });
+
+    await t.test('负责人可放弃取消活动，审核后台核对同一活动后可确认取消', async () => {
+      const { codes } = await createScheduleDataset(db, {
+        count: 1, codePrefix: 'CONFIRM-CANCEL-', titlePrefix: '活动取消演示',
+        date: firstDate, ownerUsername: '0000000002',
+      });
+      const activity = await db.activity.findUniqueOrThrow({ where: { activity_code: codes[0] } });
+      await owner.goto(web + '/managed/' + activity.id);
+      await button(owner, '取消活动').click();
+      const prompt = owner.getByRole('dialog', { name: '取消活动' });
+      await visible(prompt.getByText(/确定取消「活动取消演示 1」/));
+      assert.ok(await button(prompt, '确认取消活动').isDisabled());
+      await prompt.getByLabel('取消原因').fill('暂缓决定');
+      await owner.keyboard.press('Escape');
+      const discard = owner.getByRole('dialog', { name: '放弃未保存的内容？' });
+      await button(discard, '继续编辑').click();
+      assert.equal(await prompt.getByLabel('取消原因').inputValue(), '暂缓决定');
+      await button(prompt, '返回').click();
+      await button(discard, '确认放弃').click();
+      await prompt.waitFor({ state: 'hidden' });
+      assert.equal((await db.activity.findUniqueOrThrow({ where: { id: activity.id } })).status, 'published');
+
+      await teacher.goto(admin + '/manage/teams/' + activity.id);
+      await button(teacher, '取消活动').click();
+      const review = teacher.getByRole('dialog', { name: '取消活动' });
+      await review.getByLabel('取消原因').fill('服务场地关闭');
+      await button(review, '确认取消活动').click();
+      await visible(teacher.getByText('取消原因 · 服务场地关闭'));
+      assert.equal((await db.activity.findUniqueOrThrow({ where: { id: activity.id } })).status, 'cancelled');
     });
   });
 });

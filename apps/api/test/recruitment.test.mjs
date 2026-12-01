@@ -89,12 +89,12 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       { items: items(rows), decision },
       key,
     );
-  const request = (u, kind, r) =>
+  const request = (u, kind, r, key) =>
     write(u, '/me/' + kind + '-requests', {
       registration_id: r.id,
       expected_registration_version: r.version,
       reason: '时间调整',
-    });
+    }, key);
   const finish = (u, kind, q, decision, key) =>
     write(
       u,
@@ -173,7 +173,42 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       assert.equal(rows.filter(n => n.is_current).length, 1);
     }
   });
-  await t.test('退出和恢复均可撤回、驳回，批准退出仅释放一次', async () => {
+  await t.test('整批报名撤回后只可成功重新报名一次，失败和并发重试不多计', async () => {
+    const created_by = activity.revisions[0].created_by;
+    const open = await db.activity.create({ data: {
+      activity_code: 'RECRUIT-REAPPLY-LIMIT', status: 'published', working_revision: 1, published_revision: 1,
+      members: { create: { account_id: created_by, member_role: 'owner' } },
+      revisions: { create: { revision: 1, revision_state: 'approved', content, created_by } },
+    } });
+    const url = '/activities/' + open.id;
+    const signup = (key, body = {}) => write(alice, url + '/registrations', body, key);
+    const initial = success(await signup(), 201).items[0];
+    const mine = async () => success(await alice.request('/me/registrations?id=' + initial.id)).items[0];
+    const retract = row => write(alice, '/me/registrations/' + row.id + '/withdraw', { expected_version: row.version });
+    assert.equal(initial.reapplication_used, false);
+    success(await retract(initial));
+    assert.equal((await signup(randomUUID(), { published_revision: 9 })).code, 'version_conflict');
+    assert.equal((await mine()).reapplication_status, 'open');
+    const key = randomUUID();
+    const [one, replay, concurrent] = await Promise.all([signup(key), signup(key), signup()]);
+    const resumed = success(one, 201).items[0];
+    assert.deepEqual(one, replay);
+    assert.equal(success(concurrent, 201).items[0].version, resumed.version);
+    assert.equal(resumed.id, initial.id);
+    assert.equal(resumed.reapplication_used, true);
+    assert.equal((await mine()).can_withdraw, true);
+    success(await retract(resumed));
+    assert.deepEqual(await signup(key), one);
+    const again = await signup();
+    assert.equal(again.status, 409);
+    assert.match(again.message, /重新报名机会已用完/);
+    const row = await mine();
+    assert.equal(row.status, 'withdrawn');
+    assert.equal(row.reapplication_status, 'limit_reached');
+    assert.equal(success(await alice.request(url)).my_registrations[0].reapplication_used, true);
+    assert.equal(await db.registrationHistory.count({ where: { registration_id: row.id, status: 'submitted' } }), 2);
+  });
+  await t.test('退出申请可撤回、驳回，批准退出仅释放一次', async () => {
     let q = success(await request(alice, 'exit', a), 201);
     assert.equal(await accepted(), 2);
     assert.equal(await mineSchedule(), true);
@@ -193,11 +228,9 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal(a.status, 'exited');
     assert.equal(await accepted(), 1);
     assert.equal(await mineSchedule(), false);
-    q = success(await request(alice, 'restoration', a), 201);
-    success(await withdraw(alice, 'restoration', q));
-    q = success(await request(alice, 'restoration', a), 201);
-    success(await finish(helper, 'restoration', q, 'rejected'));
-    assert.equal((await registration(a)).status, 'exited');
+    const mine = success(await alice.request('/me/registrations?id=' + a.id)).items[0];
+    assert.equal(mine.can_request_restoration, true);
+    assert.equal(mine.restoration_request_used, false);
   });
   await t.test('两负责人竞争最后一席，恢复仅跟进新的同版本回执', async () => {
     const q = success(await request(alice, 'restoration', a), 201);
@@ -235,6 +268,49 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
         n.body.includes('恢复申请已批准'),
       ),
     );
+  });
+  await t.test('恢复申请按原报名限一次，并发、重放、撤回、驳回及再次退出均不增加次数', async () => {
+    const createdBy = activity.revisions[0].created_by;
+    const quotaActivity = await db.activity.create({ data: {
+      activity_code: 'RECRUIT-RESTORE-LIMIT', status: 'published', working_revision: 1, published_revision: 1,
+      members: { create: { account_id: createdBy, member_role: 'owner' } },
+      revisions: { create: { revision: 1, revision_state: 'approved', content, created_by: createdBy } },
+    } });
+    for (const [client, studentId, outcome] of [
+      [alice, a.student_id, 'withdrawn'], [bob, b.student_id, 'rejected'], [helper, helperStudent.id, 'approved'],
+    ]) {
+      let row = await db.registration.create({ data: { activity_id: quotaActivity.id, student_id: studentId, status: 'exited' } });
+      const mine = async () => success(await client.request('/me/registrations?id=' + row.id)).items[0];
+      assert.equal((await mine()).can_request_restoration, true);
+      assert.equal((await request(client, 'restoration', { ...row, version: row.version + 1 })).code, 'version_conflict');
+      const keys = [randomUUID(), randomUUID()];
+      const attempts = await Promise.all(keys.map(key => request(client, 'restoration', row, key)));
+      assert.deepEqual(attempts.map(r => r.status).sort(), [201, 409]);
+      const index = attempts.findIndex(r => r.status === 201);
+      const saved = attempts[index];
+      const pending = await mine();
+      assert.equal(pending.restoration_request_used, true);
+      assert.equal(pending.can_request_restoration, false);
+      assert.equal(pending.pending_restoration_request_id, saved.data.id);
+      if (outcome === 'withdrawn') success(await withdraw(client, 'restoration', saved.data));
+      else success(await finish(owner, 'restoration', saved.data, outcome));
+      assert.deepEqual(await request(client, 'restoration', row, keys[index]), saved);
+      if (outcome === 'approved') {
+        const exit = success(await request(client, 'exit', await registration(row)), 201);
+        success(await finish(owner, 'exit', exit, 'approved'));
+      }
+      row = await registration(row);
+      assert.equal(row.status, 'exited');
+      const repeated = await request(client, 'restoration', row);
+      assert.equal(repeated.status, 409);
+      assert.equal(repeated.code, 'invalid_state');
+      assert.match(repeated.message, /已使用唯一一次恢复申请机会/);
+      const detail = await mine();
+      assert.equal(detail.can_request_restoration, false);
+      assert.equal(detail.pending_restoration_request_id, undefined);
+      assert.equal(detail.restoration_request_used, true);
+      assert.equal(await db.exitRequest.count({ where: { registration_id: row.id, kind: 'restoration' } }), 1);
+    }
   });
   await t.test('百人批量处理在停用一人时整批回滚，启用后只生效一次', async () => {
     const accounts = Array.from({ length: 100 }, (_, index) => ({
@@ -278,8 +354,9 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     await worker.drain();
     await worker.drain();
   });
+  const helperRegistration = () => db.registration.findFirstOrThrow({ where: { student_id: helperStudent.id, activity_id: id } });
   await t.test('按日活动开始后可审批既有退出，当天可恢复，精确活动最后时段开始后禁止恢复', async () => {
-    const q = success(await request(alice, 'exit', a), 201);
+    const q = success(await request(helper, 'exit', await helperRegistration()), 201);
     const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
     const dateSchedule = {
       schedule_type: 'date_range',
@@ -290,8 +367,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       db.activityRevision.update({ where: revision, data: { content: { ...content, schedule } } });
     await setSchedule(dateSchedule);
     success(await finish(owner, 'exit', q, 'approved'));
-    a = await registration(a);
-    const restoration = success(await request(alice, 'restoration', a), 201);
+    const restoration = success(await request(helper, 'restoration', await helperRegistration()), 201);
     await setSchedule({
       schedule_type: 'continuous',
       starts_at: new Date(Date.now() - 1000).toISOString(),
@@ -300,15 +376,15 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal((await finish(owner, 'restoration', restoration, 'approved')).code, 'invalid_state');
     await setSchedule(dateSchedule);
     success(await finish(owner, 'restoration', restoration, 'approved'));
-    a = await registration(a);
-    assert.equal((await request(alice, 'exit', a)).code, 'invalid_state');
+    assert.equal((await request(helper, 'exit', await helperRegistration())).code, 'invalid_state');
     await setSchedule(content.schedule);
   });
   await t.test('活动终态在同一事务取消申请，成员被移出后旧窗口提交失败', async () => {
     const submitted = success(await apply(owner), 201).items[0];
     const ownRegistration = async () => success(await owner.request('/me/registrations?id=' + submitted.id)).items[0];
+    const restored = await helperRegistration();
     const supplement = await db.notificationEvent.findUniqueOrThrow({
-      where: { event_key: `gathering:${a.id}:${a.version}:${source.id}` },
+      where: { event_key: `gathering:${restored.id}:${restored.version}:${source.id}` },
     });
     assert.equal(supplement.status, 'pending');
     const q = success(await request(alice, 'exit', a), 201);
@@ -415,9 +491,9 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       {id:general,role:'引导',capacity:1,waitlist_capacity:0},
       {id:role,role:'引导',starts_at,ends_at,capacity:1,waitlist_capacity:1},
       {id:second,role:'讲解',starts_at,ends_at,capacity:1,waitlist_capacity:0},
-      {id:later,role:'引导',starts_at:ends_at,ends_at:new Date(Date.parse(ends_at)+3600000).toISOString(),capacity:1,waitlist_capacity:0},
+      {id:later,role:'引导',starts_at:ends_at,ends_at:new Date(Date.parse(ends_at)+3600000).toISOString(),capacity:1,waitlist_capacity:1},
     ];
-    const config = {...content,capacity:4,waitlist_capacity:1,registration_mode:'batch',questions,registration_items:items};
+    const config = {...content,capacity:4,waitlist_capacity:2,registration_mode:'batch',questions,registration_items:items};
     const created_by = activity.revisions[0].created_by;
     const batch = await db.activity.create({data:{
       activity_code:'RECRUIT-SURVEY',status:'published',working_revision:1,published_revision:1,
@@ -563,6 +639,19 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const retired = success(await alice.request('/me/notices?notice_id=' + supplement.id)).items[0];
     assert.equal(retired.is_current, false);
     assert.equal(retired.acknowledged_at, confirmed.acknowledged_at);
+
+    // Withdrawing from the waitlist after a reapplication does not renew the allowance.
+    const waitlisted = success(await write(owner, '/organizer/registrations/' + updated.id + '/decision', {
+      decision: 'waitlisted', expected_version: updated.version,
+    }));
+    success(await write(alice, '/me/registrations/' + updated.id + '/withdraw', { expected_version: waitlisted.version }));
+    const blocked = await submit(alice, [general, later], { questionnaire_version: newVersion });
+    assert.equal(blocked.status, 409);
+    assert.match(blocked.message, /重新报名机会已用完/);
+    assert.equal(await db.registration.count({ where: { activity_id: batch.id, student_id: updated.student_id, item_id: general } }), 0);
+    const otherItem = success(await submit(alice, [general], { questionnaire_version: newVersion }), 201).items[0];
+    assert.equal(otherItem.reapplication_used, false);
+
   });
 
   await t.test('9个录取加6个候补，两个学生竞争第15份有效报名，满项使多项提交全部回滚', async () => {

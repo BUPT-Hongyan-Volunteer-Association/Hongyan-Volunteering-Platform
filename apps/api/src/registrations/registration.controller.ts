@@ -27,7 +27,7 @@ import { validate } from '../validation.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
 import { denied, envelope, invalid, invisible } from '../http.js';
-import { createRequestCheck, canWithdraw, canDecide, decideBatch, apply, registrationView, includeResponse, rosterOrderBy, rosterWhere } from './registration.js';
+import { createRequestCheck, canWithdraw, reapplicationStatus, canDecide, decideBatch, apply, registrationView, includeResponse, rosterOrderBy, rosterWhere } from './registration.js';
 
 const zeroCounts: RosterStatusCounts = {
   submitted: 0,
@@ -88,7 +88,12 @@ export class RegistrationController {
                 orderBy: [{ submitted_at: 'desc' }, { id: 'asc' }],
                 skip,
                 take: page_size,
-                include: { ...(q.id && includeResponse), activity: { select: { published_revision: true, status: true } }, exit_requests: { where: { status: 'pending' }, select: { id: true, kind: true } } },
+                include: {
+                  ...(q.id && includeResponse),
+                  activity: { select: { published_revision: true, status: true } },
+                  exit_requests: { where: { status: 'pending' }, select: { id: true, kind: true } },
+                  _count: { select: { exit_requests: { where: { kind: 'restoration' } } } },
+                },
               })
             : [];
         const activities = new Map(rows.map(r => [r.activity_id, r.activity]));
@@ -104,7 +109,7 @@ export class RegistrationController {
             : []
           ).map(r => {
             const content = r.content as unknown as ActivityPublicationContent;
-            return [r.activity_id, { title: content.title,
+            return [r.activity_id, { content,
               check: createRequestCheck(activities.get(r.activity_id)!.status, content, now) }];
           }),
         );
@@ -116,10 +121,13 @@ export class RegistrationController {
             const approved = approvals.get(r.activity_id);
             const pending = r.exit_requests[0];
             const check = pending ? undefined : approved?.check;
-            return { ...registrationView(r), activity_title: approved?.title, activity_status: r.activity.status,
+            const restorationUsed = r._count.exit_requests > 0;
+            return { ...registrationView(r), activity_title: approved?.content.title, activity_status: r.activity.status,
               can_withdraw: canWithdraw(r.activity.status, r.status),
+              ...(r.status === 'withdrawn' && { reapplication_status: r.reapplication_used ? 'limit_reached' : reapplicationStatus(r.activity.status, approved?.content, r.item_id, now) }),
               can_request_exit: check?.('exit', r.status, r.item_id) ?? false,
-              can_request_restoration: check?.('restoration', r.status, r.item_id) ?? false,
+              can_request_restoration: !restorationUsed && !!check?.('restoration', r.status, r.item_id),
+              restoration_request_used: restorationUsed,
               ...(pending && { [pending.kind === 'exit' ? 'pending_exit_request_id' : 'pending_restoration_request_id']: pending.id }),
             };
           }),

@@ -8,7 +8,7 @@ import type {
   RegistrationInput,
 } from '@hongyan/contracts/types';
 import type { Prisma, Registration, QuestionnaireResponse, QuestionnaireAnswer } from '../generated/prisma/client.js';
-import { publishedRevision, type LoadedActivity } from '../activities/read.js';
+import { publishedRevision, registrationPhase, type LoadedActivity } from '../activities/read.js';
 import { wrongState, BusinessError, invalid, invisible } from '../http.js';
 import { type Tx } from '../database.js';
 
@@ -124,6 +124,7 @@ export function registrationView(
     student_id: row.student_id,
     version: row.version,
     status: row.status as View['status'],
+    reapplication_used: row.reapplication_used,
     submitted_at: row.submitted_at.toISOString(),
     ...(row.item_id !== wholeItemId && { item_id: row.item_id, item_label: row.item_label ?? undefined }),
     ...(answer_history.length && { answer_history }),
@@ -165,6 +166,15 @@ export async function recordChanges(
 
 export function canWithdraw(activityStatus: string, registrationStatus: string) {
   return activityStatus === 'published' && ['submitted', 'waitlisted'].includes(registrationStatus);
+}
+
+export function reapplicationStatus(activityStatus: string, approved: ActivityPublicationContent | undefined, itemId: string, now: Date) {
+  const end = lastServiceEnd(approved?.schedule);
+  if (activityStatus !== 'published' || !approved || end === undefined || registrationPhase(approved, now.getTime(), end) !== 'open') return 'closed';
+  const currentItem = approved.registration_mode === 'batch'
+    ? approved.registration_items?.some(item => item.id.toLowerCase() === itemId)
+    : itemId === wholeItemId;
+  return currentItem ? 'open' : 'item_unavailable';
 }
 
 function itemTime(approved: ActivityPublicationContent | undefined, id?: string) {
@@ -229,12 +239,14 @@ export async function apply(
   const relation = { activity_id: activity.id, student_id };
   const previous = await tx.registration.findMany({
     where: relation,
-    select: { id: true, item_id: true, status: true },
+    select: { id: true, item_id: true, status: true, reapplication_used: true },
   });
   const byItem = new Map(previous.map((row) => [row.item_id, row]));
   const selected = ids.flatMap((id) => byItem.get(id) ?? []);
   if (selected.some((row) => ![...activeRegistrationStatuses, 'withdrawn'].includes(row.status))) wrongState();
   const withdrawn = selected.filter((row) => row.status === 'withdrawn');
+  if (withdrawn.some(row => row.reapplication_used))
+    throw new BusinessError(409, 'invalid_state', '该报名项的重新报名机会已用完');
   const fresh = ids.filter((id) => !byItem.has(id));
   if (withdrawn.length || fresh.length) {
     const adding = [...fresh, ...withdrawn.map((row) => row.item_id)];
@@ -260,7 +272,7 @@ export async function apply(
     const resumed = withdrawn.length
       ? await tx.registration.updateManyAndReturn({
           where: { id: { in: withdrawn.map((row) => row.id) } },
-          data: { ...data, version: { increment: 1 } },
+          data: { ...data, reapplication_used: true, version: { increment: 1 } },
         })
       : [];
     const created = fresh.length

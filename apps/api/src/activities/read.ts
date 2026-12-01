@@ -70,7 +70,7 @@ export function workingRevision(
   return publishedRevision(row) ?? latest;
 }
 
-function registrationPhase(input: ActivityInput, now: number, end: number | undefined) {
+export function registrationPhase(input: ActivityInput, now: number, end: number | undefined) {
   if (!input.registration_opens_at || !input.registration_closes_at) return 'unavailable';
   if (now >= Date.parse(input.registration_closes_at) || now >= (end ?? Infinity))
     return 'closed';

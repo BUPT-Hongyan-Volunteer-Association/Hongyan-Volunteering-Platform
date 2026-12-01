@@ -1,3 +1,5 @@
+// Let Vite restart both dev servers when the shared UI package exports change.
+import '../packages/ui/package.json' with { type: 'json' };
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, type ProxyOptions } from 'vite';

@@ -84,7 +84,10 @@ export class RecruitmentRequests {
         checkVersion(r.version, input.expected_registration_version);
         const check = createRequestCheck(activity!.status, approvedContent(activity!));
         if (!check(kind, r.status, r.item_id)) wrongState();
-        if (await tx.exitRequest.findFirst({ where: { registration_id: r.id, status: 'pending' } }))
+        if (kind === 'restoration' && await tx.exitRequest.findFirst({
+          where: { registration_id: r.id, kind }, select: { id: true },
+        })) throw new BusinessError(409, 'invalid_state', '该条报名已使用唯一一次恢复申请机会');
+        if (await tx.exitRequest.findFirst({ where: { registration_id: r.id, status: 'pending' }, select: { id: true } }))
           throw new BusinessError(409, 'invalid_state', '已有申请待处理');
         const q = await tx.exitRequest.create({
           data: { kind, registration_id: r.id, reason: input.reason.trim() },

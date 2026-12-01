@@ -421,7 +421,7 @@ test('站内通知、确认回执与事件队列', async (t) => {
     assert.match(results.items[0].title + results.items[0].body, /已结束/);
   });
 
-  await t.test('未公开草稿的取消事件可按空接收快照结案', async () => {
+  await t.test('兼容旧版未公开草稿的取消事件，按空接收快照结案', async () => {
     const created = await owner.write('POST', '/organizer/activities', { title: '取消草稿' });
     assert.equal(created.status, 201);
     const id = created.data.id;

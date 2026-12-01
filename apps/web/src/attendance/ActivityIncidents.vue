@@ -3,6 +3,7 @@ import { computed, onScopeDispose, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { createCommand, reportIncident, type IncidentInput } from '@hongyan/contracts';
 import EvidenceUpload from '@hongyan/ui/EvidenceUpload.vue';
+import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import HourIncidents from '@hongyan/ui/HourIncidents.vue';
 import { beijingISO } from '@hongyan/ui/activityDisplay';
 import { message, noAccess } from '@hongyan/ui/usePageRead';
@@ -16,6 +17,8 @@ type ReportForm = { students: string[]; occurred: string; facts: string; evidenc
 const form = ref<ReportForm>();
 const uploading = ref(false), saving = ref(false), savedId = ref('');
 const paused = computed(() => props.writesPaused || saving.value);
+const dirty = computed(() => !!form.value && !!(form.value.students.length || form.value.occurred ||
+  form.value.facts || form.value.evidence.length || uploading.value));
 const canSubmit = computed(() => !paused.value && !uploading.value && !!form.value?.students.length
   && !!form.value.occurred && !!form.value.facts.trim());
 const command = createCommand();
@@ -73,7 +76,7 @@ async function submit(draft: ReportForm) {
           :activity-id="activityId" :disabled="paused" @pending="uploading = $event" @denied="denied" />
         <div class="page-actions">
           <button type="submit" class="primary" :disabled="!canSubmit">提交上报</button>
-          <button type="button" :disabled="uploading" @click="form = undefined">取消</button>
+          <DiscardFormButton :dirty="dirty" :disabled="paused || uploading" @discard="form = undefined" />
         </div>
         <p v-if="form.error" role="alert">{{ form.error }}</p>
       </fieldset>

@@ -14,6 +14,8 @@ import {
   type AttendanceStudentIdentity,
 } from '@hongyan/contracts';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
+import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
+import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import RecordTable from '@hongyan/ui/RecordTable.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
@@ -33,6 +35,7 @@ const listQuery = ref({ date: '', page: 1 });
 const notice = ref('');
 const carried = inject(peopleHandoff)?.take('attendance');
 const visibleForm = ref(!!carried);
+const withdrawDialog = ref<InstanceType<typeof ConfirmAction>>();
 const editing = ref<Attendance>();
 const serviceDate = ref('');
 const status = ref<AttendanceStatus>('late');
@@ -40,6 +43,9 @@ const reason = ref('');
 const selected = ref<string[]>(carried?.people.map(p => p.student_id) ?? []);
 const blankIdentity = () => ({ student_no: '', student_name: '' });
 const identities = ref<AttendanceStudentIdentity[]>([]);
+const dirty = computed(() => serviceDate.value !== (editing.value?.service_date ?? listQuery.value.date) ||
+  status.value !== (editing.value?.status ?? 'late') || reason.value !== (editing.value?.reason ?? '') ||
+  selected.value.length > 0 || identities.value.some(person => person.student_no || person.student_name));
 const writeError = ref('');
 const saving = ref(false);
 const stale = ref(false);
@@ -109,7 +115,7 @@ function closeForm() {
 }
 
 async function save(withdraw = false) {
-  if (locked.value) return;
+  if (locked.value || (withdraw && !editing.value)) return;
   saving.value = true;
   writeError.value = '';
   const fields = { status: status.value, reason: reason.value.trim() || undefined };
@@ -210,9 +216,12 @@ onUnmounted(() => { mounted = false; });
         <button class="primary" :disabled="locked || (!editing && !serviceDate) || (needsReason && !reason.trim()) || (!editing && status !== 'unregistered_participation' && !selected.length)">
           {{ saving ? '正在保存…' : editing ? '保存修改' : '保存记录' }}
         </button>
-        <button type="button" :disabled="saving" @click="closeForm">取消</button>
-        <button v-if="editing" type="button" :disabled="locked" class="quiet withdraw" @click="save(true)">撤销记录</button>
+        <DiscardFormButton :dirty="dirty" :disabled="saving" @discard="closeForm" />
+        <button v-if="editing" type="button" :disabled="locked" class="quiet withdraw" @click="withdrawDialog?.showModal()">撤销记录</button>
       </div>
+      <ConfirmAction v-if="editing && !stale" :key="editing.id + ':' + editing.version" ref="withdrawDialog"
+        title="撤销现场记录" :description="`确定撤销 ${editing.student_name}（${editing.student_no}）在 ${editing.service_date} 的「${labels[editing.status]}」记录？该记录将从现场异常列表移除。`"
+        confirm-label="确认撤销记录" :busy="saving" :disabled="locked" :error="writeError" @confirm="save(true)" />
     </form>
 
     <template v-else>

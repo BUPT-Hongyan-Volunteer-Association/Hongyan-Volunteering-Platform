@@ -3,6 +3,7 @@ import { onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, createCommand, requestHourVoid, type HourRecord } from '@hongyan/contracts';
 import HourLedger from '@hongyan/ui/HourLedger.vue';
+import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import { message, noAccess } from '@hongyan/ui/usePageRead';
 const props = defineProps<{ writesPaused?: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -51,16 +52,14 @@ async function submit() {
       </div></details>
     </template>
   </HourLedger>
-  <p v-if="error" role="alert">{{ error }}</p>
-  <form v-if="record" class="void-form" @submit.prevent="submit">
-    <h2>申请撤销整笔</h2>
-    <p>{{ record.student_name }} · {{ record.service_date }} · {{ record.credited_hours }} 小时</p>
-    <label>撤销原因<textarea v-model="reason" rows="2" maxlength="2000" required :disabled="sending" /></label>
-    <div class="page-actions">
-      <button type="submit" class="primary" :disabled="writesPaused || sending || !reason.trim()">提交撤销申请</button>
-      <button type="button" :disabled="sending" @click="record = undefined">取消</button>
-    </div>
-  </form>
+  <p v-if="error && !record" role="alert">{{ error }}</p>
+  <ConfirmAction v-if="record" auto-open title="申请撤销整笔时长"
+    description="提交后由审核员复核。审核通过后，这笔时长将从有效台账中撤销。"
+    confirm-label="提交撤销申请" :busy="sending" :disabled="writesPaused || !reason.trim()" :discard-changes="Boolean(reason)" :error="error"
+    @close="record = undefined" @confirm="submit">
+    <p>{{ record.student_name ?? record.student_no }} · {{ record.activity_title ?? record.activity_code }} · {{ record.service_date }} · {{ record.credited_hours }} 小时</p>
+    <label class="void-reason">撤销原因<textarea v-model="reason" rows="2" maxlength="2000" required :disabled="writesPaused || sending" /></label>
+  </ConfirmAction>
 </template>
 <style scoped>
 .activity-ledger :deep(.hour-filters) { margin-block: 28px 24px; gap: 16px 20px; }
@@ -71,6 +70,5 @@ async function submit() {
   .activity-ledger :deep(.hour-filters) { margin-block: 24px 20px; gap: 12px; }
   .activity-ledger :deep(.ledger-summary > :last-child) { margin-inline-start: 0; }
 }
-.void-form { margin-block: 16px; padding: 12px; border: 1px solid var(--line); }
-.void-form label { display: grid; gap: 6px; }
+.void-reason { display: grid; gap: 6px; }
 </style>

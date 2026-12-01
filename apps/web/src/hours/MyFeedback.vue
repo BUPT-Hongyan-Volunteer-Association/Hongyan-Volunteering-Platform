@@ -5,6 +5,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { ApiError, createAppeal, createCommand, type AppealInput } from '@hongyan/contracts';
 import ActivityChoice from '@hongyan/ui/ActivityChoice.vue';
 import EvidenceUpload from '@hongyan/ui/EvidenceUpload.vue';
+import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
+import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import HourAppeals from '@hongyan/ui/HourAppeals.vue';
 import HourIncidents from '@hongyan/ui/HourIncidents.vue';
 import { message } from '@hongyan/ui/usePageRead';
@@ -15,9 +17,12 @@ const type = computed(() => linked.value && route.query.kind === 'incident' ? 'i
 const editing = computed(() => !route.params.item && (!!linked.value || route.query.new === '1'));
 const description = ref(''), activity = ref(''), day = ref(''), hours = ref(''), error = ref(''), busy = ref(false), saved = ref(false);
 const evidence = ref<string[]>([]), evidencePending = ref(false);
+const dirty = computed(() => !!(description.value || activity.value || day.value || hours.value ||
+  evidence.value.length || evidencePending.value));
 const today = localDate(Date.now());
 const command = createCommand();
 const appeals = ref<InstanceType<typeof HourAppeals>>();
+const pendingLeave = ref<InstanceType<typeof ConfirmAction>>();
 let formVersion = 0;
 onScopeDispose(() => { formVersion++; });
 watch([type, linked, editing], () => {
@@ -74,11 +79,15 @@ async function submit() {
         <EvidenceUpload v-model="evidence" purpose="appeal_evidence" label="反馈材料（选填）"
           :target-id="linked" :activity-id="linked ? undefined : activity" :disabled="busy || (!linked && !activity)"
           @pending="evidencePending = $event" />
-        <div class="page-actions">
-          <button type="submit" class="primary" :disabled="evidencePending || !description.trim() || (!linked && (!activity || !day))">提交反馈</button>
-          <RouterLink class="button compact" to="/mine/feedback">取消</RouterLink>
-        </div>
       </fieldset>
+      <div class="page-actions">
+        <button type="submit" class="primary" :disabled="busy || evidencePending || !description.trim() || (!linked && (!activity || !day))">提交反馈</button>
+        <button v-if="busy" type="button" @click="pendingLeave?.showModal()">返回反馈列表</button>
+        <DiscardFormButton v-else :key="$route.fullPath" :dirty="dirty" @discard="router.push('/mine/feedback')" />
+      </div>
+      <ConfirmAction v-if="busy" ref="pendingLeave" title="提交中，返回反馈列表？"
+        description="提交请求已经发出，离开后仍可能提交成功。请在反馈列表核对结果。"
+        dismiss-label="继续等待" confirm-label="返回反馈列表" :danger="false" @confirm="router.push('/mine/feedback')" />
       <p v-if="error" role="alert">{{ error }}</p>
     </form>
     <HourAppeals v-else ref="appeals" mode="self" />

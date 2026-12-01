@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import ConfirmAction from './ConfirmAction.vue';
 import { nextTick, ref } from 'vue';
 import { ApiError, createCommand, removeActivityMember, type Activity, type ActivityMemberList } from '@hongyan/contracts';
 
 const props = defineProps<{ activity: Activity; team: ActivityMemberList; canManage: boolean; paused: boolean }>();
 const emit = defineEmits<{ saved: [string, ActivityMemberList]; refresh: [] }>();
 type Member = ActivityMemberList['items'][number];
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref<InstanceType<typeof ConfirmAction>>();
 const selected = ref<Member>();
 const version = ref(0), reason = ref(''), notice = ref(''), failure = ref(''), saving = ref(false);
 const command = createCommand();
@@ -56,27 +57,14 @@ async function remove() {
     </table>
   </div>
   <p v-if="notice" role="status">{{ notice }}</p>
-  <dialog ref="dialog" aria-labelledby="remove-title" @cancel="saving && $event.preventDefault()">
-    <form v-if="selected" @submit.prevent="remove">
-      <h3 id="remove-title">移除协作者</h3>
-      <p>从「{{ activity.title }}」移除 <strong>{{ selected.display_name }}</strong><span v-if="selected.student_no">（{{ selected.student_no }}）</span>？</p>
-      <p>移除后，对方将无法从负责人工作区查看本活动的报名名单和现场记录。学生身份及其他活动权限保留</p>
-      <label>移除原因<input v-model="reason" required maxlength="2000" :disabled="saving" /></label>
-      <p v-if="failure" role="alert">{{ failure }}</p>
-      <div class="actions">
-        <button type="button" :disabled="saving" @click="dialog?.close()">取消</button>
-        <button class="confirm" :disabled="paused || saving || !reason.trim()">{{ saving ? '正在移除…' : '确认移除' }}</button>
-      </div>
-    </form>
-  </dialog>
+  <ConfirmAction ref="dialog" title="移除协作者" confirm-label="确认移除" busy-label="正在移除…"
+    :description="`从「${activity.title}」移除 ${selected?.display_name ?? ''}${selected?.student_no ? '（' + selected.student_no + '）' : ''}？移除后，对方将失去本活动的管理权限。`"
+    :busy="saving" :disabled="paused || !canManage || !reason.trim()" :discard-changes="!!reason" :error="failure" @confirm="remove">
+    <label>移除原因<input v-model="reason" required maxlength="2000" :disabled="saving" /></label>
+  </ConfirmAction>
 </template>
 
 <style scoped>
 .remove { color:var(--danger); }
-dialog { max-width:min(28rem, 90vw); border:1px solid var(--line); border-radius:var(--radius); padding:20px; }
-dialog::backdrop { background:#17243a55; }
-h3 { margin-top:0; }
 label { display:grid; gap:6px; }
-.actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
-.confirm { background:var(--danger); color:white; }
 </style>

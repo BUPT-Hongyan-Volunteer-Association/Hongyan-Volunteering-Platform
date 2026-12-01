@@ -6,6 +6,8 @@ import {
   type Incident,
 } from '@hongyan/contracts';
 import EvidenceFiles from './EvidenceFiles.vue';
+import ConfirmAction from './ConfirmAction.vue';
+import DiscardFormButton from './DiscardFormButton.vue';
 import IncidentEvidencePublication from './IncidentEvidencePublication.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
@@ -68,9 +70,9 @@ const command = createCommand();
 watch(selected, () => { reason.value = ''; studentSummary.value = ''; problem.value = ''; command.confirmed(); }, { flush: 'sync' });
 watch([status, studentId, incidentId, page], () => { selected.value = undefined; publication.value = ''; result.value = ''; });
 watch(data, (rows) => {
-  if (selected.value && rows && !rows.items.some(row => row.id === selected.value?.id && row.version === selected.value.version)) {
+  if (selected.value && !rows?.items.some(row => row.id === selected.value?.id && row.version === selected.value.version)) {
     selected.value = undefined;
-    problem.value = '记录已更新，请重新核对';
+    if (rows) problem.value = '记录已更新，请重新核对';
   }
 });
 function verify() {
@@ -162,22 +164,29 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
         </div>
         <IncidentEvidencePublication v-if="mode === 'admin' && publication === row.id" :key="row.id + ':' + row.version" :incident="row"
           @done="closePublication(true)" @cancel="closePublication()" @refresh="closePublication(false, $event)" />
-        <fieldset v-if="selected?.id === row.id" :disabled="busy || loading">
-          <legend>{{ row.status === 'pending' ? '核实意见' : '撤销已确认异常' }}</legend>
+        <fieldset v-if="selected?.id === row.id && row.status === 'pending'" :disabled="busy || loading">
+          <legend>核实意见</legend>
           <label>异常处理原因<textarea v-model="reason" rows="2" maxlength="2000" /></label>
-          <label v-if="row.status === 'pending'">给学生的核实说明（选填）
+          <label>给学生的核实说明（选填）
             <textarea v-model="studentSummary" rows="2" maxlength="2000" placeholder="确认属实后向当事人展示，请仅填写本人可见的事实" />
           </label>
           <div class="page-actions">
-            <button v-if="row.status === 'pending'" class="primary" :disabled="!reason.trim()" @click="decide('confirmed')">确认属实</button>
-            <button v-if="row.status === 'pending'" :disabled="!reason.trim()" @click="decide('rejected')">判定不成立</button>
-            <button v-if="row.status === 'confirmed'" class="primary" :disabled="!reason.trim()" @click="decide('revoked')">确认撤销异常</button>
-            <button @click="selected = undefined">取消</button>
+            <button class="primary" :disabled="!reason.trim()" @click="decide('confirmed')">确认属实</button>
+            <button :disabled="!reason.trim()" @click="decide('rejected')">判定不成立</button>
+            <DiscardFormButton :dirty="Boolean(reason || studentSummary)" :disabled="busy || loading" @discard="selected = undefined" />
           </div>
         </fieldset>
+        <ConfirmAction v-if="mode === 'admin' && selected?.id === row.id && row.status === 'confirmed'" auto-open
+          title="撤销已确认异常" description="确认后，这条异常记录将标记为已撤销，并保存撤销原因。"
+          confirm-label="确认撤销异常" :disabled="loading || !reason.trim()" :busy="busy" :discard-changes="Boolean(reason)" :error="problem"
+          @close="selected = undefined" @confirm="decide('revoked')">
+          <p>{{ row.student_name ?? row.student_no }} · {{ row.activity_title }} · {{ row.service_date }}</p>
+          <p>{{ row.facts }}</p>
+          <label class="revoke-reason">撤销原因<textarea v-model="reason" rows="2" maxlength="2000" required :disabled="busy || loading" /></label>
+        </ConfirmAction>
       </li>
     </ul>
-    <p v-if="problem" role="alert">{{ problem }}</p>
+    <p v-if="problem && selected?.status !== 'confirmed'" role="alert">{{ problem }}</p>
     <Pager v-if="data && data.total > data.page_size" :page="page" :size="data.page_size" :total="data.total" @change="page = $event" />
   </section>
 </template>
@@ -189,6 +198,7 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
 .incident-rows fieldset { min-width: 0; border: 1px solid var(--line); padding: 12px; }
 .incident-rows textarea { width: 100%; }
 .incident-rows label { display: grid; gap: 6px; margin-bottom: 12px; }
+.revoke-reason { display: grid; gap: 6px; }
 .incident-rows small { color: var(--muted); }
 .rules { margin-block: 16px; background: var(--surface); padding: 12px 16px; }
 .rules h3, .rules p { margin: 4px 0; }

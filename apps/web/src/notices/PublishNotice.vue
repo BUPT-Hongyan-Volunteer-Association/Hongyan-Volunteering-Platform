@@ -3,6 +3,7 @@ import { peopleHandoff } from '../registrations/people-handoff';
 import { inject, computed, onScopeDispose, ref, watch } from 'vue';
 import { ApiError, createCommand, publishNotice, type Notice, type NoticeInput } from '@hongyan/contracts';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
+import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import { message, noAccess } from '@hongyan/ui/usePageRead';
 import AttendanceRoster from '../attendance/AttendanceRoster.vue';
 
@@ -17,16 +18,19 @@ const sending = ref(false), error = ref('');
 const heading = computed(() => props.gathering ? (props.source ? '更新当前集合信息' : '发布集合信息') : '发布通知');
 const conflictedSource = ref<string>();
 const stale = computed(() => conflictedSource.value !== undefined && conflictedSource.value === (props.source?.id ?? ''));
-let initialized = false;
+const initialSource = ref<Notice | null>();
 watch(() => props.source, source => {
-  if (!props.gathering || initialized || source === undefined) return;
-  initialized = true;
+  if (!props.gathering || initialSource.value !== undefined || source === undefined) return;
+  initialSource.value = source;
   if (source) {
     title.value = source.title;
     body.value = source.body;
     requiresAck.value = source.requires_ack;
   }
 }, { immediate: true });
+const dirty = computed(() => title.value !== (initialSource.value?.title ?? '') ||
+  body.value !== (initialSource.value?.body ?? '') || requiresAck.value !== (initialSource.value?.requires_ack ?? true) ||
+  mode.value !== 'accepted' || students.value.length > 0);
 const command = createCommand();
 let active = true;
 onScopeDispose(() => { active = false; });
@@ -92,7 +96,7 @@ async function submit() {
       <label class="ack-option"><input type="checkbox" v-model="requiresAck" />需要学生确认</label>
       <div class="page-actions">
         <button class="primary" :disabled="stale || !title.trim() || !body.trim() || (mode === 'selected' && !students.length)">发布</button>
-        <button type="button" @click="$emit('cancel')">取消</button>
+        <DiscardFormButton :dirty="dirty" :disabled="sending || writesPaused" @discard="emit('cancel')" />
       </div>
     </fieldset>
     <p v-if="error && (conflictedSource === undefined || stale)" role="alert">

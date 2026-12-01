@@ -36,7 +36,7 @@ export async function closeActivity(tx: Tx, row: LoadedActivity, actorId: string
   checkVersion(row.version, action.expected_version);
   const reason = 'reason' in action ? (action as ReasonAction).reason.trim() : '活动已结束';
   if (!reason) invalid('reason', '请填写取消原因');
-  if (cancel ? !['draft', 'pending_review', 'published'].includes(row.status) : row.status !== 'published')
+  if (row.status !== 'published' && !(cancel && row.status === 'pending_review'))
     wrongState();
 
   const now = new Date();
@@ -82,7 +82,7 @@ export async function closeActivity(tx: Tx, row: LoadedActivity, actorId: string
     after: { status, version: updated.version, cancelled_review_id: pending?.id },
   });
   await tx.$queryRaw`SELECT pg_notify('registration_changed', ${row.id})::text`;
-  // 终态展示获批快照，首次送审或草稿取消时展示刚关闭的工作快照。
+  // 终态展示获批快照，首次送审被取消时展示刚关闭的工作快照。
   const snapshot = published ?? (closeWorking ? { ...working, revision_state: 'cancelled' } : working);
   return project({ ...row, ...updated, revisions: [snapshot], reviews: [] }, 'working', now);
 }

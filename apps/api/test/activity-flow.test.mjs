@@ -68,6 +68,14 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal(create.status, 201);
     const url = '/organizer/activities/' + create.data.id;
     const remove = (client, expected_version, key) => client.write('DELETE', url, {expected_version}, key);
+    const cancel = (client, expected_version) => client.write('POST', url + '/cancel', { expected_version, reason: '取消测试' });
+    for (const client of [owner, teacher]) {
+      const rejected = await cancel(client, create.data.version);
+      assert.equal(rejected.status, 409);
+      assert.equal(rejected.code, 'invalid_state');
+    }
+    assert.equal(await db.auditEvent.count({ where: { resource_id: create.data.id, action: 'cancel_activity' } }), 0);
+    assert.equal(await db.notificationEvent.count({ where: { event_key: 'activity_cancelled:' + create.data.id } }), 0);
     const collaborator = await db.account.findUniqueOrThrow({where:{username:'0000000003'}});
     await db.activityMember.create({data:{activity_id:create.data.id, account_id:collaborator.id, member_role:'collaborator'}});
     assert.equal((await remove(other, create.data.version)).status, 404);
@@ -79,6 +87,7 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal((await remove(owner, pending.activity.version)).status, 409);
     assert.equal((await decide(sent.data, 'rejected', '请重新核对')).status, 200);
     const draft = (await owner.request(url)).data.activity;
+    assert.equal((await cancel(owner, draft.version)).code, 'invalid_state');
     const key = randomUUID();
     const [one,two] = await Promise.all([remove(owner,draft.version,key),remove(owner,draft.version,key)]);
     assert.equal(one.status, 200);
