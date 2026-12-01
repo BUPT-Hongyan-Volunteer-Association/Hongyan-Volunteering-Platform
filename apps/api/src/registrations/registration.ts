@@ -182,24 +182,18 @@ export function canDecide(
   return activityStatus === 'published' && end !== undefined && now < end;
 }
 
-export function canRequest(
-  kind: 'exit' | 'restoration',
-  activityStatus: string,
-  status: string,
-  approved: ActivityPublicationContent | undefined,
-  itemId?: string,
-) {
-  if (activityStatus !== 'published') return false;
-  const item = itemTime(approved, itemId);
-  if (kind === 'restoration')
-    return (
-      status === 'exited' &&
-      (approved?.registration_mode === 'batch'
-        ? canDecide(activityStatus, approved) && (!item?.ends_at || Date.now() < Date.parse(item.ends_at))
-        : canRecruit(approved))
-    );
-  const start = item?.starts_at;
-  return status === 'accepted' && (start ? Date.now() < Date.parse(start) : canRecruit(approved, true));
+export function createRequestCheck(activityStatus: string, approved: ActivityPublicationContent | undefined, now = new Date()) {
+  const time = now.getTime();
+  let exitOpen: boolean | undefined, restorationOpen: boolean | undefined;
+  return (kind: 'exit' | 'restoration', status: string, itemId?: string) => {
+    if (activityStatus !== 'published' || status !== (kind === 'exit' ? 'accepted' : 'exited')) return false;
+    const item = itemTime(approved, itemId);
+    if (kind === 'exit')
+      return item?.starts_at ? time < Date.parse(item.starts_at) : (exitOpen ??= canRecruit(approved, true, now));
+    restorationOpen ??= approved?.registration_mode === 'batch'
+      ? canDecide(activityStatus, approved, time) : canRecruit(approved, false, now);
+    return restorationOpen && (!item?.ends_at || time < Date.parse(item.ends_at));
+  };
 }
 
 export async function apply(

@@ -27,7 +27,7 @@ import { validate } from '../validation.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
 import { denied, envelope, invalid, invisible } from '../http.js';
-import { canRequest, canWithdraw, canDecide, decideBatch, apply, registrationView, includeResponse, rosterOrderBy, rosterWhere } from './registration.js';
+import { createRequestCheck, canWithdraw, canDecide, decideBatch, apply, registrationView, includeResponse, rosterOrderBy, rosterWhere } from './registration.js';
 
 const zeroCounts: RosterStatusCounts = {
   submitted: 0,
@@ -91,11 +91,10 @@ export class RegistrationController {
                 include: { ...(q.id && includeResponse), activity: { select: { published_revision: true, status: true } }, exit_requests: { where: { status: 'pending' }, select: { id: true, kind: true } } },
               })
             : [];
-        const versions = rows.flatMap((r) =>
-          r.activity.published_revision === null
-            ? []
-            : [{ activity_id: r.activity_id, revision: r.activity.published_revision }],
-        );
+        const activities = new Map(rows.map(r => [r.activity_id, r.activity]));
+        const versions = [...activities].flatMap(([activity_id, { published_revision }]) =>
+          published_revision === null ? [] : [{ activity_id, revision: published_revision }]);
+        const now = new Date();
         const approvals = new Map(
           (versions.length
             ? await tx.activityRevision.findMany({
@@ -103,21 +102,27 @@ export class RegistrationController {
                 select: { activity_id: true, content: true },
               })
             : []
-          ).map((r) => [r.activity_id, r.content as unknown as ActivityPublicationContent]),
+          ).map(r => {
+            const content = r.content as unknown as ActivityPublicationContent;
+            return [r.activity_id, { title: content.title,
+              check: createRequestCheck(activities.get(r.activity_id)!.status, content, now) }];
+          }),
         );
         return envelope({
           page,
           page_size,
           total,
-          items: rows.map((r) => ({
-            ...registrationView(r),
-            activity_title: approvals.get(r.activity_id)?.title,
-            activity_status: r.activity.status,
-            can_withdraw: canWithdraw(r.activity.status, r.status),
-            can_request_exit: !r.exit_requests.length && canRequest('exit', r.activity.status, r.status, approvals.get(r.activity_id), r.item_id),
-            can_request_restoration: !r.exit_requests.length && canRequest('restoration', r.activity.status, r.status, approvals.get(r.activity_id), r.item_id),
-            ...(r.exit_requests[0] && { [r.exit_requests[0].kind === 'exit' ? 'pending_exit_request_id' : 'pending_restoration_request_id']: r.exit_requests[0].id }),
-          })),
+          items: rows.map(r => {
+            const approved = approvals.get(r.activity_id);
+            const pending = r.exit_requests[0];
+            const check = pending ? undefined : approved?.check;
+            return { ...registrationView(r), activity_title: approved?.title, activity_status: r.activity.status,
+              can_withdraw: canWithdraw(r.activity.status, r.status),
+              can_request_exit: check?.('exit', r.status, r.item_id) ?? false,
+              can_request_restoration: check?.('restoration', r.status, r.item_id) ?? false,
+              ...(pending && { [pending.kind === 'exit' ? 'pending_exit_request_id' : 'pending_restoration_request_id']: pending.id }),
+            };
+          }),
         });
       },
       { isolationLevel: 'RepeatableRead' },

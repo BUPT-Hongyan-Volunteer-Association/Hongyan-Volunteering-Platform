@@ -12,7 +12,7 @@ import type { ExitRequest, Registration } from '../generated/prisma/client.js';
 import {
   approvedContent,
   canWithdraw,
-  canRequest,
+  createRequestCheck,
   enabledStudents,
   hasAcceptedRegistration,
   queueGathering,
@@ -82,7 +82,8 @@ export class RecruitmentRequests {
         });
         if (!r) invisible();
         checkVersion(r.version, input.expected_registration_version);
-        if (!canRequest(kind, activity!.status, r.status, approvedContent(activity!), r.item_id)) wrongState();
+        const check = createRequestCheck(activity!.status, approvedContent(activity!));
+        if (!check(kind, r.status, r.item_id)) wrongState();
         if (await tx.exitRequest.findFirst({ where: { registration_id: r.id, status: 'pending' } }))
           throw new BusinessError(409, 'invalid_state', '已有申请待处理');
         const q = await tx.exitRequest.create({
@@ -171,7 +172,9 @@ export class RecruitmentRequests {
           if (r.status !== (kind === 'exit' ? 'accepted' : 'exited')) wrongState();
           if (kind === 'restoration') {
             const approved = approvedContent(activity!);
-            if (!(await enabledStudents(tx, [r.student_id])).size || !canRequest('restoration',activity!.status,r.status,approved,r.item_id)) wrongState();
+            const enabled = await enabledStudents(tx, [r.student_id]);
+            const check = createRequestCheck(activity!.status, approved);
+            if (!enabled.size || !check('restoration', r.status, r.item_id)) wrongState();
             await checkCapacity(tx,r.activity_id,approved!,[{item_id:r.item_id,id:r.id,status:'accepted',previous:'exited'}]);
             await checkReactivation(tx,r.activity_id,approved!,[r]);
           }
