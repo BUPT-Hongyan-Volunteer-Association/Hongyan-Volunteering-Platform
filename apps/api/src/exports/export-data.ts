@@ -46,13 +46,9 @@ const beijing = new Intl.DateTimeFormat('en-CA', {
   hourCycle: 'h23',
 });
 
-function dateText(value: Date) {
-  const parts = Object.fromEntries(beijing.formatToParts(value).map((part) => [part.type, part.value]));
-  return parts.year + '-' + parts.month + '-' + parts.day;
-}
 function dateTimeText(value: Date) {
   const parts = Object.fromEntries(beijing.formatToParts(value).map((part) => [part.type, part.value]));
-  return dateText(value) + ' ' + parts.hour + ':' + parts.minute;
+  return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
 }
 function compact<T extends Record<string, unknown>>(value: T) {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
@@ -198,7 +194,7 @@ export interface ExportContent {
 }
 
 function workbookDate() {
-  return dateText(new Date());
+  return dateTimeText(new Date()).slice(0, 10);
 }
 
 const chunkSize = 500;
