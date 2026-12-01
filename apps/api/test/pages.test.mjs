@@ -599,6 +599,36 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       assert.equal((await db.registration.findUniqueOrThrow({ where: { id: registration.id } })).status, 'accepted');
     });
 
+    await t.test('角标读取卡住后下一轮恢复，迟到的旧计数不能覆盖', async () => {
+      const page = await student.context().newPage();
+      try {
+        await page.clock.install();
+        await page.addInitScript(() => {
+          const fetch = window.fetch.bind(window);
+          let reads = 0;
+          window.fetch = async (input, init) => {
+            const response = await fetch(input, init);
+            const url = new URL(response.url);
+            if (!response.ok || !url.pathname.endsWith('/me/notices') || url.searchParams.get('page_size') !== '1') return response;
+            const body = await response.json();
+            body.data.inbox_counts.attention = ++reads;
+            // 已经收到旧响应，故意延迟交付给组件，模拟取消后仍迟到的结果。
+            if (reads === 1) await new Promise(resolve => { window.finishOldBadge = resolve; });
+            return Response.json(body);
+          };
+        });
+        await page.goto(web);
+        await page.waitForFunction(() => typeof window.finishOldBadge === 'function');
+        await page.clock.fastForward(31_000);
+        await page.clock.fastForward(30_000);
+        const latest = page.locator('.notice-badge').getByText('2', { exact: true });
+        await visible(latest);
+        await page.evaluate(() => window.finishOldBadge());
+        await settleRender(page);
+        assert.equal(await latest.count(), 1);
+      } finally { await page.close(); }
+    });
+
     await t.test('发布活动通知，收件箱去重提醒与筛选切换', async () => {
       await helper.clock.install();
       await helper.goto(web + '/notices');

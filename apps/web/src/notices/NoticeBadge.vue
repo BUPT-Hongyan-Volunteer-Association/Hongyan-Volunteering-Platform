@@ -20,6 +20,7 @@ async function refresh(event?: Event) {
   request?.abort();
   const current = new AbortController();
   request = current;
+  const deadline = window.setTimeout(() => current.abort(), 30_000);
   try {
     const { data } = await listMyNotices({
       query: { page_size: 1, with_counts: true }, cache: 'no-store',
@@ -37,6 +38,7 @@ async function refresh(event?: Event) {
       window.dispatchEvent(new Event('hongyan-inbox-denied'));
     }
   } finally {
+    window.clearTimeout(deadline);
     if (request === current) request = undefined;
   }
 }
