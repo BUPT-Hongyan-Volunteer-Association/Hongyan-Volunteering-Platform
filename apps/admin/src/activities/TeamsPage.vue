@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listManagedActivities } from '@hongyan/contracts';
-import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { pageCount, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -20,7 +20,7 @@ const { data: result, error, refresh: load } = usePageRead(() => route.fullPath,
 });
 watch(result, rows => {
   if (!rows) return;
-  const last = Math.max(1, Math.ceil(rows.total / rows.page_size));
+  const last = pageCount(rows);
   if (rows.page > last) changePage(last);
 });
 function search(pending = pendingOnly.value) {

@@ -8,7 +8,7 @@ import {
 import Pager from '@hongyan/ui/Pager.vue';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
+import { pageCount, message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 import { requestKinds, requestStates, type RequestKind } from './labels';
 
 const props = defineProps<{ registration: Registration; writesPaused?: boolean }>();
@@ -41,7 +41,7 @@ const { data: queue, loading, error: readError, refresh: reload, clear } = usePa
 );
 watch(queue, result => {
   if (!result) return;
-  page.value = Math.min(page.value, Math.max(1, Math.ceil(result.total / result.page_size)));
+  page.value = Math.min(page.value, pageCount(result));
   conflict.value = false;
 });
 const paused = computed(() => props.writesPaused || loading.value || busy.value || conflict.value || !queue.value);

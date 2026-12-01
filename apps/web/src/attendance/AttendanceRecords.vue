@@ -20,7 +20,7 @@ import Pager from '@hongyan/ui/Pager.vue';
 import RecordTable from '@hongyan/ui/RecordTable.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import type { TableRecord } from '@hongyan/ui/records';
-import { message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
+import { pageCount, message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 import AttendanceRoster from './AttendanceRoster.vue';
 
 const props = defineProps<{ writesPaused: boolean }>();
@@ -60,7 +60,7 @@ const { data: result, error: readError, refresh, clear } = usePageRead(listQuery
 watch(result, (data) => {
   if (!data) return;
   accessLost.value = false;
-  const last = Math.max(1, Math.ceil(data.total / data.page_size));
+  const last = pageCount(data);
   if (data.page > last) listQuery.value = { ...listQuery.value, page: last };
 });
 watch(() => status.value === 'unregistered_participation', () => { selected.value = []; });

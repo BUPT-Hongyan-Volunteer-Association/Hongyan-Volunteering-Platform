@@ -5,7 +5,7 @@ import { ApiError, createCommand, deleteActivityDraft, listManagedActivities, ty
 import { useRoute, useRouter } from 'vue-router';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { activityPrimaryStatus } from '@hongyan/ui/activityDisplay';
-import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { pageCount, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -50,7 +50,7 @@ function refreshVisible() {
 }
 watch(data, (rows, _previous, cleanup) => {
   if (!rows) return;
-  const lastPage = Math.max(1, Math.ceil(rows.total / rows.page_size));
+  const lastPage = pageCount(rows);
   if (page.value > lastPage) {
     void router.replace({ query: { ...route.query, page: lastPage > 1 ? lastPage : undefined } });
     return;

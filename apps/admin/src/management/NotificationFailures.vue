@@ -7,7 +7,7 @@ import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { message, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { pageCount, message, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(), router = useRouter();
 const labels = { failed: '投递失败', pending: '等待投递', running: '投递中', delivered: '已投递', superseded: '已被替代' };
@@ -26,7 +26,7 @@ const { data: event, loading: detailLoading, error: detailError, refresh: read }
   : undefined);
 watch(queue, data => {
   if (!data || id.value || data.page <= 1 || data.items.length) return;
-  const last = Math.max(1, Math.ceil(data.total / data.page_size));
+  const last = pageCount(data);
   void router.replace({ query: { ...route.query, page: last > 1 ? last : undefined } });
 });
 const reason = ref(''), feedback = ref(''), problem = ref(''), saving = ref(false), heading = ref<HTMLElement>();
