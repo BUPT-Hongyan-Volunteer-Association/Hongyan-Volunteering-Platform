@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { router, studentNav, managedNav } from './router';
 import { computed, provide, shallowRef } from 'vue';
+import { formLeaveKey, type ConfirmFormLeave } from './formLeave';
 import { inboxCountsKey } from './notices/inbox';
 import { useRoute } from 'vue-router';
 import type { Profile } from '@hongyan/contracts';
@@ -12,6 +13,11 @@ import BrandName from '@hongyan/ui/BrandName.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 
 provide(inboxCountsKey, shallowRef());
+const confirmFormLeave = shallowRef<ConfirmFormLeave>();
+provide(formLeaveKey, confirmFormLeave);
+async function requestLogout(logout: () => void) {
+  if (!confirmFormLeave.value || await confirmFormLeave.value()) logout();
+}
 const route = useRoute();
 const canManage = (profile: Profile) => profile.roles.includes('organizer');
 const isCurrent = (to: string) => route.meta.nav === to;
@@ -82,7 +88,7 @@ const crumb = computed(() => route.meta.title);
             ><UiIcon name="ArrowRight" /><strong>{{ crumb }}</strong>
           </div>
           <div class="mobile-brand"><BrandName /></div>
-          <AccountIdentity :name="profile.display_name" :busy="busy" @logout="logout" />
+          <AccountIdentity :name="profile.display_name" :busy="busy" @logout="requestLogout(logout)" />
         </header>
         <main class="shell-content">
           <nav v-if="canManage(profile) && $route.meta.organizer" class="section-nav mobile-managed-nav" aria-label="管理页面">

@@ -3316,6 +3316,10 @@ paths:
       - student
       - organizer
       parameters:
+      - name: source_id
+        in: query
+        description: 限定本人台账的原始或撤销来源批次、修复组。
+        schema: {type: string, format: uuid}
       - name: record_id
         in: query
         description: 仅定位本范围内的指定台账记录，历史记录须同时请求 include_history。
@@ -4313,6 +4317,14 @@ paths:
       - student
       - organizer
       parameters:
+      - name: incident_id
+        in: query
+        description: 精确定位一项本人可见的异常。
+        schema: {type: string, format: uuid}
+      - name: source_batch_id
+        in: query
+        description: 仅定位该来源批次内本人已确认或撤销的异常。
+        schema: {type: string, format: uuid}
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
       responses:
@@ -8576,6 +8588,20 @@ components:
         activity_id:
           type: string
           format: uuid
+        activity_scope:
+          type: string
+          enum: [public, mine]
+          description: 本人通知详情可进入的活动范围，活动不可见时省略。
+        result_targets:
+          type: array
+          description: 本人通知所关联的台账来源、反馈或异常记录，目标页另行复核本人权限。
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, id]
+            properties:
+              kind: {type: string, enum: [hours, appeal, incident, incident_batch]}
+              id: {type: string, format: uuid}
         title:
           type: string
         body:
@@ -10328,6 +10354,9 @@ components:
     notice_page:
       type: object
       properties:
+        filter_activity_title:
+          type: string
+          description: 按活动过滤且本人拥有该活动通知时返回获批活动名称。
         inbox_counts:
           type: object
           description: 本人通知列表请求 with_counts 时返回，计数覆盖整个筛选范围。

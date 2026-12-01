@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FormLeaveGuard from '../FormLeaveGuard.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
@@ -144,6 +145,23 @@ function rebaseExceptions(latest: ActivityRevision['content']['schedule']) {
     else delete exceptionEdits.value[key];
   }
 }
+const accessDenied = ref(false);
+function revokeEditor() {
+  accessDenied.value = true;
+  serial++;
+  imageRequest++;
+  imageLoading.value = false;
+  detail.value = restore.value = undefined;
+  base.value = form.value = {};
+  contactRows.value = [''];
+  recruitment.value = recruitmentValues();
+  reason.value = '';
+  unresolved.value = [];
+  exceptionEdits.value = displacedExceptions.value = {};
+  fieldErrors.value = {};
+  emit('denied');
+  if (!id.value) window.dispatchEvent(new Event('hongyan-roles-changed'));
+}
 const imageLoading = ref(false);
 let imageRequest = 0;
 const options = [
@@ -237,7 +255,7 @@ async function load(preserve = false, snapshot?: ManagedActivityDetail) {
       if (preserve && detail.value && !noAccess(e)) conflict.value = true;
       else detail.value = undefined;
       readError.value = e instanceof Error ? e.message : '读取失败';
-      if (noAccess(e)) emit('denied');
+      if (noAccess(e)) revokeEditor();
     }
   } finally {
     if (n === serial) loading.value = false;
@@ -281,6 +299,7 @@ function payload(partial: boolean) {
   return patch;
 }
 const command = createCommand();
+const savedNew = ref(false);
 const withdrawDialog = ref<InstanceType<typeof ConfirmAction>>();
 const withdrawDisabled = computed(() => !pending.value || props.writesPaused || busy.value
   || versionUnavailable.value || conflict.value || !reason.value.trim());
@@ -316,6 +335,7 @@ async function run(action: 'save' | 'submit' | 'withdraw') {
         throwOnError: true,
       });
       nextId = result.data.data.id;
+      savedNew.value = true;
     } else {
       const d = detail.value!;
       if (action === 'save') {
@@ -351,7 +371,7 @@ async function run(action: 'save' | 'submit' | 'withdraw') {
   } catch (e) {
     if (mounted && id.value === target) {
       report(e);
-      if (target && noAccess(e)) emit('denied');
+      if (noAccess(e)) revokeEditor();
       if (Object.keys(fieldErrors.value).length) {
         await nextTick();
         // The fieldset becomes interactive when the request finishes.
@@ -377,7 +397,7 @@ async function run(action: 'save' | 'submit' | 'withdraw') {
     text: { save: '草稿已保存', submit: '已送审，内容已冻结', withdraw: '已撤回' }[action],
   };
   if (nextId !== target)
-    await router.replace({ path: '/managed/' + nextId + '/edit', state: { savedDraftId: nextId } });
+    await router.replace({ path: '/managed/' + nextId + '/edit', query: route.query, state: { savedDraftId: nextId } });
   else await load();
 }
 watch(
@@ -388,6 +408,8 @@ watch(
       confirmation.value = { id: id.value, text: '草稿已保存' };
       window.history.replaceState({ ...window.history.state, savedDraftId: null }, '');
     }
+    accessDenied.value = false;
+    savedNew.value = false;
     imageRequest++;
     imageLoading.value = false;
     detail.value = undefined;
@@ -423,6 +445,8 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
 </script>
 
 <template>
+  <FormLeaveGuard v-if="!accessDenied && (!id || detail)" :dirty="!savedNew && (dirty || imageLoading || !!reason.trim())"
+    :submitting="busy && !savedNew" :changes-form="(to, from) => to.path !== from.path" />
   <RouterLink v-if="!id" class="back-link" to="/managed"
     ><UiIcon name="ArrowLeft" />返回活动管理</RouterLink
   >
@@ -431,12 +455,13 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
   </div>
   <p v-if="loading && !detail" role="status">正在读取…</p>
   <p v-if="confirmation?.id === id" role="status" class="notice">{{ confirmation.text }}</p>
-  <p v-if="readError" role="alert">最新版本读取失败：{{ readError }}</p>
+  <p v-if="accessDenied" role="alert">当前账号无法编辑此活动</p>
+  <p v-else-if="readError" role="alert">最新版本读取失败：{{ readError }}</p>
   <p v-if="message" role="status" class="notice">{{ message }}</p>
   <button v-if="conflict || (id && !detail && !loading)" @click="load(conflict)">
     <UiIcon name="Refresh" />刷新版本并复核
   </button>
-  <template v-if="!id || detail">
+  <template v-if="!accessDenied && (!id || detail)">
     <div v-if="detail" class="version-strip">
       <p>
         <span class="state-chip">工作版本 {{ detail.working_snapshot.revision }}</span>
@@ -653,7 +678,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
         <p>撤回原因 · {{ reason }}</p>
       </ConfirmAction>
     </div>
-    <ActivityHistory v-if="detail" :id="detail.activity.id" :key="detail.activity.id + detail.activity.version" @denied="emit('denied')" />
+    <ActivityHistory v-if="detail" :id="detail.activity.id" :key="detail.activity.id + detail.activity.version" @denied="revokeEditor" />
   </template>
 </template>
 <style scoped>

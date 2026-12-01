@@ -117,7 +117,7 @@ const {
       window.dispatchEvent(new Event('hongyan-notice-updated'));
       if (!signal.aborted) {
         readCommand.confirmed();
-        notice = read.data.data;
+        notice = { ...notice, ...read.data.data };
       }
     } catch (e) {
       if (!signal.aborted) {
@@ -212,6 +212,10 @@ onUnmounted(() => {
     <RecordWorkspace :selected="!!item">
       <template #list>
         <div class="inbox-tools">
+          <div v-if="activity" class="page-actions">
+            <span>仅看{{ listing?.filter_activity_title ? '「' + listing.filter_activity_title + '」的通知' : '此活动的通知' }}</span>
+            <RouterLink class="button compact" :to="{ path: '/notices', query: { ...route.query, activity_id: undefined, page: undefined } }">查看所有活动通知</RouterLink>
+          </div>
           <nav class="section-nav" aria-label="通知筛选">
             <RouterLink
               v-for="scope in scopes"
@@ -327,16 +331,26 @@ onUnmounted(() => {
             >
               确认收到
             </button>
-            <RouterLink
+            <RouterLink v-if="selected.activity_scope"
               class="button"
               :to="{
+                query: { scope: selected.activity_scope === 'mine' ? 'mine' : undefined },
                 path: '/activities/' + selected.activity_id,
                 state: { noticeReturn: route.fullPath },
               }"
               >查看活动详情</RouterLink
             >
-            <RouterLink v-if="selected.notice_kind === 'hours_result' || selected.notice_kind === 'appeal_result'"
-              class="button" to="/mine/feedback">查看本人记录与反馈</RouterLink>
+            <RouterLink v-for="target in selected.result_targets" :key="target.kind" class="button"
+              :to="target.kind === 'appeal' ? '/mine/feedback/' + target.id
+                : target.kind === 'hours' ? { path: '/mine/hours', query: { source_id: target.id, include_history: 'true' } }
+                  : { path: '/mine/feedback', query: target.kind === 'incident' ? { incident_id: target.id } : { source_batch_id: target.id } }">
+              {{ target.kind === 'appeal' ? '查看这条反馈' : target.kind === 'hours' ? '查看本次时长记录' : '查看相关异常记录' }}
+            </RouterLink>
+            <template v-if="!selected.result_targets?.length">
+              <RouterLink v-if="selected.notice_kind === 'hours_result'" class="button" to="/mine/hours">查看我的时长</RouterLink>
+              <RouterLink v-if="selected.notice_kind === 'appeal_result' || selected.notice_kind === 'hours_result'"
+                class="button" to="/mine/feedback">查看本人记录与反馈</RouterLink>
+            </template>
             <button v-if="!selected.read_at" :disabled="busy" @click="refreshDetail()">
               标记已读
             </button>

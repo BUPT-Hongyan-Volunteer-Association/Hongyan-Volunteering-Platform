@@ -100,7 +100,11 @@ export class HourIncidentsController {
 
   @Get('me/incidents')
   mine(@Req() req: SessionRequest, @Query() query: Record<string, string>) {
-    return this.page(query, { student_id: studentId(req.actor), status: { in: ['confirmed', 'revoked'] } }, 'own');
+    const id = studentId(req.actor);
+    for (const field of ['incident_id', 'source_batch_id'])
+      if (query[field] !== undefined && !uuid.test(query[field])) invalid(field, '标识无效');
+    return this.page(query, { student_id: id, id: query.incident_id, source_batch_id: query.source_batch_id,
+      status: { in: ['confirmed', 'revoked'] } }, 'own');
   }
 
   @Get('me/eligibility')

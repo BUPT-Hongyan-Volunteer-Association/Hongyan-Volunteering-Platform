@@ -41,6 +41,15 @@ const { data: pendingNotices } = usePageRead(
       })).data.data.total
     : 0,
 );
+const serviceTimes = computed(() => {
+  const schedule = props.activity.schedule;
+  if (schedule?.schedule_type === 'continuous') return [registrationItemLabel(schedule)];
+  if (schedule?.schedule_type === 'custom') return schedule.slots.map(registrationItemLabel);
+  if (schedule?.schedule_type === 'weekly') return schedule.weekly_slots.map(slot =>
+    '每周' + '一二三四五六日'[slot.weekday - 1] + ' ' + slot.start_time + '–' +
+    (slot.end_day_offset ? '次日 ' : '') + slot.end_time);
+  return [];
+});
 const conditions: [keyof Activity, string, IconName][] = [
   ['meeting_point', '集合地点', 'Location'],
   ['transport_notes', '交通', 'Guide'],
@@ -79,6 +88,10 @@ const conditions: [keyof Activity, string, IconName][] = [
         <dl class="facts">
           <dt><UiIcon name="Calendar" />活动日期</dt>
           <dd>{{ serviceDateText(activity.schedule) }}</dd>
+          <template v-if="serviceTimes.length">
+            <dt>服务时段</dt>
+            <dd><span v-for="(time, i) in serviceTimes" :key="i" class="service-slot">{{ time }}</span><small>北京时间</small></dd>
+          </template>
           <dt><UiIcon name="User" />录取名额</dt>
           <dd>{{ activity.capacity }} 人</dd>
           <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} 人</dd>
@@ -150,6 +163,7 @@ const conditions: [keyof Activity, string, IconName][] = [
 </template>
 
 <style scoped>
+.service-slot { display: block; }
 .detail-top {
   display: flex;
   align-items: center;

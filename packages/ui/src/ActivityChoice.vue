@@ -5,6 +5,7 @@ import Pager from './Pager.vue';
 import { usePageRead } from './usePageRead';
 
 const props = defineProps<{ label: string; scope: 'appeal' | 'managed' | 'all'; disabled?: boolean; initialLabel?: string }>();
+const emit = defineEmits<{ denied: [] }>();
 const selected = defineModel<string>({ required: true });
 type Status = 'published' | 'completed' | 'cancelled' | 'archived';
 const query = ref(''), filter = ref({ term: '', page: 1, status: 'published' as Status });
@@ -18,7 +19,7 @@ const { data, loading, error, refresh } = usePageRead(
       ? await listMyAppealActivities({ ...options, query: { ...query, status } })
       : await listManagedActivities({ ...options, query: { ...query, scope: props.scope, revision_scope: 'published' } });
     return response.data.data;
-  },
+  }, () => emit('denied'),
 );
 const options = computed(() => {
   const items = data.value?.items ?? [];

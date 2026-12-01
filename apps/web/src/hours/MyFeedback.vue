@@ -1,20 +1,21 @@
 <script setup lang="ts">
 import { localDate } from '@hongyan/contracts/activity';
-import { computed, onScopeDispose, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
+import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
 import { ApiError, createAppeal, createCommand, type AppealInput } from '@hongyan/contracts';
 import ActivityChoice from '@hongyan/ui/ActivityChoice.vue';
 import EvidenceUpload from '@hongyan/ui/EvidenceUpload.vue';
-import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
-import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
+import FormLeaveGuard from '../FormLeaveGuard.vue';
 import HourAppeals from '@hongyan/ui/HourAppeals.vue';
 import HourIncidents from '@hongyan/ui/HourIncidents.vue';
-import { message } from '@hongyan/ui/usePageRead';
+import { message, noAccess } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(), router = useRouter();
 const linked = computed(() => typeof route.query.target === 'string' ? route.query.target : undefined);
+const incidentNotice = computed(() => !!(route.query.incident_id || route.query.source_batch_id));
 const type = computed(() => linked.value && route.query.kind === 'incident' ? 'incident' : linked.value ? 'hours' : 'missing_hours');
-const editing = computed(() => !route.params.item && (!!linked.value || route.query.new === '1'));
+const denied = ref(false);
+const editing = computed(() => !denied.value && !route.params.item && (!!linked.value || route.query.new === '1'));
 const description = ref(''), activity = ref(''), day = ref(''), hours = ref(''), error = ref(''), busy = ref(false), saved = ref(false);
 const evidence = ref<string[]>([]), evidencePending = ref(false);
 const dirty = computed(() => !!(description.value || activity.value || day.value || hours.value ||
@@ -22,13 +23,25 @@ const dirty = computed(() => !!(description.value || activity.value || day.value
 const today = localDate(Date.now());
 const command = createCommand();
 const appeals = ref<InstanceType<typeof HourAppeals>>();
-const pendingLeave = ref<InstanceType<typeof ConfirmAction>>();
+function changesForm(to: RouteLocationNormalized, from: RouteLocationNormalized) {
+  return to.path !== from.path || to.query.new !== from.query.new ||
+    to.query.target !== from.query.target || to.query.kind !== from.query.kind;
+}
 let formVersion = 0;
 onScopeDispose(() => { formVersion++; });
 watch([type, linked, editing], () => {
+  if (editing.value) saved.value = false;
   formVersion++; busy.value = false; evidence.value = []; evidencePending.value = false;
   description.value = ''; activity.value = ''; day.value = ''; hours.value = ''; error.value = ''; command.confirmed();
 });
+async function accessLost(text = '当前身份或记录已变化，请重新核对可办理的反馈。') {
+  denied.value = true;
+  window.dispatchEvent(new Event('hongyan-roles-changed'));
+  await nextTick();
+  await router.replace('/mine/feedback');
+  denied.value = false;
+  error.value = text;
+}
 async function submit() {
   if (!description.value.trim() || busy.value || evidencePending.value) return;
   const version = formVersion;
@@ -50,7 +63,8 @@ async function submit() {
     await appeals.value?.refresh(false);
   } catch (reason) {
     if (version !== formVersion) return;
-    error.value = message(reason);
+    if (noAccess(reason)) await accessLost(message(reason));
+    else error.value = message(reason);
     if (reason instanceof ApiError && reason.status !== undefined && reason.status < 500) command.confirmed();
   } finally { if (version === formVersion) busy.value = false; }
 }
@@ -59,8 +73,10 @@ async function submit() {
   <section class="reading-area feedback">
     <RouterLink class="back-link" to="/mine">返回我的</RouterLink>
     <h1>本人记录与反馈</h1>
+    <p v-if="error && !editing" role="alert">{{ error }}</p>
     <p v-if="saved" role="status">反馈已提交</p>
-    <div class="page-actions" v-if="!route.params.item && !editing">
+    <RouterLink v-if="incidentNotice" to="/mine/feedback">查看全部本人记录与反馈</RouterLink>
+    <div class="page-actions" v-if="!route.params.item && !editing && !incidentNotice">
       <RouterLink class="button primary" :to="{ path: '/mine/feedback', query: { new: '1' } }">提交漏记反馈</RouterLink>
       <RouterLink class="button compact" to="/mine/hours">查看我的时长</RouterLink>
     </div>
@@ -68,7 +84,7 @@ async function submit() {
       <h2>{{ type === 'missing_hours' ? '漏记反馈' : type === 'hours' ? '反馈这笔时长' : '异常申诉' }}</h2>
       <fieldset :disabled="busy">
         <template v-if="type === 'missing_hours'">
-          <ActivityChoice v-model="activity" label="服务活动" scope="appeal" />
+          <ActivityChoice v-model="activity" label="服务活动" scope="appeal" @denied="accessLost()" />
           <label>服务日期<input type="date" v-model="day" :max="today" required /></label>
           <label>申报时长（小时，选填）<input type="text" inputmode="decimal" v-model="hours" pattern="(0\.[1-9]|[1-9][0-9]{0,2}(\.[0-9])?)" /></label>
         </template>
@@ -78,19 +94,16 @@ async function submit() {
         </label>
         <EvidenceUpload v-model="evidence" purpose="appeal_evidence" label="反馈材料（选填）"
           :target-id="linked" :activity-id="linked ? undefined : activity" :disabled="busy || (!linked && !activity)"
-          @pending="evidencePending = $event" />
+          @pending="evidencePending = $event" @denied="accessLost()" />
       </fieldset>
       <div class="page-actions">
         <button type="submit" class="primary" :disabled="busy || evidencePending || !description.trim() || (!linked && (!activity || !day))">提交反馈</button>
-        <button v-if="busy" type="button" @click="pendingLeave?.showModal()">返回反馈列表</button>
-        <DiscardFormButton v-else :key="$route.fullPath" :dirty="dirty" @discard="router.push('/mine/feedback')" />
+        <button type="button" @click="router.push('/mine/feedback')">{{ busy ? '返回反馈列表' : '取消' }}</button>
       </div>
-      <ConfirmAction v-if="busy" ref="pendingLeave" title="提交中，返回反馈列表？"
-        description="提交请求已经发出，离开后仍可能提交成功。请在反馈列表核对结果。"
-        dismiss-label="继续等待" confirm-label="返回反馈列表" :danger="false" @confirm="router.push('/mine/feedback')" />
+      <FormLeaveGuard :dirty="!saved && dirty" :submitting="busy && !saved" :changes-form="changesForm" />
       <p v-if="error" role="alert">{{ error }}</p>
     </form>
-    <HourAppeals v-else ref="appeals" mode="self" />
+    <HourAppeals v-else-if="!incidentNotice" ref="appeals" mode="self" />
     <HourIncidents v-if="!route.params.item && !editing" mode="self" />
   </section>
 </template>

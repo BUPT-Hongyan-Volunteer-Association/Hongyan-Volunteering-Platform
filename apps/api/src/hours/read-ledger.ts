@@ -14,6 +14,7 @@ export type HourLedgerScope =
 
 export interface HourLedgerFilters {
   record_id?: string;
+  source_id?: string;
   from_date?: string;
   to_date?: string;
   include_history?: boolean;
@@ -47,6 +48,10 @@ export async function authorizeHourLedger(
 export const approvedOrigin = { OR: [
   { source_batch: { status: 'approved' } }, { source_group: { status: 'approved' } },
 ] } satisfies Prisma.HourRecordWhereInput;
+
+export function ledgerSource(id: string): Prisma.HourRecordWhereInput {
+  return { OR: [{ batch_id: id }, { correction_group_id: id }, { voided_by_batch_id: id }, { voided_by_group_id: id }] };
+}
 
 export const hourRecordInclude = {
   student: { select: { student_no: true, account: { select: { display_name: true } } } },
@@ -115,7 +120,7 @@ export async function readHourLedgerWithScope(
   page?: ReturnType<typeof pagination>,
   consume?: (rows: HourView[]) => Promise<void>,
 ) {
-  const where = { ...scopeWhere, ...approvedOrigin, id: filters.record_id, service_date: ledgerDateRange(filters),
+  const where = { ...scopeWhere, ...approvedOrigin, id: filters.record_id, ...(filters.source_id && { AND: ledgerSource(filters.source_id) }), service_date: ledgerDateRange(filters),
     ...(!filters.include_history && { status: 'current' }) };
   const read = (window: { skip?: number; take?: number; cursor?: { id: string } }) => tx.hourRecord.findMany({
     where, include: hourRecordInclude, ...window,

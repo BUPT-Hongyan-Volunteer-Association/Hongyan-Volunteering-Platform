@@ -12,13 +12,16 @@ import {
 } from '@nestjs/common';
 import type {
   NoticePage,
+  Notice,
   NoticeInput,
   NotificationEventPage,
   ReasonAction,
   ReceiptPage,
 } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
-import { Database } from '../database.js';
+import { Database, type Tx } from '../database.js';
+import { publicActivityStatuses } from '../activities/filters.js';
+import { approvedOrigin, approvedTitles, ledgerSource } from '../hours/read-ledger.js';
 import { audit } from '../audit.js';
 import { BusinessError, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState } from '../http.js';
 import { managedScope, pagination, staff } from '../activities/read.js';
@@ -53,6 +56,39 @@ function flag(q: Filters, field: string) {
   if (value !== undefined && value !== 'true' && value !== 'false')
     invalid(field, '只能是 true 或 false');
   return value === 'true';
+}
+
+async function studentNoticeLinks(tx: Tx, student_id: string, notice: { activity_id: string; source_event_id: string | null; notice_kind: string }) {
+  const { activity_id } = notice;
+  const activity = await tx.activity.findUniqueOrThrow({ where: { id: activity_id }, select: { status: true, published_revision: true } });
+  const links: Pick<Notice, 'activity_scope' | 'result_targets'> = {};
+  if (activity.published_revision !== null) {
+    if (publicActivityStatuses.includes(activity.status)) links.activity_scope = 'public';
+    else if (activity.status === 'archived' && await hasAcceptedRegistration(tx, activity_id, student_id)) links.activity_scope = 'mine';
+  }
+  if (!notice.source_event_id || !['hours_result', 'appeal_result'].includes(notice.notice_kind)) return links;
+  const event = await tx.notificationEvent.findFirst({
+    where: { id: notice.source_event_id, activity_id, event_type: notice.notice_kind }, select: { resource_id: true },
+  });
+  if (!event) return links;
+  const id = event.resource_id;
+  const targets: NonNullable<Notice['result_targets']> = [];
+  if (notice.notice_kind === 'appeal_result') {
+    if (await tx.hourAppeal.findFirst({ where: { id, student_id, activity_id }, select: { id: true } }))
+      targets.push({ kind: 'appeal', id });
+  } else {
+    const records = await tx.hourRecord.findFirst({
+      where: { student_id, activity_id, ...approvedOrigin, AND: ledgerSource(id) }, select: { id: true },
+    });
+    if (records) targets.push({ kind: 'hours', id });
+    const incident = await tx.incident.findFirst({
+      where: { student_id, activity_id, status: { in: ['confirmed', 'revoked'] }, OR: [{ id }, { source_batch_id: id }] },
+      select: { id: true },
+    });
+    if (incident) targets.push({ kind: incident.id === id ? 'incident' : 'incident_batch', id });
+  }
+  links.result_targets = targets;
+  return links;
 }
 
 @Controller()
@@ -110,8 +146,21 @@ export class NoticeController {
         const selected = pending ? due : all;
         total = unread ? selected._all - selected.read_at : selected._all;
       } else total = await tx.noticeReceipt.count({ where });
+      const items = rows.map(r => noticeView(r.notice, r));
+      if (q.notice_id && rows[0]) Object.assign(items[0], await studentNoticeLinks(tx, student_id, rows[0].notice));
+      let filter_activity_title: string | undefined;
+      if (withCounts && q.activity_id) {
+        const activity = await tx.activity.findFirst({
+          where: { id: q.activity_id, notices: { some: { receipts: { some: { student_id } } } } },
+          select: { id: true, activity_code: true, published_revision: true },
+        });
+        if (activity) {
+          const title = await approvedTitles(tx, [{ activity_id: activity.id, revision: activity.published_revision }]);
+          filter_activity_title = title(activity.id, activity.published_revision) ?? activity.activity_code;
+        }
+      }
       return envelope<NoticePage>({
-        items: rows.map((r) => noticeView(r.notice, r)),
+        items, ...(filter_activity_title && { filter_activity_title }),
         page,
         page_size,
         total,

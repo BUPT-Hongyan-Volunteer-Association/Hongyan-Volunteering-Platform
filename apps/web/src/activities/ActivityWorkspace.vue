@@ -99,7 +99,7 @@ const access = ref<'unknown' | 'member' | 'lost' | 'unavailable'>('unknown');
 const inaccessible = computed(() => access.value === 'lost' || access.value === 'unavailable');
 const backSchedule = computed(() => !inaccessible.value && scheduleReturn);
 const verifying = ref(false);
-const sourceQuery = computed(() => ({ page: route.query.page }));
+const sourceQuery = computed(() => ({ page: route.query.page, managed_q: route.query.managed_q }));
 const gatheringPermissionProp = computed(() => route.name === 'activity-notices' ? 'canPublishGathering' : '');
 const self = computed(() => members.value.find((m) => m.account_id === props.profile.account_id));
 const transferTarget = ref('');
@@ -187,7 +187,7 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <RouterLink class="back-link" :to="backSchedule || { path: '/managed', query: sourceQuery }"
+  <RouterLink class="back-link" :to="backSchedule || { path: '/managed', query: { page: sourceQuery.page, q: sourceQuery.managed_q } }"
     ><UiIcon name="ArrowLeft" />{{ backSchedule ? '返回日程' : '返回我的管理活动' }}</RouterLink
   >
   <p v-if="error" role="alert">{{ error }} <button @click="refresh">重试</button></p>

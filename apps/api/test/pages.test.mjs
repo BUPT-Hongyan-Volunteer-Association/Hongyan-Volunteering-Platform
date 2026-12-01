@@ -500,6 +500,11 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await link(helper, '去查看并确认').click();
       await helper.waitForURL(url => url.pathname === '/notices' && url.searchParams.get('activity_id') === first.id);
       await helper.setViewportSize({ width: 1440, height: 900 });
+      await visible(helper.getByText('仅看「' + demoActivities.open.title + '」的通知'));
+      const scopedNotices = helper.url();
+      await link(helper, '查看所有活动通知').click();
+      await helper.waitForURL(url => !url.searchParams.has('activity_id'));
+      await helper.goto(scopedNotices);
       await link(helper, '全部 1').click();
       const inbox = helper.locator('.summary-list');
       await visible(inbox.getByText(/活动地点：活动室 A → 活动室 B/));
@@ -830,16 +835,32 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await button(owner, '重试').click();
       await visible(owner.getByRole('button', { name: '保存草稿', disabled: false }));
       assert.equal(await title.inputValue(), '尚未保存的标题');
+      await link(owner, '返回我的管理活动').click();
+      await visible(owner.getByRole('dialog', {name: '放弃未保存的内容？'}));
+      const membershipKey = {activity_id: first.id, account_id: (await db.account.findUniqueOrThrow({where:{username:'0000000002'}})).id};
+      const removed = await db.activityMember.delete({where:{activity_id_account_id:membershipKey}});
+      try {
+        await focus();
+        await visible(owner.getByText(lostTeamMessage));
+        assert.equal(await title.count(), 0);
+        assert.equal(await owner.getByRole('dialog').count(), 0);
+      } finally {
+        await db.activityMember.create({data: removed});
+      }
     });
 
     await t.test('新草稿只进入编辑送审，取消保留草稿、确认后从列表移除', async () => {
       await owner.goto(web + '/managed/new');
       await owner.getByLabel('活动标题', {exact:true}).fill('草稿删除演示');
+      await link(owner, '返回活动管理').click();
+      await button(owner.getByRole('dialog', {name:'放弃未保存的内容？'}), '继续编辑').click();
+      assert.equal(await owner.getByLabel('活动标题', {exact:true}).inputValue(), '草稿删除演示');
       const save = await holdResponse(owner, url => url.pathname === '/api/v1/organizer/activities');
       await button(owner,'保存草稿').click();
       try {
         await save.received;
         await link(owner, '返回活动管理').click();
+        await button(owner.getByRole('dialog', { name: '正在提交，确定离开？' }), '确认离开').click();
         await visible(link(owner, '草稿删除演示'));
       } finally { await save.release(); }
       await settleRender(owner);
@@ -934,6 +955,16 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         await visible(link(owner, '分页样例20'));
         assert.equal(new URL(owner.url()).searchParams.get('page'), '2');
       }
+      const search = owner.getByRole('searchbox', { name: '搜索管理活动' });
+      await search.fill('TEST-20');
+      await button(owner, '搜索').click();
+      await visible(link(owner, '分页样例20'));
+      assert.equal(await owner.locator('.managed-list li').count(), 1);
+      await link(owner, '报名名单').click();
+      await link(owner, '返回我的管理活动').click();
+      await visible(link(owner, '分页样例20'));
+      assert.equal(await search.inputValue(), 'TEST-20');
+      assert.equal(await owner.locator('.managed-list li').count(), 1);
     });
 
     await t.test('手机和桌面的旧日程链接进入所在周，窗口外活动保留筛选并关闭详情', async () => {
@@ -2065,6 +2096,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(owner.getByText('已送审，内容已冻结', { exact: true }));
       await student.goto(web + '/activities/' + weekly.id);
       await visible(student.getByRole('heading', { name: content.title, exact: true }));
+      await visible(student.getByText('每周六 14:00–16:00', { exact: true }));
       assert.equal(await student.getByRole('heading', { name: '停办与调期' }).count(), 0);
       const review = await db.activityReview.findFirstOrThrow({ where: { activity_id: weekly.id, status: 'pending' } });
       await teacher.goto(admin + '/reviews/' + review.id);

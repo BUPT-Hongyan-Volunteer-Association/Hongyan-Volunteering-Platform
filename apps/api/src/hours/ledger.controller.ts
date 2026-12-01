@@ -2,7 +2,7 @@ import { Controller, Get, Param, ParseUUIDPipe, Query, Req } from '@nestjs/commo
 import { pagination } from '../activities/read.js';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
-import { envelope } from '../http.js';
+import { envelope, invalid } from '../http.js';
 import { hourLedgerFilters, readHourLedger, type HourLedgerScope } from './read-ledger.js';
 
 type QueryValues = Record<string, string>;
@@ -28,8 +28,13 @@ export class HourLedgerController {
 
   private async read(req: SessionRequest, query: QueryValues, scope: HourLedgerScope) {
     const page = pagination(query);
+    const filters = hourLedgerFilters(query);
+    if (scope.type === 'my_hours' && query.source_id !== undefined) {
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(query.source_id)) invalid('source_id', '来源编号无效');
+      filters.source_id = query.source_id;
+    }
     const result = await this.db.$transaction(
-      (tx) => readHourLedger(tx, req.actor, scope, hourLedgerFilters(query), page), { isolationLevel: 'RepeatableRead' },
+      (tx) => readHourLedger(tx, req.actor, scope, filters, page), { isolationLevel: 'RepeatableRead' },
     );
     return envelope({ ...result, page: page.page, page_size: page.page_size });
   }
