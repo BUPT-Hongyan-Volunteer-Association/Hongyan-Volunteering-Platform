@@ -16,7 +16,7 @@ import ActivitySnapshot from '@hongyan/ui/ActivitySnapshot.vue';
 import { fieldLabel, fieldValue } from '@hongyan/ui/activityFields';
 import { localDateTime, reviewLabels } from '@hongyan/ui/activityDisplay';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
-import { noAccess, pageNumber } from '@hongyan/ui/usePageRead';
+import { noAccess, pageCount, pageNumber } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 const props = defineProps<{ profile: Profile }>();
 const route = useRoute(),
@@ -65,7 +65,7 @@ async function loadQueue(reset = false, restoreScroll = false) {
     });
     if (request.signal.aborted) return;
     const result = data.data;
-    const last = Math.max(1, Math.ceil(result.total / result.page_size));
+    const last = pageCount(result);
     if (!route.params.id && result.page > last) {
       await router.replace({ path: '/reviews', query: { ...route.query, page: last > 1 ? last : undefined } });
       return;

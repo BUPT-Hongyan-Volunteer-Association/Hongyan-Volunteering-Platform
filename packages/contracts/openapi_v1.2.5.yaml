@@ -10282,16 +10282,9 @@ components:
               revision: { type: integer, minimum: 1 }
               status: { type: string, enum: [pending, approved, rejected, withdrawn, cancelled] }
               created_at: { type: string, format: date-time }
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
