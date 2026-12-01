@@ -1,5 +1,5 @@
 import { client } from './generated/client.gen';
-import { changePassword, getCsrf } from './generated/sdk.gen';
+import { changePassword, getCsrf, getProfile } from './generated/sdk.gen';
 import type { Error as ContractError } from './generated/types.gen';
 
 let csrfToken: string | undefined;
@@ -26,6 +26,9 @@ export class ApiError extends Error {
   }
 }
 
+export const isCsrfMismatch = (error: unknown) => error instanceof ApiError && error.status === 403 &&
+  error.body?.code === 'forbidden' && error.body.details?.some(detail => detail.field === 'csrf_token') === true;
+
 client.interceptors.error.use((error, response) => {
   if (response?.status === 401 && !response.url.endsWith('/auth/login')) {
     window.dispatchEvent(new Event('hongyan-session-expired'));
@@ -33,16 +36,29 @@ client.interceptors.error.use((error, response) => {
   return new ApiError(response?.status, isContractError(error) ? error : undefined);
 });
 
-/** 两端启动与重试共用的匿名会话。令牌只留在请求层内存中。 */
-export async function openSession() {
-  csrfToken = undefined;
+async function sessionCredentials() {
   const { data } = await getCsrf({ throwOnError: true, cache: 'no-store' });
   const session = data?.data;
   if (!session?.csrf_token || !Number.isFinite(Date.parse(session.expires_at)) || !data.request_id) {
     throw new Error('会话响应格式有误，请重新连接');
   }
+  return session;
+}
+
+/** 两端启动与重试共用的匿名会话。令牌只留在请求层内存中。 */
+export async function openSession() {
+  csrfToken = undefined;
+  const session = await sessionCredentials();
   csrfToken = session.csrf_token;
   return { expiresAt: session.expires_at };
+}
+
+/** 仅在同一账号下接纳新令牌，原写请求由用户复核后另行发起。 */
+export async function recoverSessionProfile(expectedAccount: string) {
+  const session = await sessionCredentials();
+  const { data } = await getProfile({ throwOnError: true, cache: 'no-store' });
+  if (data.data.account_id === expectedAccount) csrfToken = session.csrf_token;
+  return data.data;
 }
 
 export * from './generated/sdk.gen';

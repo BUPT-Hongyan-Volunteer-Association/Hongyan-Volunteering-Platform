@@ -4,7 +4,7 @@ import type { Incident as View, IncidentDecision, IncidentInput, ReasonAction, S
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { parseCalendarDate } from '../activities/schedule.js';
 import { validate } from '../validation.js';
-import { BusinessError, checkVersion, wrongState, denied, envelope, invalid, invisible } from '../http.js';
+import { BusinessError, checkVersion, wrongState, denied, envelope, invalid, isUuid, invisible } from '../http.js';
 import { Workflow } from '../workflow.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
@@ -47,7 +47,6 @@ function incidentView(row: IncidentWithEvidence, audience: Audience = 'staff'): 
 }
 
 const statuses = ['pending', 'confirmed', 'rejected', 'revoked'];
-const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 @Controller()
 export class HourIncidentsController {
@@ -93,7 +92,7 @@ export class HourIncidentsController {
     const { status, student_id, activity_id, service_date, incident_id } = query;
     if (status !== undefined && !statuses.includes(status)) invalid('status', '异常状态无效');
     for (const [field, id] of Object.entries({ student_id, activity_id, incident_id })) {
-      if (id !== undefined && !uuid.test(id)) invalid(field, '标识无效');
+      if (id !== undefined && !isUuid(id)) invalid(field, '标识无效');
     }
     const day = service_date === undefined ? undefined : parseCalendarDate(service_date) ?? invalid('service_date', '服务日期无效');
     return this.page(query, { id: incident_id, status, student_id, activity_id, service_date: day });
@@ -101,7 +100,11 @@ export class HourIncidentsController {
 
   @Get('me/incidents')
   mine(@Req() req: SessionRequest, @Query() query: Record<string, string>) {
-    return this.page(query, { student_id: studentId(req.actor), status: { in: ['confirmed', 'revoked'] } }, 'own');
+    const id = studentId(req.actor);
+    for (const field of ['incident_id', 'source_batch_id'])
+      if (query[field] !== undefined && !isUuid(query[field])) invalid(field, '标识无效');
+    return this.page(query, { student_id: id, id: query.incident_id, source_batch_id: query.source_batch_id,
+      status: { in: ['confirmed', 'revoked'] } }, 'own');
   }
 
   @Get('me/eligibility')

@@ -9,7 +9,7 @@ import type {
 } from '@hongyan/contracts/types';
 import type { Prisma, Registration, QuestionnaireResponse, QuestionnaireAnswer } from '../generated/prisma/client.js';
 import { publishedRevision, registrationPhase, type LoadedActivity } from '../activities/read.js';
-import { wrongState, BusinessError, invalid, invisible } from '../http.js';
+import { wrongState, BusinessError, invalid, isUuid, invisible } from '../http.js';
 import { type Tx } from '../database.js';
 
 import { answerView, checkCapacity, checkReactivation, checkSelections, pools, responseFor, wholeItemId } from './enrollment.js';
@@ -39,7 +39,6 @@ type RosterFilters = {
   registration_ids?: string[];
   status?: string;
 };
-const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 function answerConditions(value?: string): Prisma.RegistrationWhereInput[] {
   if (value === undefined) return [];
   if (typeof value !== 'string' || value.length > 32000) invalid('answer_filters', '答案筛选格式无效');
@@ -53,10 +52,9 @@ function answerConditions(value?: string): Prisma.RegistrationWhereInput[] {
   const entries: Prisma.QuestionnaireResponseWhereInput[] = conditions.map((c) => {
     if (
       !c ||
-      typeof c.question_id !== 'string' ||
-      !uuid.test(c.question_id) ||
+      !isUuid(c.question_id) ||
       (c.questionnaire_version !== undefined && (typeof c.questionnaire_version !== 'string' || !/^[0-9a-f]{64}$/.test(c.questionnaire_version))) ||
-      (c.option_id !== undefined && (typeof c.option_id !== 'string' || !uuid.test(c.option_id))) ||
+      (c.option_id !== undefined && !isUuid(c.option_id)) ||
       (c.answer_text !== undefined && (typeof c.answer_text !== 'string' || !c.answer_text.trim())) ||
       Boolean(c.option_id) === Boolean(c.answer_text)
     )
@@ -79,7 +77,7 @@ function answerConditions(value?: string): Prisma.RegistrationWhereInput[] {
 }
 export function rosterWhere(filters: RosterFilters): Prisma.RegistrationWhereInput {
   const search = filters.q?.trim();
-  if (filters.item_id !== undefined && (typeof filters.item_id !== 'string' || !uuid.test(filters.item_id)))
+  if (filters.item_id !== undefined && !isUuid(filters.item_id))
     invalid('item_id', '报名项编号无效');
   return {
     activity_id: filters.activity_id,

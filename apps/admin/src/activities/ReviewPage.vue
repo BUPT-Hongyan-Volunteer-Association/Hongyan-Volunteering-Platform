@@ -6,23 +6,23 @@ import {
   ApiError,
   getActivityReview,
   type Profile,
-  listActivityReviews,
+  listActivityReviewSummaries,
   reviewActivity,
   createCommand,
-  type ActivityReview, type ActivityReviewPage,
+  type ActivityReview, type ActivityReviewSummaryPage,
 } from '@hongyan/contracts';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import ActivitySnapshot from '@hongyan/ui/ActivitySnapshot.vue';
 import { fieldLabel, fieldValue } from '@hongyan/ui/activityFields';
 import { localDateTime, reviewLabels } from '@hongyan/ui/activityDisplay';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
-import { noAccess, pageNumber } from '@hongyan/ui/usePageRead';
+import { noAccess, pageCount, pageNumber } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 const props = defineProps<{ profile: Profile }>();
 const route = useRoute(),
   router = useRouter(),
   review = shallowRef<ActivityReview>(),
-  queue = shallowRef<ActivityReviewPage>(),
+  queue = shallowRef<ActivityReviewSummaryPage>(),
   busy = ref(false),
   loading = ref(false),
   currentPending = ref(false),
@@ -59,12 +59,18 @@ async function loadQueue(reset = false, restoreScroll = false) {
   queueLoading.value = true;
   if (reset) queue.value = undefined;
   try {
-    const { data } = await listActivityReviews({
+    const { data } = await listActivityReviewSummaries({
       query: { status: status.value, page: page.value },
       signal: request.signal, throwOnError: true,
     });
     if (request.signal.aborted) return;
-    queue.value = data.data;
+    const result = data.data;
+    const last = pageCount(result);
+    if (!route.params.id && result.page > last) {
+      await router.replace({ path: '/reviews', query: { ...route.query, page: last > 1 ? last : undefined } });
+      return;
+    }
+    queue.value = result;
     if (restoreScroll && !route.params.id) {
       await nextTick();
       if (!request.signal.aborted) window.scrollTo(0, savedScroll);
@@ -218,7 +224,7 @@ onUnmounted(() => {
         >
           <span class="item-icon"><UiIcon name="DocumentChecked" /></span>
           <div>
-            <strong>{{ r.snapshot.content.title }} · 版本 {{ r.revision }}</strong
+            <strong>{{ r.title }} · 版本 {{ r.revision }}</strong
             ><small v-if="r.created_at">送审 {{ localDateTime(r.created_at) }}</small>
           </div>
           <span class="row-end"

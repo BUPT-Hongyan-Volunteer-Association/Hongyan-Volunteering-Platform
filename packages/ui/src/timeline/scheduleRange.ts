@@ -1,4 +1,5 @@
 import { computed, ref, shallowRef } from 'vue';
+import { pageCount } from '../usePageRead';
 import type { TimelineActivity, TimelineActivityPage } from '@hongyan/contracts';
 
 type Page = TimelineActivityPage & { rangeKey: string };
@@ -38,8 +39,6 @@ const ABORT = Symbol('schedule-range-abort');
 
 const forbidden = (e: unknown) =>
   typeof e === 'object' && e !== null && 'status' in e && e.status === 403;
-
-const pageCount = (page: Page) => Math.max(1, Math.ceil(page.total / page.page_size));
 
 function consistent(pages: Page[], size: number) {
   const first = pages[0];

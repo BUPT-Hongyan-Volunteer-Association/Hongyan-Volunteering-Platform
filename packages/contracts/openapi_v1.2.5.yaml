@@ -968,6 +968,61 @@ paths:
                 required:
                 - data
                 - request_id
+  /admin/activity-reviews/summaries:
+    get:
+      operationId: list_activity_review_summaries
+      summary: 分页查询审核队列标题与状态
+      tags:
+      - 活动
+      x-requirement: FR01
+      x-acceptance:
+      - AC03
+      x-roles:
+      - reviewer
+      - tech_admin
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - pending
+          - approved
+          - rejected
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/page_size'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/activity_review_summary_page'
+                  request_id:
+                    type: string
+                    format: uuid
+                additionalProperties: false
+                required:
+                - data
+                - request_id
   /admin/activity-reviews/{id}/decision:
     post:
       operationId: review_activity
@@ -3261,6 +3316,14 @@ paths:
       - student
       - organizer
       parameters:
+      - name: activity_id
+        in: query
+        description: 限定本人台账的活动，可与来源批次或修复组组合定位。
+        schema: {type: string, format: uuid}
+      - name: source_id
+        in: query
+        description: 限定本人台账的原始或撤销来源批次、修复组。提供此参数时必须同时指定 activity_id。
+        schema: {type: string, format: uuid}
       - name: record_id
         in: query
         description: 仅定位本范围内的指定台账记录，历史记录须同时请求 include_history。
@@ -3533,6 +3596,14 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: errors_only
+        in: query
+        schema: { type: boolean }
+        description: 仅返回预览中的错误行，页数按筛选结果计算。
+      - name: locate_row
+        in: query
+        schema: { type: integer, minimum: 2 }
+        description: 定位指定原表行所在页，覆盖 page，须在当前筛选范围内。
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
       responses:
@@ -3645,6 +3716,10 @@ paths:
           enum:
           - active
           - inactive
+      - name: include_management
+        in: query
+        schema: { type: boolean }
+        description: 返回每条记录对当前操作者的 can_manage，无此参数时保留常规档案列表。
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
       responses:
@@ -4246,6 +4321,14 @@ paths:
       - student
       - organizer
       parameters:
+      - name: incident_id
+        in: query
+        description: 精确定位一项本人可见的异常。
+        schema: {type: string, format: uuid}
+      - name: source_batch_id
+        in: query
+        description: 仅定位该来源批次内本人已确认或撤销的异常。
+        schema: {type: string, format: uuid}
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
       responses:
@@ -4275,6 +4358,10 @@ paths:
       x-acceptance: [AC08, AC09]
       x-roles: [student, organizer]
       parameters:
+      - name: activity_id
+        in: query
+        description: 精确复核本人可反馈的指定活动。此时未传 status 表示查全部可反馈状态。
+        schema: {type: string, format: uuid}
       - name: q
         in: query
         schema: {type: string, maxLength: 100}
@@ -7430,6 +7517,10 @@ components:
           enum:
           - active
           - inactive
+        can_manage:
+          type: boolean
+          readOnly: true
+          description: 学生目录返回当前操作者能否办理账号及修正档案。
         account_id:
           type: string
           format: uuid
@@ -8505,6 +8596,20 @@ components:
         activity_id:
           type: string
           format: uuid
+        activity_scope:
+          type: string
+          enum: [public, mine]
+          description: 本人通知详情可进入的活动范围，活动不可见时省略。
+        result_targets:
+          type: array
+          description: 本人通知所关联的台账来源、反馈或异常记录，目标页另行复核本人权限。
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, id]
+            properties:
+              kind: {type: string, enum: [hours, appeal, incident, incident_batch]}
+              id: {type: string, format: uuid}
         title:
           type: string
         body:
@@ -10115,14 +10220,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/student'
-        page:
+        page: &pageNumber
           type: integer
           minimum: 1
-        page_size:
+        page_size: &pageSize
           type: integer
           minimum: 1
           maximum: 100
-        total:
+        total: &pageTotal
           type: integer
           minimum: 0
         grade_options:
@@ -10145,16 +10250,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/activity'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10168,16 +10266,33 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/activity_review'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
+      additionalProperties: false
+      required:
+      - items
+      - page
+      - page_size
+      - total
+    activity_review_summary_page:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, revision, status, created_at]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+              revision: { type: integer, minimum: 1 }
+              status: { type: string, enum: [pending, approved, rejected, withdrawn, cancelled] }
+              created_at: { type: string, format: date-time }
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10196,16 +10311,9 @@ components:
               required: [activity_status]
               properties:
                 activity_status: *id006
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10219,16 +10327,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/exit_request'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10242,16 +10343,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/attendance'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10261,6 +10355,9 @@ components:
     notice_page:
       type: object
       properties:
+        filter_activity_title:
+          type: string
+          description: 按活动过滤且本人拥有该活动通知时返回获批活动名称。
         inbox_counts:
           type: object
           description: 本人通知列表请求 with_counts 时返回，计数覆盖整个筛选范围。
@@ -10275,16 +10372,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/notice'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10298,16 +10388,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/receipt'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10321,16 +10404,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_row'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10371,16 +10447,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_import_summary'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10394,16 +10463,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_batch'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10417,16 +10479,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/student_import_row'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10440,16 +10495,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/incident'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10463,16 +10511,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/appeal'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10489,16 +10530,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/restriction'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - mode
@@ -10513,16 +10547,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/audit_event'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10536,16 +10563,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_record'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
         total_hours:
           type: string
           description: 非负十进制字符串。仅合计全筛选范围内的current记录，历史记录和分页不改变合计口径。累计值不受单条999.9小时限制。
@@ -10928,16 +10948,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/activity_revision'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11070,16 +11083,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/restoration_request'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11188,16 +11194,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/timeline_activity'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
         state_evaluated_at:
           type: string
           format: date-time
@@ -11482,16 +11481,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_correction_group'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11551,16 +11543,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/notification_event'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11620,16 +11605,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/account_summary'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11878,16 +11856,9 @@ components:
             - required:
               - student_no
               - student_name
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
         status_counts:
           $ref: '#/components/schemas/roster_status_counts'
         can_decide: {type: boolean, description: 按活动状态和当前获批安排判断名单决定是否开放。}
@@ -11952,7 +11923,7 @@ components:
       required: true
       schema:
         type: string
-      description: 通过/auth/csrf获得，登录及Cookie会话的写请求均校验。
+      description: 通过/auth/csrf获得，登录及Cookie会话的写请求均校验。凭据不匹配时返回 403 forbidden，details.field 为 csrf_token。
     idempotency:
       name: Idempotency-Key
       in: header

@@ -4,11 +4,7 @@ import { invalid } from '../http.js';
 
 const day = 86_400_000;
 
-export function parseCalendarDate(value: unknown): Date | null {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return null;
-  const date = new Date(value + 'T00:00:00Z');
-  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value + 'T') ? date : null;
-}
+export { parseCalendarDate } from '@hongyan/contracts/activity';
 
 export function* servicePeriods(schedule: ActivitySchedule | undefined, from: number, to: number) {
   if (!schedule) return;

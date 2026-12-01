@@ -1,14 +1,11 @@
+import { parseCalendarDate } from '@hongyan/contracts/activity';
 import { localDate } from '../activityDisplay';
 
 export const units = { week: '周', month: '月' } as const;
 export type TimeUnit = keyof typeof units;
 export const validUnit = (v: unknown): v is TimeUnit =>
   typeof v === 'string' && Object.hasOwn(units, v);
-export const validDate = (v: unknown): v is string =>
-  typeof v === 'string' &&
-  /^\d{4}-\d{2}-\d{2}$/.test(v) &&
-  Number.isFinite(Date.parse(v)) &&
-  new Date(v).toISOString().startsWith(v + 'T');
+export const validDate = (value: unknown): value is string => parseCalendarDate(value) !== null;
 
 const day = 86400000;
 export function dateWindow(date: string, unit: TimeUnit | 'day') {

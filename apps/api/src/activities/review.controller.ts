@@ -10,7 +10,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import type { Activity, ActivityReview } from '../generated/prisma/client.js';
+import { Prisma, type Activity, type ActivityReview } from '../generated/prisma/client.js';
 import { activeRegistrationStatuses } from '@hongyan/contracts/activity';
 import type { ActivityPublicationContent, ReviewDecision } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
@@ -54,6 +54,13 @@ function isCurrentPending(
     ['pending_review', 'published'].includes(activity.status);
 }
 
+function reviewPage(req: SessionRequest, q: Record<string, string>) {
+  if (!staff(req.actor)) denied();
+  if (q.status && !['pending', 'approved', 'rejected'].includes(q.status))
+    invalid('status', '审核状态无效');
+  return pagination(q);
+}
+
 @Controller('admin/activity-reviews')
 export class ReviewController {
   constructor(
@@ -61,10 +68,7 @@ export class ReviewController {
     private workflow: Workflow,
   ) {}
   @Get() async queue(@Req() req: SessionRequest, @Query() q: Record<string, string>) {
-    if (!staff(req.actor)) denied();
-    if (q.status && !['pending', 'approved', 'rejected'].includes(q.status))
-      invalid('status', '审核状态无效');
-    const { page, page_size, skip } = pagination(q);
+    const { page, page_size, skip } = reviewPage(req, q);
     const where = { status: q.status };
     return this.db.$transaction(
       async (tx) => {
@@ -82,6 +86,18 @@ export class ReviewController {
       },
       { isolationLevel: 'RepeatableRead' },
     );
+  }
+  @Get('summaries') async summaries(@Req() req: SessionRequest, @Query() q: Record<string, string>) {
+    const { page, page_size, skip } = reviewPage(req, q);
+    return this.db.$transaction(async tx => {
+      const total = await tx.activityReview.count({ where: { status: q.status } });
+      const items = skip >= total ? [] : await tx.$queryRaw`
+        SELECT r.id, s.content->>'title' AS title, r.revision, r.status, r.created_at
+        FROM activity_review r JOIN activity_revision s USING (activity_id, revision)
+        ${q.status === undefined ? Prisma.empty : Prisma.sql`WHERE r.status = ${q.status}`}
+        ORDER BY r.created_at DESC, r.id LIMIT ${page_size} OFFSET ${skip}`;
+      return envelope({ items, total, page, page_size });
+    }, { isolationLevel: 'RepeatableRead' });
   }
   @Get(':id') async get(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string) {
     if (!staff(req.actor)) denied();

@@ -201,6 +201,22 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       for (const kind of ['hours_result', 'result']) {
         const page = result(await alice.request('/me/notices?notice_kind=' + kind), 200);
         assert.equal(page.total, 1);
+        const noticeUrl = '/me/notices?notice_id=' + page.items[0].id;
+        const notice = validate('notice', result(await alice.request(noticeUrl), 200).items[0]);
+        if (kind === 'hours_result') {
+          assert.deepEqual(notice.result_targets, [{ kind: 'hours', id: batch.id }]);
+          assert.equal(notice.activity_scope, undefined);
+          assert.equal(result(await bob.request(noticeUrl), 200).total, 0);
+          const records = '/me/hours?source_id=' + batch.id + '&include_history=true&activity_id=';
+          assert.equal(result(await alice.request(records + other.id), 200).total, 0);
+          assert.deepEqual(result(await alice.request(records + activity.id), 200).items.map(r => r.id), [source.id]);
+          assert.equal(result(await bob.request(records + activity.id), 200).total, 0);
+          const joined = await db.registration.create({data: {student_id: a.id, activity_id: activity.id, status: 'accepted'}});
+          try {
+            assert.equal(result(await alice.request(noticeUrl), 200).items[0].activity_scope, 'mine');
+            assert.equal((await alice.request('/activities/' + activity.id + '?scope=mine')).status, 200);
+          } finally { await db.registration.delete({ where: { id: joined.id } }); }
+        } else assert.equal(notice.activity_scope, 'public');
       }
     });
 
@@ -284,6 +300,9 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.ok(bNotices.items.some((notice) => notice.body.includes('已补记')));
       assert.doesNotMatch(JSON.stringify(aNotices), /已补记|同学乙/);
       assert.doesNotMatch(JSON.stringify(bNotices), /已撤销|体验学生/);
+      const appealNotice = result(await alice.request('/me/notices?notice_kind=appeal_result'), 200).items[0];
+      const destinations = result(await alice.request('/me/notices?notice_id=' + appealNotice.id), 200).items[0].result_targets;
+      assert.deepEqual(destinations, [{ kind: 'appeal', id: wrong.id }]);
       const missedDay = ledgerDay(3);
       const missed = result(await bob.write('POST', '/me/appeals', { ...claim, service_date: missedDay }), 201);
       const supplemental = await submit(owner, await preview(owner, activity, [{ student: b, day: missedDay }]));
@@ -324,6 +343,24 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const closed = result(await teacher.write('POST', path + '/decision', { expected_version: appeal.version,
         decision: 'resolved', resolution_action: 'rekey_hours', correction_group_id: group.id, reason: '核对完成' }), 200);
       assert.deepEqual(closed.result_hour_record_ids, [record.id, fixed.items[0].new_record_id]);
+      await worker.drain();
+      const publications = await db.notificationEvent.findMany({
+        where: { resource_id: group.id, event_type: 'hours_result' }, select: { id: true },
+      });
+      const notices = await db.notice.findMany({ where: { source_event_id: { in: publications.map(e => e.id) } } });
+      assert.deepEqual(notices.map(n => n.activity_id).sort(), [activity.id, other.id].sort());
+      for (const n of notices) {
+        const detail = result(await alice.request('/me/notices?notice_id=' + n.id), 200).items[0];
+        assert.deepEqual(detail.result_targets, [{kind:'hours', id:group.id}]);
+        const sourceQuery = '/me/hours?source_id=' + detail.result_targets[0].id + '&include_history=true';
+        assert.equal((await alice.request(sourceQuery)).status, 422);
+        const scoped = sourceQuery + '&activity_id=' + detail.activity_id;
+        const affected = result(await alice.request(scoped), 200);
+        assert.deepEqual(affected.items.map(r => [r.activity_id, r.status]), [
+          [n.activity_id, n.activity_id === activity.id ? 'voided' : 'current'],
+        ]);
+        assert.equal(result(await bob.request(scoped), 200).total, 0);
+      }
     });
 
     await t.test('审核前并发改变累计，409 快照和 422 依据分开，保留原行核实', async () => {
@@ -681,7 +718,12 @@ test('独立上报、核实申诉和关闭态资格', t => withFlowAccounts(t, a
     assert.equal(result(await other.request('/me/incidents'), 200).total, 0);
     await new NoticeWorker(db).drain();
     const notices = '/me/notices?notice_kind=hours_result';
-    assert.equal(result(await student.request(notices), 200).total, 1);
+    const inbox = result(await student.request(notices), 200);
+    assert.equal(inbox.total, 1);
+    const detail = result(await student.request('/me/notices?notice_id=' + inbox.items[0].id), 200).items[0];
+    assert.deepEqual(detail.result_targets, [{ kind: 'incident', id: pending.id }]);
+    assert.deepEqual(result(await student.request('/me/incidents?incident_id=' + pending.id), 200).items.map(r => r.id), [pending.id]);
+    assert.equal(result(await other.request('/me/incidents?incident_id=' + pending.id), 200).total, 0);
     assert.equal(result(await other.request(notices), 200).total, 0);
     assert.deepEqual(await myHours(student), baseline);
   });

@@ -110,7 +110,7 @@ export class StudentController {
   }
 
   @Get('admin/students')
-  async students(@Query() query: Record<string, string>) {
-    return envelope(await listStudents(this.db, query));
+  async students(@Req() req: SessionRequest, @Query() query: Record<string, string>) {
+    return envelope(await listStudents(this.db, query, req.actor));
   }
 }

@@ -11,7 +11,7 @@ import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
 import RecordWorkspace from './RecordWorkspace.vue';
 import { beijing } from './hourDisplay';
-import { message, noAccess, pageNumber, usePageRead } from './usePageRead';
+import { message, noAccess, onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 
 const props = defineProps<{ mode: 'self' | 'organizer' | 'admin'; writesPaused?: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -46,6 +46,9 @@ const { data: selected, error: detailError, loading: detailLoading, refresh: loa
     return result.items[0];
   }, accessChanged,
 );
+onPageOverflow(() => id.value ? undefined : items.value, last => {
+  void router.replace({ query: { ...route.query, appeal_page: last > 1 ? String(last) : undefined } });
+});
 defineExpose({ refresh: loadList });
 function setQuery(field: string, value: string) {
   void router.push({ path: route.path, query: { ...listQuery.value, ...(field === 'appeal_status' && { appeal_page: undefined }), [field]: value } });

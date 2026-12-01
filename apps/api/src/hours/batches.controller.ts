@@ -8,7 +8,7 @@ import type { SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import { bindEvidence, withEvidenceFiles } from './evidence.js';
 import { Database, json } from '../database.js';
-import { denied, envelope, invalid, invisible, checkVersion, wrongState, uploadedFileName } from '../http.js';
+import { denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, uploadedFileName } from '../http.js';
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { Workflow } from '../workflow.js';
 import { validate } from '../validation.js';
@@ -17,7 +17,6 @@ import { HourValidationWorker } from './validation-worker.js';
 import { requestVoid, reviewBatch, submitBatch } from './batch-review.js';
 
 const maxSize = 5242880;
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const statuses = ['validating','invalid','ready','pending_review','approved','rejected','failed'];
 const metadataOnly = { id: true, name: true, size: true, purpose: true, created_at: true } as const;
 type QueryValues = Record<string,string>;
@@ -44,10 +43,10 @@ function options(body: Record<string,unknown>) {
   if (revision !== undefined && (mode !== 'new' || typeof revision !== 'string' || !/^[1-9]\d*$/.test(revision)
     || !Number.isSafeInteger(Number(revision)) || Number(revision) > 2147483647)) invalid('schedule_revision','仅新增模式可指定正整数安排版本');
   const previous = body.previous_batch_id, description = body.source_description;
-  if (previous !== undefined && (typeof previous !== 'string' || !uuid.test(previous))) return invalid('previous_batch_id','批次 ID 无效');
+  if (previous !== undefined && !isUuid(previous)) return invalid('previous_batch_id','批次 ID 无效');
   if (description !== undefined && (typeof description !== 'string' || !description.trim() || [...description].length > 2000)) return invalid('source_description','说明须为 1 至 2000 字');
   const evidence = body.evidence_file_ids === undefined ? [] : [body.evidence_file_ids].flat();
-  if (!evidence.every((id): id is string => typeof id === 'string' && uuid.test(id))) return invalid('evidence_file_ids','附件 ID 无效');
+  if (!evidence.every(isUuid)) return invalid('evidence_file_ids','附件 ID 无效');
   return { mode, ...(revision && { schedule_revision: Number(revision) }), ...(previous && { previous_batch_id: previous }),
     ...(description && { source_description: description }), ...(evidence.length && { evidence_file_ids: [...new Set(evidence)] }) };
 }
@@ -58,7 +57,7 @@ export class HourUploadScope implements CanActivate {
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<SessionRequest>();
     const id = req.params.id;
-    if (typeof id !== 'string' || !uuid.test(id)) return invalid('id','活动 ID 无效');
+    if (!isUuid(id)) return invalid('id','活动 ID 无效');
     if (!await this.db.activity.findFirst({ where: { id, ...managedScope(req.actor) }, select: { id: true } })) return invisible();
     return true;
   }
@@ -123,7 +122,7 @@ export class HourBatchesController {
 
   private page(req: SessionRequest, query: QueryValues, id: string | undefined, scope: 'activity' | 'review', summary = false) {
     if (scope === 'review' && !staff(req.actor)) denied();
-    if ((scope === 'activity' || id !== undefined) && (typeof id !== 'string' || !uuid.test(id)))
+    if ((scope === 'activity' || id !== undefined) && !isUuid(id))
       invalid('activity_id', '活动 ID 无效');
     const {page,page_size,skip} = pagination(query);
     const status = query.status === undefined ? undefined : choice(query.status,'status',statuses);

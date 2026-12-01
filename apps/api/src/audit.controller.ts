@@ -3,9 +3,8 @@ import type { Prisma } from './generated/prisma/client.js';
 import { pagination, staff } from './activities/read.js';
 import type { SessionRequest } from './auth/session.guard.js';
 import { Database } from './database.js';
-import { denied, envelope, invalid } from './http.js';
+import { denied, envelope, invalid, isUuid } from './http.js';
 
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const snapshot = { isolationLevel: 'RepeatableRead' } as const;
 
 function text(value: Prisma.JsonValue | null) {
@@ -21,7 +20,7 @@ export class AuditController {
   async list(@Req() req: SessionRequest, @Query() query: Record<string, string>) {
     if (!staff(req.actor)) denied();
     for (const field of ['actor_id', 'resource_id'])
-      if (query[field] !== undefined && !uuidPattern.test(query[field]))
+      if (query[field] !== undefined && !isUuid(query[field]))
         invalid(field, '标识格式错误');
     const from = query.from === undefined ? undefined : new Date(query.from);
     const to = query.to === undefined ? undefined : new Date(query.to);

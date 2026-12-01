@@ -4,7 +4,7 @@ import { pagination, workspaceScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { checkCapacity, checkReactivation } from './enrollment.js';
-import { checkVersion, wrongState, BusinessError, envelope, invalid, invisible } from '../http.js';
+import { checkVersion, wrongState, BusinessError, envelope, invalid, isUuid, invisible } from '../http.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import { Database } from '../database.js';
@@ -108,7 +108,7 @@ export class RecruitmentRequests {
   private list(req: SessionRequest, kind: Kind, q: Filters, activityId?: string) {
     const scope = activityId ? workspaceScope(req.actor, q.scope) : undefined;
     for (const id of [q.activity_id, q.request_id, q.registration_id]) {
-      if (id !== undefined && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))
+      if (id !== undefined && !isUuid(id))
         invalid('id', '编号格式错误');
     }
     if (q.status && !['pending', 'approved', 'rejected', 'withdrawn', 'cancelled'].includes(q.status))

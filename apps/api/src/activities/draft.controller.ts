@@ -23,10 +23,10 @@ import type {
 import type { SessionRequest } from '../auth/session.guard.js';
 import { Database, json } from '../database.js';
 import { envelope, invisible, checkVersion, wrongState, invalid } from '../http.js';
-import { managedScope, includeView, project, pagination, publishedRevision, workingRevision } from './read.js';
+import { managedScope, readWorkingActivity, project, pagination, publishedRevision, workingRevision } from './read.js';
 import { audit } from '../audit.js';
 import { Workflow } from '../workflow.js';
-import { reviewView, detail, snapshot } from './views.js';
+import { reviewResponse, detail, snapshot } from './views.js';
 import { parseGroupImage } from './group-image.js';
 import { content } from './validation.js';
 import { checkRecruitmentRevision } from './recruitment.js';
@@ -44,18 +44,7 @@ export class DraftController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.db.$transaction(async tx => {
-      const activity = await tx.activity.findFirst({
-        where: { id, ...managedScope(req.actor) }, include: { members: includeView.members },
-      });
-      if (!activity) invisible();
-      const reviews = await tx.activityReview.findMany({
-        where: { activity_id: id, OR: [{ revision: activity.working_revision }, { status: 'pending' }] },
-      });
-      const pointers = [activity.published_revision, activity.working_revision, ...reviews.map(r => r.previous_revision)];
-      const revisions = await tx.activityRevision.findMany({
-        where: { activity_id: id, revision: { in: pointers.filter((v): v is number => v !== null) } },
-      });
-      const row = { ...activity, reviews, revisions };
+      const row = await readWorkingActivity(tx, { id, ...managedScope(req.actor) });
       const cancellation = row.status === 'cancelled' && await tx.auditEvent.findFirst({
         where: { resource_type: 'activity', resource_id: id, action: 'cancel_activity' }, select: { reason: true },
       });
@@ -151,8 +140,8 @@ export class DraftController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    return this.workflow.run(req, { activityId: id }, 'manage', async (tx, loaded) => {
-      const row = loaded!,
+    return this.workflow.runScopedActivity(req, id, 'manage', async (tx) => {
+      const row = await readWorkingActivity(tx, { id }),
         { expected_version, ...patch } = validate<ActivityDraftPatchWritable>(
           'activity_draft_patch',
           body,
@@ -182,24 +171,15 @@ export class DraftController {
         Object.entries({ ...(old.content as object), ...changes }).filter(([, v]) => v !== null),
       );
       const next = json(content(merged));
-      let revision = old.revision;
-      if (old.revision_state === 'draft')
-        await tx.activityRevision.update({
-          where: { activity_id_revision: { activity_id: id, revision } },
-          data: { content: next },
-        });
-      else {
-        revision = row.working_revision + 1;
-        await tx.activityRevision.create({
-          data: {
-            activity_id: id,
-            revision,
-            revision_state: 'draft',
-            created_by: req.actor.account_id,
-            content: next,
-          },
-        });
-      }
+      const saved = old.revision_state === 'draft'
+        ? await tx.activityRevision.update({
+            where: { activity_id_revision: { activity_id: id, revision: old.revision } },
+            data: { content: next },
+          })
+        : await tx.activityRevision.create({
+            data: { activity_id: id, revision: row.working_revision + 1, revision_state: 'draft',
+              created_by: req.actor.account_id, content: next },
+          });
       const previousImage = (old.content as unknown as ActivityInput).group_qr_id;
       if (old.revision_state === 'draft' && previousImage && previousImage !== merged.group_qr_id) {
         const references = await tx.activityRevision.count({
@@ -212,10 +192,11 @@ export class DraftController {
       }
       const updated = await tx.activity.update({
         where: { id },
-        data: { version: { increment: 1 }, working_revision: revision },
-        include: includeView,
+        data: { version: { increment: 1 }, working_revision: saved.revision },
+        select: { version: true, working_revision: true },
       });
-      return project(updated, 'working', new Date());
+      const published = publishedRevision(row);
+      return project({ ...row, ...updated, revisions: published ? [saved, published] : [saved] }, 'working', new Date());
     });
   }
   @Post('activities/:id/submit') submit(
@@ -223,8 +204,8 @@ export class DraftController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    return this.workflow.run(req, { activityId: id }, 'manage', async (tx, loaded) => {
-      const row = loaded!;
+    return this.workflow.runScopedActivity(req, id, 'manage', async (tx) => {
+      const row = await readWorkingActivity(tx, { id });
       checkVersion(row.version, validate<VersionAction>('version_action', body).expected_version);
       const revision = row.working_revision,
         old = row.revisions.find((r) => r.revision === revision)!;
@@ -236,7 +217,7 @@ export class DraftController {
         wrongState();
       const proposed = content(old.content, true);
       await checkRecruitmentRevision(tx, id, publishedRevision(row)?.content as unknown as ActivityPublicationContent | undefined, proposed);
-      await tx.activityRevision.update({
+      const frozen = await tx.activityRevision.update({
         where: { activity_id_revision: { activity_id: id, revision } },
         data: { revision_state: 'pending_review' },
       });
@@ -248,15 +229,15 @@ export class DraftController {
           previous_revision: row.published_revision,
         },
       });
-      const updated = await tx.activity.update({
+      await tx.activity.update({
         where: { id },
         data: {
           version: { increment: 1 },
           status: row.published_revision ? 'published' : 'pending_review',
         },
-        include: includeView,
+        select: { id: true },
       });
-      return reviewView(updated, review);
+      return reviewResponse(review, frozen, publishedRevision(row));
     });
   }
   @Post('activity-reviews/:id/withdraw') @HttpCode(200) withdraw(
@@ -275,16 +256,16 @@ export class DraftController {
         where: { id },
         data: { status: 'withdrawn', version: { increment: 1 }, reason: action.reason },
       });
-      await tx.activityRevision.update({
+      const frozen = await tx.activityRevision.update({
         where: { activity_id_revision: { activity_id: row.id, revision: r.revision } },
         data: { revision_state: 'withdrawn' },
       });
-      const updated = await tx.activity.update({
+      await tx.activity.update({
         where: { id: row.id },
         data: { version: { increment: 1 }, status: row.published_revision ? 'published' : 'draft' },
-        include: includeView,
+        select: { id: true },
       });
-      return reviewView(updated, result);
+      return reviewResponse(result, frozen, row.revisions.find(rev => rev.revision === r.previous_revision));
     });
   }
 }

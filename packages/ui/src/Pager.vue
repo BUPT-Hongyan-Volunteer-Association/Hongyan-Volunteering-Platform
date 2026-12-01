@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { pageCount } from './usePageRead';
 import UiIcon from './UiIcon.vue';
 const props = defineProps<{ page: number; size: number; total: number }>();
 defineEmits<{ change: [page: number] }>();
-const pages = computed(() => Math.max(1, Math.ceil(props.total / props.size)));
+const pages = computed(() => pageCount({ total: props.total, page_size: props.size }));
 </script>
 <template>
   <nav class="pager" aria-label="分页">

@@ -239,15 +239,8 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
             时长台账: '当前条件下没有时长记录',
             异常记录: '没有异常记录',
           }[tab];
-          if (empty) {
-            await visible(owner.getByText(empty, { exact: true }));
-            await fits(owner);
-            continue;
-          }
-          await owner.locator('.entry-list a').first().click();
-          await visible(owner.locator('article dl'));
+          await visible(owner.getByText(empty, { exact: true }));
           await fits(owner);
-          await link(owner, '返回' + tab).click();
         }
         await teacher.goto(admin);
         await visible(teacher.getByText('待审 1 项'));
@@ -295,15 +288,8 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
             申诉与更正: '当前没有反馈',
             通知失败队列: '当前条件下没有通知事件',
           }[section];
-          if (empty) {
-            await visible(teacher.getByText(empty, { exact: true }));
-            await fits(teacher);
-            continue;
-          }
-          await teacher.locator('main .entry-list a').first().click();
-          await visible(teacher.locator('article dl'));
+          await visible(teacher.getByText(empty, { exact: true }));
           await fits(teacher);
-          await link(teacher, '返回' + section).click();
         }
         for (const [section, label, choice, key, value] of [
           ['时长审核', '批次状态', '系统校验失败', 'status', 'failed'],
@@ -332,6 +318,18 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         await link(teacher, '全院日程').click();
         await visible(teacher.locator(width === 390 ? '.schedule-list' : '.chart-scroll'));
         await fits(teacher);
+      }
+    });
+
+    await t.test('审核相关列表修正超出范围的页码并保留筛选', async () => {
+      for (const [path, pageKey, filter] of [
+        ['/hours', 'page', 'status=pending_review'],
+        ['/manage/appeals', 'appeal_page', 'appeal_status=pending'],
+        ['/manage/corrections', 'group_page', 'group_status=pending_review'],
+      ]) {
+        await teacher.goto(admin + path + '?' + filter + '&' + pageKey + '=2');
+        await teacher.waitForURL(url => url.pathname === path && !url.searchParams.has(pageKey));
+        assert.equal(new URL(teacher.url()).searchParams.toString(), filter);
       }
     });
 
@@ -448,7 +446,18 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await student.reload();
       await visible(student.getByRole('heading', { name: '校园服务丙' }));
       await button(student, '返回日程').click();
+      await visible(student.locator('.chart rect[aria-pressed=true]'));
+      await visible(button(student, '查看活动'));
       await fits(student);
+      await button(student, '今天').click();
+      assert.equal(
+        await student.getByRole('group', { name: '时间刻度' }).getByRole('button', { name: '周', exact: true }).getAttribute('aria-pressed'),
+        'true',
+      );
+      assert.equal(
+        new URL(student.url()).searchParams.get('date'),
+        new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+      );
     });
 
     await t.test('公开地点获批后更新，学生确认变更，负责人可刷新回执', async () => {
@@ -503,6 +512,11 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await link(helper, '去查看并确认').click();
       await helper.waitForURL(url => url.pathname === '/notices' && url.searchParams.get('activity_id') === first.id);
       await helper.setViewportSize({ width: 1440, height: 900 });
+      await visible(helper.getByText('仅看「' + demoActivities.open.title + '」的通知'));
+      const scopedNotices = helper.url();
+      await link(helper, '查看所有活动通知').click();
+      await helper.waitForURL(url => !url.searchParams.has('activity_id'));
+      await helper.goto(scopedNotices);
       await link(helper, '全部 1').click();
       const inbox = helper.locator('.summary-list');
       await visible(inbox.getByText(/活动地点：活动室 A → 活动室 B/));
@@ -863,16 +877,32 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await button(owner, '重试').click();
       await visible(owner.getByRole('button', { name: '保存草稿', disabled: false }));
       assert.equal(await title.inputValue(), '尚未保存的标题');
+      await link(owner, '返回我的管理活动').click();
+      await visible(owner.getByRole('dialog', {name: '放弃未保存的内容？'}));
+      const membershipKey = {activity_id: first.id, account_id: (await db.account.findUniqueOrThrow({where:{username:'0000000002'}})).id};
+      const removed = await db.activityMember.delete({where:{activity_id_account_id:membershipKey}});
+      try {
+        await focus();
+        await visible(owner.getByText(lostTeamMessage));
+        assert.equal(await title.count(), 0);
+        assert.equal(await owner.getByRole('dialog').count(), 0);
+      } finally {
+        await db.activityMember.create({data: removed});
+      }
     });
 
     await t.test('新草稿只进入编辑送审，取消保留草稿、确认后从列表移除', async () => {
       await owner.goto(web + '/managed/new');
       await owner.getByLabel('活动标题', {exact:true}).fill('草稿删除演示');
+      await link(owner, '返回活动管理').click();
+      await button(owner.getByRole('dialog', {name:'放弃未保存的内容？'}), '继续编辑').click();
+      assert.equal(await owner.getByLabel('活动标题', {exact:true}).inputValue(), '草稿删除演示');
       const save = await holdResponse(owner, url => url.pathname === '/api/v1/organizer/activities');
       await button(owner,'保存草稿').click();
       try {
         await save.received;
         await link(owner, '返回活动管理').click();
+        await button(owner.getByRole('dialog', { name: '正在提交，确定离开？' }), '确认离开').click();
         await visible(link(owner, '草稿删除演示'));
       } finally { await save.release(); }
       await settleRender(owner);
@@ -967,6 +997,16 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         await visible(link(owner, '分页样例20'));
         assert.equal(new URL(owner.url()).searchParams.get('page'), '2');
       }
+      const search = owner.getByRole('searchbox', { name: '搜索管理活动' });
+      await search.fill('TEST-20');
+      await button(owner, '搜索').click();
+      await visible(link(owner, '分页样例20'));
+      assert.equal(await owner.locator('.managed-list li').count(), 1);
+      await link(owner, '报名名单').click();
+      await link(owner, '返回我的管理活动').click();
+      await visible(link(owner, '分页样例20'));
+      assert.equal(await search.inputValue(), 'TEST-20');
+      assert.equal(await owner.locator('.managed-list li').count(), 1);
     });
 
     await t.test('手机和桌面的旧日程链接进入所在周，窗口外活动保留筛选并关闭详情', async () => {
@@ -1250,27 +1290,11 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(student.getByRole('complementary', { name: '日程详情' }));
       const week = student.url();
       await link(student, '查看真实获批详情').click();
+      await student.getByText('查看具体服务时间（3 段）', { exact: true }).click();
+      await visible(student.locator('details[open]').getByText(/14:15–15:45/));
       await link(student, '返回日程').click();
       await student.waitForURL(week);
       await visible(student.locator('.chart rect[aria-pressed=true]'));
-      await student.setViewportSize({ width: 390, height: 844 });
-      await student.goto(web + '/schedule?unit=hour&view=chart&date=' + demo.anchor);
-      const morning = student.locator('.chart tr').filter({ hasText: '校园服务丙' }).locator('rect[role=button]');
-      await morning.focus();
-      await student.keyboard.press('Enter');
-      await button(student, '返回日程').click();
-      await visible(student.locator('.chart rect[aria-pressed=true]'));
-      await visible(button(student, '查看活动'));
-      await fits(student);
-      await button(student, '今天').click();
-      assert.equal(
-        await scale.getByRole('button', { name: '周', exact: true }).getAttribute('aria-pressed'),
-        'true',
-      );
-      assert.equal(
-        new URL(student.url()).searchParams.get('date'),
-        new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
-      );
     });
 
     await t.test('三端菜单贴合触发框，报名阶段可以选回所有阶段', async () => {
@@ -1737,7 +1761,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       const countReads = req => {
         if (req.method() !== 'GET') return;
         const path = new URL(req.url()).pathname;
-        if (path === '/api/v1/admin/activity-reviews') reads.queue++;
+        if (path === '/api/v1/admin/activity-reviews/summaries') reads.queue++;
         else if (path.startsWith('/api/v1/admin/activity-reviews/')) reads.detail++;
         else if (path.startsWith('/api/v1/organizer/activities/')) reads.managed++;
       };
@@ -1790,10 +1814,23 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await withdrawDialog.waitFor({ state: 'hidden' });
       assert.equal((await db.registration.findUniqueOrThrow({ where: { id: original } })).status, 'submitted');
       await button(student, '撤回报名').click();
-      await button(withdrawDialog, '确认撤回').click();
-      await visible(student.getByText('已撤回报名', { exact: true }));
-      assert.equal(await student.getByRole('heading', { name: '恢复申请' }).count(), 0);
-      assert.equal(await button(student, '撤回报名').count(), 0);
+      const afterWithdrawal = await holdResponse(student, url =>
+        url.pathname.endsWith('/me/registrations') && url.searchParams.get('id') === original, { status: 503 });
+      const withdrawalWrites = [];
+      const countWrite = req => { if (req.method() === 'POST' && req.url().endsWith('/' + original + '/withdraw')) withdrawalWrites.push(req); };
+      student.on('request', countWrite);
+      try {
+        try {
+          await button(withdrawDialog, '确认撤回').click();
+          await afterWithdrawal.received;
+          await visible(student.getByText('已撤回报名', { exact: true }));
+          assert.equal(await student.getByRole('heading', { name: '恢复申请' }).count(), 0);
+          assert.equal(await button(student, '撤回报名').count(), 0);
+        } finally { await afterWithdrawal.release(); }
+        await button(student, '重新读取').click();
+        await visible(link(student, '重新报名'));
+        assert.equal(withdrawalWrites.length, 1);
+      } finally { student.off('request', countWrite); }
       await link(student, '重新报名').click();
       assert.equal(new URL(student.url()).searchParams.get('reapply'), original);
       await button(student, '重新申请报名').click();
@@ -2116,6 +2153,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(owner.getByText('已送审，内容已冻结', { exact: true }));
       await student.goto(web + '/activities/' + weekly.id);
       await visible(student.getByRole('heading', { name: content.title, exact: true }));
+      await visible(student.getByText('每周六 14:00–16:00（北京时间）', { exact: true }));
       assert.equal(await student.getByRole('heading', { name: '停办与调期' }).count(), 0);
       const review = await db.activityReview.findFirstOrThrow({ where: { activity_id: weekly.id, status: 'pending' } });
       await teacher.goto(admin + '/reviews/' + review.id);

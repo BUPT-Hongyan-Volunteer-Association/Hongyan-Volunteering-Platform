@@ -2,8 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError, applyForActivity, createCommand, type Activity, type Registration, type RegistrationInput, type Student } from '@hongyan/contracts';
-import { activeRegistrationStatuses, registrationItemLabel, sameRegistrationItem, createSelectionCheck } from '@hongyan/contracts/activity';
-import { registrationLabels } from '../registrations/labels';
+import { activeRegistrationStatuses, registrationItemLabel, sameRegistrationItem, createSelectionCheck, registrationLabels } from '@hongyan/contracts/activity';
 
 const props = defineProps<{ activity: Activity; student?: Student; refreshing: boolean }>();
 const emit = defineEmits<{ applied: [registrations: Registration[]]; refresh: [] }>();

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import { computed, nextTick, ref } from 'vue';
-import { ApiError, createCommand, setAccountStatus, updateStudent, type AccountStatusPatch, type AccountSummary } from '@hongyan/contracts';
+import { ApiError, isCsrfMismatch, createCommand, setAccountStatus, updateStudent, type AccountStatusPatch, type AccountSummary } from '@hongyan/contracts';
 
 const props = defineProps<{ account: AccountSummary; self: boolean }>();
-const emit = defineEmits<{ saved: [AccountSummary]; studentSaved: [string, AccountSummary['status']]; reload: [] }>();
+const emit = defineEmits<{ saved: [AccountSummary]; studentSaved: [string, AccountSummary['status']]; reload: []; denied: [id: string]; sessionMismatch: [id: string] }>();
 const disabling = computed(() => props.account.status === 'active');
 const action = computed(() => disabling.value ? '停用' : '启用');
 const editing = ref(false), reason = ref(''), error = ref(''), stale = ref(false), busy = ref(false);
@@ -50,7 +50,9 @@ async function submit() {
       emit('saved', data.data);
     }
   } catch (e) {
-    stale.value = e instanceof ApiError && (e.body?.code === 'version_conflict' || e.status === 403 || e.status === 404);
+    if (isCsrfMismatch(e)) { emit('sessionMismatch', id); return; }
+    if (e instanceof ApiError && [401, 403, 404].includes(e.status ?? 0)) { emit('denied', id); return; }
+    stale.value = e instanceof ApiError && e.body?.code === 'version_conflict';
     error.value = e instanceof ApiError ? e.message : '操作结果未确认，请重试';
   } finally { busy.value = false; }
 }

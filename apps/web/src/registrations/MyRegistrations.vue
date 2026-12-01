@@ -11,7 +11,7 @@ import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { registrationLabels } from './labels';
+import { registrationLabels } from '@hongyan/contracts/activity';
 
 const route = useRoute();
 const router = useRouter();
@@ -75,6 +75,13 @@ function changed(msg: string) {
   feedback.value = msg;
   void load();
 }
+function refreshAfterWithdrawal(id: string, msg: string) {
+  if (id !== item.value) return;
+  lastList.value = undefined;
+  feedback.value = msg;
+  // The previous permissions and reapplication status no longer describe this registration.
+  void refresh();
+}
 function filter(value: string) {
   void router.push({ path: '/registrations', query: { status: value || undefined } });
 }
@@ -108,7 +115,7 @@ onUnmounted(() => {
         <template #action="{ row }">
           <RouterLink class="button primary compact" v-if="!item" :to="{ path: '/registrations/' + row.id, query: route.query }">办理与进度</RouterLink>
           <WithdrawRegistration v-if="item && result?.items[0]?.can_withdraw" :key="row.id + ':' + result.items[0].version"
-            :registration="result.items[0]" :paused="refreshing" @changed="changed" />
+            :registration="result.items[0]" :paused="refreshing" @changed="msg => refreshAfterWithdrawal(row.id, msg)" />
           <RouterLink v-if="item && row.reapply === 'open'" class="button primary compact"
             :to="{ path: '/activities/' + row.activityId, query: { reapply: row.id }, state: { registrationReturn: route.fullPath } }">重新报名</RouterLink>
           <RouterLink class="button compact" v-else-if="row.canViewActivity"

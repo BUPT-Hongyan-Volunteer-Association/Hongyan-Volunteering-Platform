@@ -64,6 +64,4 @@ dialog::backdrop { background: #17243a55; }
 h2 { margin-top: 0; }
 p { overflow-wrap: anywhere; white-space: pre-line; }
 .page-actions { justify-content: flex-end; margin-top: 16px; }
-button.danger { background: var(--danger); border-color: var(--danger); color: white; }
-button.danger:enabled:hover { background: #802a20; border-color: #802a20; }
 </style>

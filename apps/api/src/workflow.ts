@@ -5,7 +5,7 @@ import { validRoleAt } from './auth/account-access.js';
 import { Database, json, stable, type Tx } from './database.js';
 import { BusinessError, denied, envelope, expired, invalid, invisible } from './http.js';
 import { publicActivityStatuses } from './activities/filters.js';
-import { includeView, managedScope, staff, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
+import { includeView, managedScope, readWorkingActivity, staff, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
 
 export type Reauthorize = () => Promise<Actor>;
 export type Target =
@@ -116,7 +116,9 @@ export class Workflow {
           `SELECT id, published_revision, deleted_at FROM activity WHERE id=${id}::uuid FOR UPDATE`;
         if (!locked || (locked.deleted_at && access !== 'deleteDraft')) invisible();
         activityId = locked.id;
-        if (!('scopeActivityId' in target)) {
+        if ('reviewId' in target) {
+          row = await readWorkingActivity(tx, { id }, target.reviewId);
+        } else if (!('scopeActivityId' in target)) {
           const publishedOnly = 'registrationId' in target || 'requestId' in target || 'publishedActivityId' in target;
           row = await tx.activity.findUnique({ where: { id }, include: publishedOnly ? {
             ...includeView, revisions: { where: { revision: locked.published_revision ?? -1, revision_state: 'approved' } },

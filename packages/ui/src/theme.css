@@ -34,8 +34,6 @@
   --control-height: 40px;
   --compact-height: 32px;
   --form-width: 42rem;
-  --success: #246741;
-  --warning: #795913;
   --date-field-height: var(--control-height);
   --el-color-primary: var(--brand);
   --el-color-primary-light-3: #335caf;
@@ -151,6 +149,15 @@ button.primary:enabled:hover,
 .button.primary:hover {
   background: var(--brand-hover);
   color: #fff;
+}
+button.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: white;
+}
+button.danger:enabled:hover {
+  background: #802a20;
+  border-color: #802a20;
 }
 button:disabled {
   cursor: not-allowed;

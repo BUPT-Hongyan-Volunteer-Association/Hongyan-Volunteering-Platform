@@ -6,7 +6,7 @@ import { managedScope, staff } from '../activities/read.js';
 import { audit } from '../audit.js';
 import { studentId, type Actor, type SessionRequest } from '../auth/session.guard.js';
 import { Database, type Tx } from '../database.js';
-import { attachment, denied, invalid, invisible, uploadedFileName } from '../http.js';
+import { attachment, denied, invalid, isUuid, invisible, uploadedFileName } from '../http.js';
 import { Workflow } from '../workflow.js';
 import { ExportService } from '../exports/export.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -19,7 +19,6 @@ import { approvedOrigin } from './read-ledger.js';
 type Upload = { originalname: string; mimetype: string; buffer: Buffer };
 type Fields = { purpose: EvidencePurpose; activity_id?: string; target_id?: string; source_file_id?: string };
 const purposes: EvidencePurpose[] = ['hours_evidence', 'incident_evidence', 'appeal_evidence', 'redacted_evidence'];
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function fields(body: Record<string, unknown>): Fields {
   const input: Fields = { purpose: body.purpose as EvidencePurpose };
@@ -27,7 +26,7 @@ function fields(body: Record<string, unknown>): Fields {
   for (const [key, value] of Object.entries(body)) {
     if (key === 'purpose') continue;
     if (key !== 'activity_id' && key !== 'target_id' && key !== 'source_file_id') invalid(key, '未知的上传参数');
-    if (typeof value !== 'string' || !uuid.test(value)) invalid(key, '标识无效');
+    if (!isUuid(value)) invalid(key, '标识无效');
     input[key] = value.toLowerCase();
   }
   if (input.purpose === 'redacted_evidence') {

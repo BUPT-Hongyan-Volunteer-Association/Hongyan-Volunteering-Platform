@@ -1,5 +1,5 @@
 import type { StudentPage } from '@hongyan/contracts/types';
-import { excludedAccountRoles } from '../auth/account-access.js';
+import { excludedAccountRoles, managedAccountScope } from '../auth/account-access.js';
 import type { Actor } from '../auth/session.guard.js';
 import type { Database } from '../database.js';
 import { pagination } from '../activities/read.js';
@@ -44,12 +44,14 @@ export function studentWhere(filters: {
   };
 }
 
-export async function listStudents(db: Database, query: Record<string, string>) {
+export async function listStudents(db: Database, query: Record<string, string>, actor: Actor) {
   const { page, page_size, skip } = pagination(query);
   if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 100))
     invalid('q', '搜索词过长');
-  if (Object.keys(query).some(key => !['q', 'grade', 'status', 'page', 'page_size'].includes(key)))
+  if (Object.keys(query).some(key => !['q', 'grade', 'status', 'page', 'page_size', 'include_management'].includes(key)))
     invalid('query', '含有不支持的查询参数');
+  if (query.include_management !== undefined && !['true', 'false'].includes(query.include_management))
+    invalid('include_management', '账号办理查询选项无效');
   const status = query.status;
   if (status !== undefined && status !== 'active' && status !== 'inactive')
     invalid('status', '账号状态筛选值无效');
@@ -75,8 +77,16 @@ export async function listStudents(db: Database, query: Record<string, string>) 
               take: page_size,
             })
           : [];
+      let manageable: Set<string> | undefined;
+      if (query.include_management === 'true' && items.length) {
+        const accounts = await tx.account.findMany({
+          where: { ...managedAccountScope(actor), id: { in: items.map(row => row.account_id) } },
+          select: { id: true },
+        });
+        manageable = new Set(accounts.map(row => row.id));
+      }
       return {
-        items: items.map(studentView),
+        items: items.map(row => ({ ...studentView(row), ...(manageable && { can_manage: manageable.has(row.account_id) }) })),
         page,
         page_size,
         total,

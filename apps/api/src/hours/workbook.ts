@@ -1,5 +1,6 @@
 import type { FieldError } from '@hongyan/contracts/types';
 import { BusinessError, invalid } from '../http.js';
+import { exportWorkbook } from '../workbook.js';
 import { readSheetParts, scanSheet, type Cell } from '../ooxml.js';
 
 const headers = ['学号', '姓名', '活动编号', '服务日期', '认证时长（小时）', '备注', '是否有违纪情况'];
@@ -82,4 +83,18 @@ export async function parseHourWorkbook(filename: string, bytes: Buffer) {
   if (!width) bad('第 1 行', '缺少时长录入表头');
   const template_structure: Structure = width === 6 ? 'legacy_hours_6' : 'hours_misconduct_7';
   return { template_structure, date_system: parts.date_system, rows };
+}
+
+export function errorWorkbook(errors: FieldError[]) {
+  return exportWorkbook({
+    name: '校验错误',
+    worksheet: 'errors',
+    headers: ['原表行号', '字段', '错误原因'],
+    widths: [20, 20, 64],
+    rows: errors.map((error) => [
+      String(error.row ?? ''),
+      error.field ?? 'file',
+      error.message,
+    ]),
+  });
 }

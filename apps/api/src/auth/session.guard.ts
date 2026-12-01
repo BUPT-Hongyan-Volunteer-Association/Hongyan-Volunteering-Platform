@@ -62,7 +62,9 @@ export class SessionGuard implements CanActivate {
       !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
       session.csrf_token !== req.get('X-CSRF-Token')
     )
-      throw new BusinessError(403, 'forbidden', '会话校验失败，请刷新页面');
+      throw new BusinessError(403, 'forbidden', '会话校验失败，请重新核对后重试', [
+        { field: 'csrf_token', code: 'forbidden', message: '当前页面的会话校验凭据已失效' },
+      ]);
     if (mode === 'login') return true;
     const a = session.account;
     if (!a?.active) expired();

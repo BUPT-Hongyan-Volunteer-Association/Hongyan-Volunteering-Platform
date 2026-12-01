@@ -5,7 +5,7 @@ import { ApiError, createCommand, deleteActivityDraft, listManagedActivities, ty
 import { useRoute, useRouter } from 'vue-router';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { activityPrimaryStatus } from '@hongyan/ui/activityDisplay';
-import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { pageCount, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -16,9 +16,20 @@ const deleting = ref(false), failure = ref(''), feedback = ref('');
 const command = createCommand();
 const route = useRoute(), router = useRouter();
 const page = computed(() => pageNumber(route.query.page));
-const sourceQuery = computed(() => ({ page: page.value > 1 ? page.value : undefined }));
-const { data, loading, error, refresh: load } = usePageRead(page, async signal =>
-  (await listManagedActivities({ query: { scope: 'managed', page: page.value, page_size: 20 }, signal, throwOnError: true })).data.data, undefined, { keepPrevious: true });
+const term = computed(() => typeof route.query.q === 'string' ? route.query.q : '');
+const search = ref(term.value);
+watch(term, value => { search.value = value; });
+const sourceQuery = computed(() => ({ page: page.value > 1 ? page.value : undefined, managed_q: term.value || undefined }));
+function applySearch(q: string) {
+  return router.push({ path: '/managed', query: { q: q.trim() || undefined } });
+}
+const { data, loading, error, refresh: load } = usePageRead(() => [page.value, term.value], async signal => {
+  const q = term.value;
+  const { data } = await listManagedActivities({
+    query: { scope: 'managed', q: q || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true,
+  });
+  return { ...data.data, term: q };
+}, undefined, { keepPrevious: true });
 function openDelete(activity: Activity) {
   selected.value = activity;
   failure.value = feedback.value = '';
@@ -50,7 +61,7 @@ function refreshVisible() {
 }
 watch(data, (rows, _previous, cleanup) => {
   if (!rows) return;
-  const lastPage = Math.max(1, Math.ceil(rows.total / rows.page_size));
+  const lastPage = pageCount(rows);
   if (page.value > lastPage) {
     void router.replace({ query: { ...route.query, page: lastPage > 1 ? lastPage : undefined } });
     return;
@@ -73,14 +84,19 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
     <div class="page-heading">
       <h1>我的管理活动</h1>
     </div>
+    <form class="page-actions" role="search" @submit.prevent="applySearch(search)">
+      <input v-model="search" type="search" aria-label="搜索管理活动" placeholder="活动名称或编号" maxlength="100" />
+      <button>搜索</button>
+      <button v-if="term" type="button" @click="applySearch('')">清除搜索</button>
+    </form>
     <p v-if="feedback" role="status" class="notice">{{ feedback }}</p>
     <p v-if="loading && !data?.items.length" class="notice" role="status">正在读取活动…</p>
     <p v-else-if="error" role="alert">{{ error }} <button @click="load()">刷新</button></p>
     <div v-else-if="!data?.items.length" class="empty-state">
       <UiIcon name="FolderOpened" />
-      <p>暂无可管理的活动</p>
+      <p>{{ term ? '没有匹配的管理活动' : '暂无可管理的活动' }}</p>
     </div>
-    <ul v-else class="managed-list" :aria-busy="loading" :inert="data.page !== page">
+    <ul v-else class="managed-list" :aria-busy="loading" :inert="data.page !== page || data.term !== term">
       <li v-for="a in data.items" :key="a.id">
         <div class="managed-info">
           <div class="meta-line">{{ a.activity_code }}</div>
@@ -91,7 +107,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
             <span class="state-chip" :class="{ attention: a.has_pending_review }">{{
               activityPrimaryStatus(a)
             }}</span>
-            <span v-if="a.has_pending_review && a.status !== 'pending_review'" class="state-chip attention">待审核</span>
+            <span v-if="a.has_pending_review && a.status !== 'pending_review'" class="state-chip attention">修订待审</span>
           </div>
           <div class="meta-line">
             <span v-if="a.location"
@@ -99,14 +115,13 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
                 [a.campus, a.location].filter(Boolean).join(' · ')
               }}</span
             ><span><UiIcon name="Calendar" />{{ serviceDateText(a.schedule) }}</span>
-            <span v-if="a.has_pending_review && a.status !== 'pending_review'" class="state-chip attention">待审核</span>
           </div>
         </div>
         <div v-if="isUnpublishedDraft(a)" class="page-actions">
           <RouterLink class="button" :to="{ path: '/managed/' + a.id + '/edit', query: sourceQuery }">
             <UiIcon name="EditPen" />编辑送审
           </RouterLink>
-          <button v-if="a.owner_account_id === props.profile.account_id" type="button" class="delete-draft" @click="openDelete(a)">删除</button>
+          <button v-if="a.owner_account_id === props.profile.account_id" type="button" class="danger" @click="openDelete(a)">删除</button>
         </div>
         <div v-else class="page-actions">
           <RouterLink class="button" :to="{ path: '/managed/' + a.id + '/attendance', query: sourceQuery }">
@@ -127,13 +142,11 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
       :page="page"
       :size="data.page_size"
       :total="data.total"
-      @change="(next) => router.push({ query: { page: next } })"
+      @change="(next) => router.push({ query: { ...route.query, page: next } })"
     />
   </div>
 </template>
 <style scoped>
-button.delete-draft { background:var(--danger); border-color:var(--danger); color:white; }
-button.delete-draft:enabled:hover { background:#802a20; border-color:#802a20; color:white; }
 .managed-list {
   list-style: none;
   padding: 0;

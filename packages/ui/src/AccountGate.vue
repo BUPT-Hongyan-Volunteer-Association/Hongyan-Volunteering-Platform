@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { nextTick, onMounted, onUnmounted, provide, ref } from 'vue';
 import {
   ApiError,
   changeOwnPassword,
@@ -7,11 +7,13 @@ import {
   login,
   logout,
   openSession,
+  recoverSessionProfile,
   passwordRequirement,
   writeHeaders,
   type Profile,
 } from '@hongyan/contracts';
 
+import { formSessionKey, type SessionRecovery } from './formSession';
 import BrandName from './BrandName.vue';
 import AccountIdentity from './AccountIdentity.vue';
 import UiIcon from './UiIcon.vue';
@@ -43,6 +45,27 @@ async function restore() {
     }
   }
 }
+provide(formSessionKey, { async recover(): Promise<SessionRecovery> {
+  const account = profile.value?.account_id;
+  if (!account || stage.value !== 'ready') return 'changed';
+  try {
+    const latest = await recoverSessionProfile(account);
+    if (stage.value !== 'ready' || profile.value?.account_id !== account) return 'changed';
+    if (latest.account_id !== account) {
+      await restore();
+      return 'changed';
+    }
+    profile.value = latest;
+    await nextTick();
+    return 'ready';
+  } catch (reason) {
+    if (reason instanceof ApiError && (reason.status === 401 || reason.body?.code === 'password_change_required')) {
+      if (stage.value === 'ready') await restore();
+      return 'changed';
+    }
+    return 'unavailable';
+  }
+} });
 async function submit(action: 'login' | 'change' | 'logout') {
   if (busy.value) return;
   busy.value = true;

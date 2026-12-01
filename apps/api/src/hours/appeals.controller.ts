@@ -8,12 +8,11 @@ import { Workflow } from '../workflow.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { denied, envelope, invalid, invisible } from '../http.js';
+import { denied, envelope, invalid, isUuid, invisible } from '../http.js';
 import { organizerFeedbackTypes } from './events.js';
 import { appealActivity, appealActivityScope, appealInclude, appealViews, createAppeal, decideAppeal, openAppealStates, resolutionSources } from './appeals.js';
 
 type QueryValues = Record<string, string>;
-const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 @Controller()
 export class HourAppealsController {
@@ -32,10 +31,11 @@ export class HourAppealsController {
   @Header('Cache-Control', 'private, no-store')
   async activities(@Req() req: SessionRequest, @Query() query: QueryValues) {
     const scope = appealActivityScope(studentId(req.actor));
-    const { status = 'published', q, page, page_size } = query;
-    if (status !== 'archived' && !publicActivityStatuses.includes(status)) invalid('status', '活动状态筛选值无效');
+    const { activity_id, status = activity_id ? undefined : 'published', q, page, page_size } = query;
+    if (activity_id !== undefined && !isUuid(activity_id)) invalid('activity_id', '活动编号无效');
+    if (status !== undefined && status !== 'archived' && !publicActivityStatuses.includes(status)) invalid('status', '活动状态筛选值无效');
     if (q !== undefined && (typeof q !== 'string' || q.length > 100)) invalid('q', '搜索词过长或格式无效');
-    const result = await activityPage(this.db, { ...scope, status }, 'public', { q, page, page_size }, { range: undefined });
+    const result = await activityPage(this.db, { ...scope, ...(status && { status }), ...(activity_id && { id: activity_id }) }, 'public', { q, page, page_size }, { range: undefined });
     return envelope({ ...result, items: result.items.map(({ id, title, activity_code }) => ({ id, title, activity_code })) });
   }
 
@@ -60,7 +60,7 @@ export class HourAppealsController {
     const page = pagination(query);
     const { status, appeal_id: id } = query;
     if (status !== undefined && !['pending', 'in_review', 'resolved', 'rejected'].includes(status)) invalid('status', '反馈状态无效');
-    if (id !== undefined && !uuid.test(id)) invalid('appeal_id', '反馈编号无效');
+    if (id !== undefined && !isUuid(id)) invalid('appeal_id', '反馈编号无效');
     return this.db.$transaction(async (tx) => {
       if (activity && !await tx.activity.findFirst({ where: activity, select: { id: true } })) invisible();
       const where = { ...scope, status, id };

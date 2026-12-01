@@ -1,7 +1,7 @@
 import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { Worker } from 'node:worker_threads';
 import { BusinessError } from '../http.js';
-import type { WorkbookTasks } from './workbook-tasks.js';
+import type { WorkbookTasks } from './workbook-thread.js';
 
 @Injectable()
 export class WorkbookCpu implements OnApplicationShutdown {

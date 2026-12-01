@@ -224,16 +224,31 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
   }
 
   async rows(id: string, query: Record<string, string>) {
-    const { page, page_size, skip } = pagination(query);
+    const requested = pagination(query);
+    const { page_size } = requested;
+    let { page, skip } = requested;
+    if (query.errors_only !== undefined && !['true', 'false'].includes(query.errors_only))
+      invalid('errors_only', '错误行筛选值无效');
+    const row = query.locate_row === undefined ? undefined : Number(query.locate_row);
+    if (row !== undefined && (!Number.isSafeInteger(row) || row < 2 || row > 1048576))
+      invalid('locate_row', '请填写有效的原表行号');
+    const where = { batch_id: id, ...(query.errors_only === 'true' && { action: 'error' }) };
     return this.db.$transaction(
       async (tx) => {
         const batch = await tx.studentImportBatch.findUnique({ where: { id }, select: { id: true } });
         if (!batch) invisible();
-        const total = await tx.studentImportRow.count({ where: { batch_id: id } });
+        if (row !== undefined) {
+          if (!await tx.studentImportRow.findFirst({ where: { ...where, row_number: row }, select: { row_number: true } }))
+            invalid('locate_row', '当前范围内没有该原表行');
+          const before = await tx.studentImportRow.count({ where: { ...where, row_number: { lt: row } } });
+          page = Math.floor(before / page_size) + 1;
+          skip = (page - 1) * page_size;
+        }
+        const total = await tx.studentImportRow.count({ where });
         const items =
           skip < total
             ? await tx.studentImportRow.findMany({
-                where: { batch_id: id },
+                where,
                 orderBy: { row_number: 'asc' },
                 skip,
                 take: page_size,

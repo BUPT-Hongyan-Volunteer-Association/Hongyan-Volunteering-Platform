@@ -292,6 +292,8 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal(batch.status, 'ready');
       assert.equal(batch.error_count, 0);
       assert.equal(batch.created_count, 2);
+      const preview = (await teacher.request('/admin/student-imports/' + batch.id + '/rows')).data;
+      assert.equal(preview.items.find(row => row.row_number === 2).grade, '2026');
       const key = randomUUID();
       const committed = await teacher.write(
         'POST',
@@ -744,38 +746,7 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       );
     });
 
-    await t.test('v1.5 五列名单可导入，非法年级按原表行报错', async () => {
-      const fiveColumns = buildWorkbook({
-        sheets: [
-          rosterSheet(
-            [
-              {
-                number: 2,
-                values: ['2026123456', '五列学生', '2026', '0000001901'],
-              },
-            ],
-          ),
-        ],
-        prefix: true,
-        sharedStrings: true,
-      });
-      const batch = await uploadImport(teacher, fiveColumns);
-      assert.equal(batch.status, 'ready');
-      const preview = (await teacher.request('/admin/student-imports/' + batch.id + '/rows')).data;
-      assert.equal(preview.items[0].grade, '2026');
-      assert.equal(
-        (
-          await teacher.write(
-            'POST',
-            '/admin/student-imports/' + batch.id + '/commit',
-            commitBody(batch),
-          )
-        ).status,
-        200,
-      );
-      const stored = await db.student.findUniqueOrThrow({ where: { student_no: '2026123456' } });
-      assert.equal(stored.grade, '2026');
-
+    await t.test('非法年级按原表行报错并拒绝确认', async () => {
       const badGrade = await uploadImport(
         teacher,
         workbook([
@@ -803,21 +774,33 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       );
     });
 
-    await t.test('缺少学院列时确认批次保留已有档案资料', async () => {
-      const values = ['2026999101', '跨模板学生', '2026', '2026000101', '示例学院'];
-      const rows = [{ number: 2, values }];
+    await t.test('缺少学院列时新建不写学院，确认复核保留已有档案的学院', async () => {
+      const existing = ['2026999101', '跨模板学生', '2026', '2026000101', '示例学院'];
+      const newcomer = ['0000001401', '缺省学院学生', '2026', '0000001501'];
+      const rows = [{ number: 2, values: existing }, { number: 3, values: newcomer }];
       const confirm = batch => teacher.write('POST', '/admin/student-imports/' + batch.id + '/commit', commitBody(batch));
+      const readRows = async batch => (await teacher.request('/admin/student-imports/' + batch.id + '/rows')).data.items;
+
       const pending = await uploadImport(teacher, workbook(rows, { includeCollege: false }));
-      const full = await uploadImport(teacher, workbook(rows));
+      assert.equal(pending.status, 'ready');
+      assert.equal(pending.created_count, 2);
+      const preview = await readRows(pending);
+      assert.equal(preview.find(row => row.row_number === 2).raw_values.college, undefined);
+      assert.equal(preview.find(row => row.row_number === 3).college, undefined);
+
+      const full = await uploadImport(teacher, workbook([rows[0]]));
       assert.equal((await confirm(full)).data.created_count, 1);
-      assert.equal((await confirm(pending)).data.skipped_count, 1);
-      const student = await db.student.findUniqueOrThrow({ where: { student_no: values[0] } });
-      assert.equal(student.college, '示例学院');
-      const changed = await uploadImport(teacher, workbook([{ number: 2, values: values.slice(0, 4) }]));
+      const committed = await confirm(pending);
+      assert.equal(committed.status, 200);
+      assert.equal(committed.data.created_count, 1);
+      assert.equal(committed.data.skipped_count, 1);
+      const stored = async values => db.student.findUniqueOrThrow({ where: { student_no: values[0] } });
+      assert.equal((await stored(existing)).college, '示例学院');
+      assert.equal((await stored(newcomer)).college, null);
+
+      const changed = await uploadImport(teacher, workbook([{ number: 2, values: existing.slice(0, 4) }]));
       assert.equal(changed.status, 'invalid');
-      const rawValues = async batch => (await teacher.request('/admin/student-imports/' + batch.id + '/rows')).data.items[0].raw_values;
-      assert.equal((await rawValues(pending)).college, undefined);
-      assert.equal((await rawValues(changed)).college, '');
+      assert.equal((await readRows(changed))[0].raw_values.college, '');
     });
 
     await t.test('旧预览缺少年级原始键时，确认仍复核已推导的年级', async () => {
@@ -914,37 +897,6 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal(committed.status, 200);
       const stored = await db.student.findUniqueOrThrow({ where: { student_no: '0000001601' } });
       assert.equal(stored.college, '信息与通信工程学院');
-    });
-
-    await t.test('学院列缺省的五列名单仍可导入', async () => {
-      const legacy = buildWorkbook({
-        sheets: [
-          rosterSheet(
-            [
-              {
-                number: 2,
-                values: ['0000001401', '缺省学院学生', '2026', '0000001501'],
-              },
-            ],
-            { includeCollege: false },
-          ),
-        ],
-        prefix: true,
-        sharedStrings: true,
-      });
-      const batch = await uploadImport(teacher, legacy);
-      assert.equal(batch.status, 'ready');
-      assert.equal(batch.created_count, 1);
-      const preview = (await teacher.request('/admin/student-imports/' + batch.id + '/rows')).data;
-      assert.equal(preview.items[0].college, undefined);
-      const committed = await teacher.write(
-        'POST',
-        '/admin/student-imports/' + batch.id + '/commit',
-        commitBody(batch),
-      );
-      assert.equal(committed.status, 200);
-      const stored = await db.student.findUniqueOrThrow({ where: { student_no: '0000001401' } });
-      assert.equal(stored.college, null);
     });
 
     await t.test('5,000 条非空数据行可校验，表格范围外与空行按规则处理', async () => {

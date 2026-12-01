@@ -21,13 +21,12 @@ import {
   type Registration,
   type ActivityRosterPage,
 } from '@hongyan/contracts';
-import { canChangeRegistration } from '@hongyan/contracts/activity';
+import { canChangeRegistration, registrationLabels } from '@hongyan/contracts/activity';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import ExportButton from '@hongyan/ui/ExportButton.vue';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
-import { noAccess } from '@hongyan/ui/usePageRead';
+import { pageCount, noAccess } from '@hongyan/ui/usePageRead';
 import { useIdSelection } from '@hongyan/ui/useSelection';
-import { registrationLabels } from './labels';
 import Pager from '@hongyan/ui/Pager.vue';
 const props = defineProps<{ writesPaused: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -137,7 +136,7 @@ async function load(background = false, paging = false) {
       signal: request.signal, throwOnError: true,
     });
     if (turn !== serial) return;
-    const lastPage = Math.max(1, Math.ceil(data.data.total / data.data.page_size));
+    const lastPage = pageCount(data.data);
     if (page.value > lastPage) {
       page.value = lastPage;
       return;

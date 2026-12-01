@@ -26,7 +26,7 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
     { number: 3, values: profile, extra: { G: '多余列' } },
     ...Array.from({ length: 99 }, (_, index) => ({
       number: index + 4,
-      values: [String(2026940000 + index), '分页学生' + index, index === 0 ? '大一' : '2026', ''],
+      values: [String(2026940000 + index), '分页学生' + index, index === 0 || index === 98 ? '大一' : '2026', ''],
     })),
   ]);
   const fixed = workbook([{ number: 2, values: profile }]);
@@ -39,6 +39,9 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await page.getByRole('heading', { name: '建档导入' }).waitFor();
   await page.getByRole('button', { name: '选择或拖入学生建档模板' }).waitFor();
 
+  await upload({ name: '名单.txt', buffer: Buffer.from('名单'), mimeType: 'text/plain' });
+  await button('重新选择名单').waitFor();
+  assert.equal(await button('重试读取').count(), 0);
   // 相同资料的第二行在 G 列多填一项：预览必须保留该行错误并阻止确认
   let statusReads = 0, rowReads = 0, publish = false;
   const pollRoute = url => /\/admin\/student-imports\/[a-f0-9-]+$/.test(url.pathname);
@@ -52,11 +55,23 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   };
   page.on('request', countRows);
   await page.route(pollRoute, holdValidation);
+  const uploadPath = url => url.pathname === '/api/v1/admin/student-imports';
+  let firstKey;
+  await page.route(uploadPath, async route => {
+    firstKey = route.request().headers()['idempotency-key'];
+    const accepted = await route.fetch();
+    assert.equal(accepted.status(), 202);
+    await route.abort('failed');
+  }, { times: 1 });
   await upload({
     name: '含错误名单.xlsx',
     buffer: invalid,
     mimeType,
   });
+  const replay = page.waitForRequest(req => uploadPath(new URL(req.url())) && req.method() === 'POST');
+  await button('重试上传').click();
+  assert.ok(firstKey);
+  assert.equal((await replay).headers()['idempotency-key'], firstKey);
   try {
     await page.waitForFunction(() => document.querySelector('.page-heading .state-chip')?.textContent?.includes('校验'));
     while (statusReads < 3) await page.waitForResponse(response => pollRoute(new URL(response.url())), { timeout: 5000 });
@@ -92,6 +107,16 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   assert.equal(await badGradeRow.getByRole('cell', { name: '大一', exact: true }).count(), 1);
   assert.equal(await button('确认建档').count(), 0);
   await fits(page);
+
+  await button('仅看错误行').click();
+  const lastError = page.locator('tr[data-row="102"]');
+  await lastError.waitFor();
+  assert.equal(await page.locator('tr[data-row]').count(), 3);
+  await link(page, '在全部行中定位原表第 102 行').click();
+  await page.waitForFunction(() => document.activeElement?.id === 'import-row-102');
+  assert.match(await page.getByRole('navigation', { name: '分页' }).innerText(), /2 \/ 2/);
+  await button('上一页').click();
+  await errorRow.waitFor();
 
   // 第二页暂不可用时保留第一页，重试时仍请求第二页。
   await page.route(
@@ -130,7 +155,6 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
 
   // 切换批次：旧批次详情响应较慢时不得覆盖新批次，确认必须作用于当前批次
   const uploadReady = async (name, studentNo) => {
-    await page.waitForFunction(() => !document.querySelector('.dropzone')?.classList.contains('busy'));
     const before = new URL(page.url()).pathname;
     await upload({
       name,
@@ -332,6 +356,7 @@ export async function checkProfileCorrectionPages(page, admin) {
   await commit(1, 0);
   const conflict = await upload('待核对的班级名单', [corrected, newcomer], '内容有误');
   const firstRow = page.locator('tr[data-row="2"]');
+  await button(page, '仅看错误行').click();
   await firstRow.getByRole('link', { name: /修正资料/ }).click();
   const field = (win, name) => win.getByLabel(name, { exact: true });
   assert.equal(await field(page, '学号').inputValue(), number);
@@ -395,6 +420,7 @@ export async function checkProfileCorrectionPages(page, admin) {
   await page.getByText(/学生资料已保存/).first().waitFor();
   await link(page, '返回建档预览').click();
   await page.waitForURL(url => url.pathname === conflict && url.searchParams.get('row') === '2');
+  assert.equal(new URL(page.url()).searchParams.get('errors'), '1');
   assert.match(await firstRow.innerText(), /错误/);
   await upload('已核对的班级名单', [corrected, newcomer], '待确认');
   await commit(1, 1);

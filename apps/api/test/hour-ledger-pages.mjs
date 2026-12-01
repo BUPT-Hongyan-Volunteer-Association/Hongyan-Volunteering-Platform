@@ -131,7 +131,10 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await capture(student, 'hour-ledger-mobile');
   await worker.drain();
   await link(student, '通知').click();
-  await shown(text(student, title + '时长审核结果'));
+  await text(student, title + '时长审核结果').click();
+  await link(student, '查看本次时长记录').click();
+  await shown(text(student, '本次通知关联的台账记录'));
+  await shown(text(student, '筛选范围内累计 2.0 小时'));
   await secondStudent.reload();
   await shown(text(secondStudent, '0.0 小时'));
 
@@ -139,16 +142,18 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await link(student, '反馈这笔时长').click();
   await student.getByLabel('情况说明').fill('这笔 2.0 小时并非本人服务，请复核。');
   const discardFeedback = student.getByRole('dialog', { name: '放弃未保存的内容？' });
-  await button(student, '取消').click();
-  await button(discardFeedback, '继续编辑').click();
+  for (const leave of [link(student, '返回我的'), link(student, '通知'), button(student, '取消')]) {
+    await leave.click();
+    await button(discardFeedback, '继续编辑').click();
+  }
   assert.equal(await student.getByLabel('情况说明').inputValue(), '这笔 2.0 小时并非本人服务，请复核。');
   const pending = await holdResponse(student, '**/api/v1/me/appeals');
   await button(student, '提交反馈').click();
   await pending.received;
   await button(student, '返回反馈列表').click();
-  const pendingLeave = student.getByRole('dialog', { name: '提交中，返回反馈列表？' });
+  const pendingLeave = student.getByRole('dialog', { name: '正在提交，确定离开？' });
   await shown(pendingLeave.getByText(/离开后仍可能提交成功/));
-  await button(pendingLeave, '返回反馈列表').click();
+  await button(pendingLeave, '确认离开').click();
   const feedback = link(student, /错账反馈 · 时长账务验收活动/);
   await shown(feedback);
   await pending.release();
@@ -319,7 +324,11 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   }
   await close(wrongPath, 'rekey_hours', false);
   await close(missingPath, 'add_missing_hours', true);
-  await student.goto(web + wrongPath);
+  await worker.drain();
+  await link(student, '通知').click();
+  await text(student, '本人反馈已有处理结果').click();
+  await link(student, '查看这条反馈').click();
+  await student.waitForURL(url => url.pathname === wrongPath);
   await shown(text(student, '本人错记时长已撤销'));
   assert.equal(await text(student, b.account.display_name).count(), 0);
   await secondStudent.goto(web + missingPath);

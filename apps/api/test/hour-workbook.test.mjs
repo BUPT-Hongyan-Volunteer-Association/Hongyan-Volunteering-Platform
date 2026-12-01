@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
-import { errorWorkbook } from '../dist/hours/error-report.js';
 import { readXlsxSheet } from '../dist/students/xlsx.js';
-import { parseHourWorkbook } from '../dist/hours/workbook.js';
+import { errorWorkbook, parseHourWorkbook } from '../dist/hours/workbook.js';
 import { asStrict, cell, headers, row, sheet, template, workbook } from './hour-workbook-fixture.mjs';
 
 const parse = (buffer) => parseHourWorkbook('合成.xlsx', buffer);

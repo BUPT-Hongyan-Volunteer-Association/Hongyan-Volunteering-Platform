@@ -2,7 +2,7 @@ import { Controller, Get, Param, ParseUUIDPipe, Query, Req } from '@nestjs/commo
 import { pagination } from '../activities/read.js';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { Database } from '../database.js';
-import { envelope } from '../http.js';
+import { envelope, invalid, isUuid } from '../http.js';
 import { hourLedgerFilters, readHourLedger, type HourLedgerScope } from './read-ledger.js';
 
 type QueryValues = Record<string, string>;
@@ -28,8 +28,18 @@ export class HourLedgerController {
 
   private async read(req: SessionRequest, query: QueryValues, scope: HourLedgerScope) {
     const page = pagination(query);
+    const filters = hourLedgerFilters(query);
+    if (scope.type === 'my_hours') {
+      if (query.source_id !== undefined && query.activity_id === undefined) invalid('activity_id', '查看来源记录须指定活动');
+      for (const field of ['source_id', 'activity_id'] as const) {
+        const value = query[field];
+        if (value === undefined) continue;
+        if (!isUuid(value)) invalid(field, '编号无效');
+        filters[field] = value;
+      }
+    }
     const result = await this.db.$transaction(
-      (tx) => readHourLedger(tx, req.actor, scope, hourLedgerFilters(query), page), { isolationLevel: 'RepeatableRead' },
+      (tx) => readHourLedger(tx, req.actor, scope, filters, page), { isolationLevel: 'RepeatableRead' },
     );
     return envelope({ ...result, page: page.page, page_size: page.page_size });
   }

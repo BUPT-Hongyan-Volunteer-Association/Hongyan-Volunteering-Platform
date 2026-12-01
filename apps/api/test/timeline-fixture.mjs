@@ -66,7 +66,7 @@ export async function createScheduleDataset(
       member_role: 'owner',
     })),
   });
-  return { date, codePrefix, codes, count };
+  return { codes };
 }
 
 /** 把一项活动挪到窗口外的某日同时段：只改这一项的获批版本，其余项与 `total` 由服务端跟随。 */
