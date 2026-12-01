@@ -12,7 +12,7 @@ import { denied, envelope, invalid, invisible, checkVersion, wrongState, uploade
 import { managedScope, pagination, staff } from '../activities/read.js';
 import { Workflow } from '../workflow.js';
 import { validate } from '../validation.js';
-import { batchView, digest, emptySummary, mime } from './batch-data.js';
+import { batchSummaries, batchView, digest, emptySummary, mime } from './batch-data.js';
 import { HourValidationWorker } from './validation-worker.js';
 import { requestVoid, reviewBatch, submitBatch } from './batch-review.js';
 
@@ -107,26 +107,36 @@ export class HourBatchesController {
 
   @Get('organizer/activities/:id/hour-imports')
   async list(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest, @Query() query: QueryValues) {
-    return this.page(req, query, id, false);
+    return this.page(req, query, id, 'activity');
   }
 
   @Get('admin/hour-imports')
   async queue(@Req() req: SessionRequest, @Query() query: QueryValues) {
-    if (!staff(req.actor)) denied();
-    if (query.activity_id !== undefined && !uuid.test(query.activity_id)) invalid('activity_id', '活动 ID 无效');
-    return this.page(req, query, query.activity_id, true);
+    return this.page(req, query, query.activity_id, 'review');
   }
 
-  private page(req: SessionRequest, query: QueryValues, id: string | undefined, admin: boolean) {
+  @Get('hour-import-summaries')
+  summaries(@Req() req: SessionRequest, @Query() query: QueryValues) {
+    if (query.scope !== 'review' && query.scope !== 'activity') invalid('scope', '请选择批次范围');
+    return this.page(req, query, query.activity_id, query.scope, true);
+  }
+
+  private page(req: SessionRequest, query: QueryValues, id: string | undefined, scope: 'activity' | 'review', summary = false) {
+    if (scope === 'review' && !staff(req.actor)) denied();
+    if ((scope === 'activity' || id !== undefined) && (typeof id !== 'string' || !uuid.test(id)))
+      invalid('activity_id', '活动 ID 无效');
     const {page,page_size,skip} = pagination(query);
     const status = query.status === undefined ? undefined : choice(query.status,'status',statuses);
     const mode = query.mode === undefined ? undefined : choice(query.mode,'mode',['new','correction','void']);
     return this.db.$transaction(async (tx) => {
-      if (!admin && !await tx.activity.findFirst({where:{id,...managedScope(req.actor)},select:{id:true}})) return invisible();
+      if (scope === 'activity' && !await tx.activity.findFirst({where:{id,...managedScope(req.actor)},select:{id:true}})) return invisible();
       const where = {activity_id:id,status,mode};
       const total = await tx.hourImportBatch.count({ where });
-      const batches = await tx.hourImportBatch.findMany({where,skip,take:page_size,orderBy:[{created_at:'desc'},{id:'desc'}]});
-      return envelope({items:batches.map(batchView),total,page,page_size});
+      const window = { where, skip, take: page_size, orderBy: [{ created_at: 'desc' as const }, { id: 'desc' as const }] };
+      const items = summary
+        ? await batchSummaries(tx, (await tx.hourImportBatch.findMany({ ...window, select: { id: true } })).map(row => row.id))
+        : (await tx.hourImportBatch.findMany(window)).map(batchView);
+      return envelope({ items, total, page, page_size });
     },{isolationLevel:'RepeatableRead'});
   }
 

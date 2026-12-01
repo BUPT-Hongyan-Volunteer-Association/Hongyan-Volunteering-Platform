@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
 import Pager from '@hongyan/ui/Pager.vue';
-import { listActivityHourBatches } from '@hongyan/contracts';
+import { listHourImportSummaries } from '@hongyan/contracts';
 import HourUpload from './HourUpload.vue';
 import { beijing, statuses } from '@hongyan/ui/hourDisplay';
 
@@ -14,7 +14,7 @@ const route = useRoute(), router = useRouter();
 const activityId = String(route.params.id), size = 20;
 const page = computed(() => pageNumber(route.query.batch_page));
 const { data, loading, error, refresh } = usePageRead(page, async (signal) =>
-  (await listActivityHourBatches({path:{id:activityId},query:{page:page.value,page_size:size},signal,throwOnError:true})).data.data, () => emit('denied'));
+  (await listHourImportSummaries({query:{scope:'activity',activity_id:activityId,page:page.value,page_size:size},signal,throwOnError:true})).data.data, () => emit('denied'));
 const records = computed(() => (data.value?.items ?? []).map(batch => ({
   to: { name: 'hour-batch', params: { id: activityId, item: batch.id }, query: route.query },
   id: batch.id, title: batch.source_file_name ?? batch.batch_code, status: statuses[batch.status],
