@@ -10115,14 +10115,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/student'
-        page:
+        page: &pageNumber
           type: integer
           minimum: 1
-        page_size:
+        page_size: &pageSize
           type: integer
           minimum: 1
           maximum: 100
-        total:
+        total: &pageTotal
           type: integer
           minimum: 0
         grade_options:
@@ -10145,16 +10145,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/activity'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10168,16 +10161,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/activity_review'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10196,16 +10182,9 @@ components:
               required: [activity_status]
               properties:
                 activity_status: *id006
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10219,16 +10198,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/exit_request'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10242,16 +10214,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/attendance'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10275,16 +10240,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/notice'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10298,16 +10256,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/receipt'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10321,16 +10272,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_row'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10371,16 +10315,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_import_summary'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10394,16 +10331,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_batch'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10417,16 +10347,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/student_import_row'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10440,16 +10363,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/incident'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10463,16 +10379,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/appeal'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10489,16 +10398,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/restriction'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - mode
@@ -10513,16 +10415,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/audit_event'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -10536,16 +10431,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_record'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
         total_hours:
           type: string
           description: 非负十进制字符串。仅合计全筛选范围内的current记录，历史记录和分页不改变合计口径。累计值不受单条999.9小时限制。
@@ -10928,16 +10816,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/activity_revision'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11070,16 +10951,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/restoration_request'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11188,16 +11062,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/timeline_activity'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
         state_evaluated_at:
           type: string
           format: date-time
@@ -11482,16 +11349,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/hour_correction_group'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11551,16 +11411,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/notification_event'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11620,16 +11473,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/account_summary'
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
       additionalProperties: false
       required:
       - items
@@ -11878,16 +11724,9 @@ components:
             - required:
               - student_no
               - student_name
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
         status_counts:
           $ref: '#/components/schemas/roster_status_counts'
         can_decide: {type: boolean, description: 按活动状态和当前获批安排判断名单决定是否开放。}
