@@ -1,10 +1,12 @@
 <script setup lang="ts" generic="T extends string | number">
 import { computed } from 'vue';
-import { ElSelect } from 'element-plus';
+import { ElConfigProvider, ElSelect } from 'element-plus';
+import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { dropdownPosition } from './dropdownPosition';
 import 'element-plus/es/components/select/style/css';
 
 type Choice = T | { value: T; label: string; disabled?: boolean };
+defineOptions({ inheritAttrs: false });
 const props = defineProps<{
   label: string;
   options: readonly Choice[];
@@ -20,24 +22,26 @@ const choices = computed(() =>
 );
 </script>
 <template>
-  <ElSelect
-    class="platform-select"
-    :class="{ 'platform-select--wrap': wrapLabel }"
-    :aria-label="label"
-    :disabled="disabled"
-    :model-value="modelValue"
-    @update:model-value="emit('update:modelValue', $event)"
-    @visible-change="(visible: boolean) => visible && emit('open')"
-    :options="choices"
-    :empty-values="[null, undefined]"
-    placement="bottom-start"
-    :fallback-placements="['top-start']"
-    teleported
-    :show-arrow="false"
-    :offset="4"
-    :popper-options="dropdownPosition"
-    :popper-class="wrapLabel ? 'platform-options platform-options--wrap' : 'platform-options'"
-  />
+  <ElConfigProvider :locale="zhCn">
+    <ElSelect v-bind="$attrs"
+      class="platform-select"
+      :class="{ 'platform-select--wrap': wrapLabel }"
+      :aria-label="label"
+      :disabled="disabled"
+      :model-value="modelValue"
+      @update:model-value="emit('update:modelValue', $event)"
+      @visible-change="(visible: boolean) => visible && emit('open')"
+      :options="choices"
+      :empty-values="[null, undefined]"
+      placement="bottom-start"
+      :fallback-placements="['top-start']"
+      teleported
+      :show-arrow="false"
+      :offset="4"
+      :popper-options="dropdownPosition"
+      :popper-class="wrapLabel ? 'platform-options platform-options--wrap' : 'platform-options'"
+    />
+  </ElConfigProvider>
 </template>
 <style>
 .platform-select.el-select {

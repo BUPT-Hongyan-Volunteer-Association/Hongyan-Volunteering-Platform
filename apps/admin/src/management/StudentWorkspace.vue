@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getStudentWorkspace, type Profile } from '@hongyan/contracts';
-import HourLedger from '@hongyan/ui/HourLedger.vue';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { usePageRead } from '@hongyan/ui/usePageRead';
-import AccountLookup from './AccountLookup.vue';
+
+const AccountLookup = defineAsyncComponent(() => import('./AccountLookup.vue'));
+const HourLedger = defineAsyncComponent(() => import('@hongyan/ui/HourLedger.vue'));
 
 const props = defineProps<{ profile: Profile }>();
 const route = useRoute(), router = useRouter();
