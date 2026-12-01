@@ -3,7 +3,8 @@ import type { Activity as View, ActivityInput } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Actor } from '../auth/session.guard.js';
 import { validRoleAt } from '../auth/account-access.js';
-import { denied, invalid } from '../http.js';
+import { denied, invalid, invisible } from '../http.js';
+import type { Tx } from '../database.js';
 
 export const staff = (a: Actor) => a.roles.includes('reviewer') || a.roles.includes('tech_admin');
 export const eligibleOrganizer = (now: Date): Prisma.AccountWhereInput => ({
@@ -39,6 +40,21 @@ export const includeView = {
   },
 } as const;
 export type LoadedActivity = Prisma.ActivityGetPayload<{ include: typeof includeView }>;
+
+/** 工作区只读当前版本。按审核 ID 访问时还要保留该次审核与它对照的获批快照。 */
+export async function readWorkingActivity(tx: Tx, where: Prisma.ActivityWhereInput, reviewId?: string): Promise<LoadedActivity> {
+  const activity = await tx.activity.findFirst({ where, include: { members: includeView.members } });
+  if (!activity) invisible();
+  const reviews = await tx.activityReview.findMany({
+    where: { activity_id: activity.id, ...(reviewId ? { id: reviewId }
+      : { OR: [{ revision: activity.working_revision }, { status: 'pending' }] }) },
+  });
+  const pointers = [activity.working_revision, activity.published_revision, ...reviews.flatMap(r => [r.revision, r.previous_revision])];
+  const revisions = await tx.activityRevision.findMany({
+    where: { activity_id: activity.id, revision: { in: pointers.filter((rev): rev is number => rev !== null) } },
+  });
+  return { ...activity, reviews, revisions };
+}
 
 /** 列表、日程与管理详情共用的读取视图：活动行加已取回的版本快照。 */
 export type PageRow = {
