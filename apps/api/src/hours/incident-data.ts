@@ -2,10 +2,16 @@ import type { Tx } from '../database.js';
 import type { Incident, Prisma } from '../generated/prisma/client.js';
 import { approvedOrigin, approvedTitles } from './read-ledger.js';
 
+// A finding of no misconduct can still document attendance for a missing-hours claim.
+export const recordedParticipation = {
+  kind: { in: ['late', 'unregistered_participation'] },
+  status: { in: ['pending', 'confirmed', 'rejected'] },
+} satisfies Prisma.IncidentWhereInput;
+
 export function incidentParticipants(activity_id: string): Prisma.StudentWhereInput {
   return { OR: [
     { registrations: { some: { activity_id } } },
-    { attendance: { some: { activity_id, cleared_at: null } } },
+    { incidents: { some: { activity_id, ...recordedParticipation } } },
     { hour_records: { some: { activity_id, ...approvedOrigin } } },
   ] };
 }
@@ -20,7 +26,7 @@ export async function incidentLabels(tx: Tx, rows: IncidentKey[], own: boolean) 
     select: { id: true, activity_code: true, published_revision: true },
   });
   const title = await approvedTitles(tx, activities.map(a => ({ activity_id: a.id, revision: a.published_revision })));
-  const titles = new Map(activities.map(a => [a.id, title(a.id, a.published_revision) ?? a.activity_code]));
+  const labels = new Map(activities.map(a => [a.id, { activity_title: title(a.id, a.published_revision) ?? a.activity_code, activity_code: a.activity_code }]));
   const students = own ? [] : await tx.student.findMany({
     where: { id: { in: [...new Set(rows.map(row => row.student_id))] } },
     select: { id: true, student_no: true, account: { select: { display_name: true } } },
@@ -32,5 +38,5 @@ export async function incidentLabels(tx: Tx, rows: IncidentKey[], own: boolean) 
     select: { resource_id: true, actor_id: true, reason: true },
   }) : [];
   const revocations = new Map(events.map(e => [e.resource_id, { revoked_by: e.actor_id, revoke_reason: e.reason ?? undefined }]));
-  return (row: IncidentKey) => ({ activity_title: titles.get(row.activity_id), ...names.get(row.student_id), ...revocations.get(row.id) });
+  return (row: IncidentKey) => ({ ...labels.get(row.activity_id), ...names.get(row.student_id), ...revocations.get(row.id) });
 }

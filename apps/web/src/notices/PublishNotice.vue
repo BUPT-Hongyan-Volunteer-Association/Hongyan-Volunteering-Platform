@@ -5,7 +5,7 @@ import { ApiError, createCommand, publishNotice, type Notice, type NoticeInput }
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import { message, noAccess } from '@hongyan/ui/usePageRead';
-import AttendanceRoster from '../attendance/AttendanceRoster.vue';
+import ActivityPeoplePicker from '../registrations/ActivityPeoplePicker.vue';
 
 const props = defineProps<{ activityId: string; writesPaused?: boolean; gathering: boolean; source?: Notice | null }>();
 const emit = defineEmits<{ published: [id: string, selected?: string[]]; cancel: []; denied: []; refreshSource: [] }>();
@@ -13,7 +13,7 @@ const title = ref(''), body = ref(''), requiresAck = ref(true);
 const carried = !props.gathering ? inject(peopleHandoff)?.take('notice') : undefined;
 const mode = ref<NoticeInput['recipient_mode']>(carried ? 'selected' : 'accepted');
 const students = ref<string[]>(carried?.people.map(p => p.student_id) ?? []);
-const roster = ref<InstanceType<typeof AttendanceRoster>>();
+const roster = ref<InstanceType<typeof ActivityPeoplePicker>>();
 const sending = ref(false), error = ref('');
 const heading = computed(() => props.gathering ? (props.source ? '更新当前集合信息' : '发布集合信息') : '发布通知');
 const conflictedSource = ref<string>();
@@ -91,7 +91,7 @@ async function submit() {
       </label>
       <fieldset v-if="mode === 'selected'">
         <legend>选择接收人</legend>
-        <AttendanceRoster :carried="carried" ref="roster" v-model="students" :activity-id="activityId" purpose="notice" @denied="$emit('denied')" />
+        <ActivityPeoplePicker :carried="carried" ref="roster" v-model="students" :activity-id="activityId" purpose="notice" @denied="$emit('denied')" />
       </fieldset>
       <label class="ack-option"><input type="checkbox" v-model="requiresAck" />需要学生确认</label>
       <div class="page-actions">

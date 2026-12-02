@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listMyRegistrations, type Registration } from '@hongyan/contracts';
+import HourIncidents from '@hongyan/ui/HourIncidents.vue';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
 import RegistrationAnswers from './RegistrationAnswers.vue';
 import RequestQueue from './RequestQueue.vue';
@@ -129,6 +130,7 @@ onUnmounted(() => {
         </template>
       </RecordSummaryList>
       <p v-else>{{ item ? '未找到该报名记录' : '暂无符合条件的报名记录' }}</p>
+      <HourIncidents v-if="item && result?.items[0]" :key="result.items[0].activity_id" mode="self" history :activity-id="result.items[0].activity_id" />
       <RequestQueue v-if="item && result?.items[0] && ['accepted', 'exited'].includes(result.items[0].status)" :key="item"
         :registration="result.items[0]" :writes-paused="refreshing" @changed="changed" />
       <RegistrationAnswers v-if="item && displayed[0]" :registration="displayed[0]" />

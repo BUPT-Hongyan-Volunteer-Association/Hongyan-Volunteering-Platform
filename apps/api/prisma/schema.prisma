@@ -34,14 +34,6 @@ enum MemberRole {
   collaborator
 }
 
-enum AttendanceStatus {
-  late
-  absent
-  excused
-  other
-  unregistered_participation
-}
-
 model Account {
   evidence_files EvidenceFile[]
   id                   String           @id @default(uuid()) @db.Uuid
@@ -62,7 +54,7 @@ model Account {
 
 model Student {
   hour_appeals HourAppeal[]
-  attendance    AttendanceRecord[]
+  incidents      Incident[]
   hour_records HourRecord[]
   questionnaire_responses QuestionnaireResponse[]
   registrations Registration[]
@@ -144,7 +136,7 @@ model Activity {
   evidence_files EvidenceFile[]
   hour_appeals HourAppeal[]
   hour_correction_groups HourCorrectionGroupActivity[]
-  attendance   AttendanceRecord[]
+  incidents      Incident[]
   group_images ActivityGroupImage[]
   hour_batches HourImportBatch[]
   hour_files   HourImportFile[]
@@ -282,25 +274,6 @@ model RegistrationHistory {
 
   @@id([registration_id, version])
   @@map("registration_history")
-}
-
-model AttendanceRecord {
-  id           String           @id @default(uuid()) @db.Uuid
-  activity_id  String           @db.Uuid
-  student_id   String           @db.Uuid
-  service_date DateTime         @db.Date
-  status       AttendanceStatus
-  reason       String?
-  version      Int              @default(1)
-  created_at   DateTime         @default(now()) @db.Timestamptz(3)
-  updated_at   DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
-  cleared_at   DateTime?        @db.Timestamptz(3)
-  activity     Activity         @relation(fields: [activity_id], references: [id])
-  student      Student          @relation(fields: [student_id], references: [id])
-
-  @@unique([activity_id, student_id, service_date])
-  @@index([activity_id, cleared_at, service_date])
-  @@map("attendance_record")
 }
 
 model ActivityReview {
@@ -550,6 +523,9 @@ model HourLedgerLock {
 }
 
 model Incident {
+  kind String?
+  activity Activity @relation(fields: [activity_id], references: [id])
+  student Student @relation(fields: [student_id], references: [id])
   student_visible_file_ids String[] @default([]) @db.Uuid
   student_evidence_note    String?
   evidence_files EvidenceFile[]

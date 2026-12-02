@@ -28,7 +28,7 @@ import { Database } from './database.js';
 import { PublicController } from './activities/public.controller.js';
 import { RecruitmentRequests } from './registrations/requests.controller.js';
 import { RegistrationController } from './registrations/registration.controller.js';
-import { AttendanceController } from './attendance/attendance.controller.js';
+import { ParticipantsController } from './activities/participants.controller.js';
 import { AdminTeamController, ManagedController } from './activities/managed.controller.js';
 import { NoticeController } from './notices/notice.controller.js';
 import { NoticeWorker } from './notices/notice.worker.js';
@@ -108,7 +108,7 @@ class HttpErrorFilter implements ExceptionFilter {
     ReviewController,
     RegistrationController,
     RecruitmentRequests,
-    AttendanceController,
+    ParticipantsController,
     NoticeController,
     EvidenceController,
     HourBatchesController,

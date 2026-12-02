@@ -1,3 +1,4 @@
+import { recordedParticipation } from './incident-data.js';
 import type { Appeal, AppealDecision, AppealInput, HourRekeyItem } from '@hongyan/contracts/types';
 import { publicActivityStatuses } from '../activities/filters.js';
 import { parseCalendarDate } from '../activities/schedule.js';
@@ -64,7 +65,7 @@ export function appealActivityScope(student_id: string): Prisma.ActivityWhereInp
       { status: { in: publicActivityStatuses } },
       { status: 'archived', OR: [
         { registrations: { some: { student_id, status: 'accepted' } } },
-        { attendance: { some: { student_id, status: { in: ['late', 'unregistered_participation'] }, cleared_at: null } } },
+        { incidents: { some: { student_id, ...recordedParticipation } } },
         { hour_records: { some: { student_id, status: 'current', ...approvedOrigin } } },
       ] },
     ],

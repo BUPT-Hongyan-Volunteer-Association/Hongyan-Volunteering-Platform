@@ -4,7 +4,7 @@ info:
   version: 1.2.5
   description: 鸿雁志愿服务平台现行接口契约。沿用/api/v1，本次校订后按本文件重新生成客户端。确认学生初始密码为学号后六位，首次登录强制改密。学号和班级均为十位数字，建档不含在校状态。时长以录入单为准，整数部分最多三位、最多一位小数。本轮聚焦平台搭建与功能实现，暂不考虑部署维护。业务字段、枚举及错误码使用snake_case，自动限制固定off。
     沿用：时长模板末列是否有违纪情况，时长与违规核实合并审批。规则未确定时正常审核时长，处罚固定未启用。按表头识别七列与兼容六列，不仅依赖文件名或版本号。
-  x-document-revision: 2026-12-01-r11
+  x-document-revision: 2026-12-02-r12
 servers:
 - url: /api/v1
   description: 同源相对路径，不指向已部署服务
@@ -1670,7 +1670,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/version_action'
-  /organizer/activities/{id}/attendance/participants:
+  /organizer/activities/{id}/participants:
     get:
       operationId: list_activity_participants
       summary: 按学生查询活动人员，用于现场异常和通知选人
@@ -1688,7 +1688,7 @@ paths:
         schema: {type: string, maxLength: 3699}
       - name: purpose
         in: query
-        description: 默认只列报名人员。异常上报还列出未撤销的现场补登和已有本活动获批时长的人员。
+        description: 默认只列报名人员。异常登记还可选择本活动已有有效迟到、未报名参加登记或已有获批时长的人员。
         schema: {type: string, enum: [incident]}
       - name: q
         in: query
@@ -2126,138 +2126,6 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/review_decision'
-  /organizer/activities/{id}/attendance:
-    get:
-      operationId: list_attendance
-      summary: 查询现场异常记录
-      description: 按服务日期倒序分页，total 统计筛选后的有效异常记录。正常签到沿用原流程。
-      tags:
-      - 报名
-      x-requirement: FR02
-      x-acceptance:
-      - AC09
-      x-roles:
-      - organizer
-      - reviewer
-      - tech_admin
-      parameters:
-      - $ref: '#/components/parameters/workspace_scope'
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - $ref: '#/components/parameters/page'
-      - $ref: '#/components/parameters/page_size'
-      - name: service_date
-        in: query
-        required: false
-        schema:
-          type: string
-          format: date
-      responses:
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '200':
-          description: 成功
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    $ref: '#/components/schemas/attendance_page'
-                  request_id:
-                    type: string
-                    format: uuid
-                additionalProperties: false
-                required:
-                - data
-                - request_id
-    post:
-      operationId: record_attendance_batch
-      summary: 批量登记现场异常
-      description: 同组使用相同的服务日期、类型和说明。按已批准安排核对北京时间服务日期。报名人员使用本活动名单的 student_ids，未报名参加按 unregistered_students 的学号和姓名精确匹配。任一项已登记时返回 409，整组回滚。
-      tags:
-      - 报名
-      x-requirement: FR02
-      x-acceptance:
-      - AC09
-      x-roles:
-      - organizer
-      - reviewer
-      - tech_admin
-      parameters:
-      - $ref: '#/components/parameters/workspace_scope'
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - $ref: '#/components/parameters/csrf'
-      - $ref: '#/components/parameters/idempotency'
-      responses:
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          description: 同日已有记录返回 attendance_already_recorded，幂等键冲突返回 conflict。
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/error'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '201':
-          description: 成功
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      recorded_count:
-                        type: integer
-                        minimum: 1
-                    additionalProperties: false
-                    required:
-                    - recorded_count
-                  request_id:
-                    type: string
-                    format: uuid
-                additionalProperties: false
-                required:
-                - data
-                - request_id
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/attendance_batch_input'
   /organizer/activities/{id}/notices:
     post:
       operationId: publish_notice
@@ -4060,7 +3928,7 @@ paths:
     post:
       operationId: report_incident
       summary: 提交本活动异常事实
-      description: 仅本活动关联人员。记录pending，不直接标记报名受限。提交者不能冒用reviewed_by。
+      description: 按人生成独立的待审核登记，整批成功或回滚。未报名参加以学号和姓名核对。迟到、缺席及未报名参加限获批服务日，记录日期必填，精确到日。
       tags:
       - 名单
       x-requirement: FR05
@@ -4100,7 +3968,8 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: '#/components/schemas/incident'
+                    type: array
+                    items: {$ref: '#/components/schemas/incident'}
                   request_id:
                     type: string
                     format: uuid
@@ -4117,7 +3986,7 @@ paths:
     get:
       operationId: list_activity_incidents
       summary: 查询本活动已提交报告
-      description: 仅本活动。负责人不得借此查询全院个人历史。待核实报告仅提交者或后台可见。 包含时长合并审批确认的异常，按既有权限显示。日期来源使用service_date，不能把无具体时刻解释为午夜。
+      description: 仅本活动。负责人不得借此查询全院个人历史。待审摘要在本活动内可见，原文和材料仅登记人与后台可见。 包含时长合并审批确认的异常，按既有权限显示。日期来源使用service_date，不能把无具体时刻解释为午夜。
       tags:
       - 名单
       x-requirement: FR05
@@ -4129,6 +3998,9 @@ paths:
       - reviewer
       - tech_admin
       parameters:
+      - name: service_date
+        in: query
+        schema: {type: string, format: date}
       - $ref: '#/components/parameters/workspace_scope'
       - name: id
         in: path
@@ -4155,6 +4027,127 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '200':
           $ref: '#/components/responses/IncidentPageResponse'
+  /organizer/activities/{id}/incidents/{incident_id}:
+    put:
+      operationId: edit_incident
+      summary: 更正本人待审登记
+      tags:
+      - 名单
+      x-requirement: FR05
+      x-acceptance:
+      - AC09
+      x-roles:
+      - organizer
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: incident_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - $ref: '#/components/parameters/csrf'
+      - $ref: '#/components/parameters/idempotency'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/incident'
+                  request_id:
+                    type: string
+                    format: uuid
+                additionalProperties: false
+                required:
+                - data
+                - request_id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/incident_edit'
+    delete:
+      operationId: withdraw_incident
+      summary: 撤回本人待审登记
+      tags:
+      - 名单
+      x-requirement: FR05
+      x-acceptance:
+      - AC09
+      x-roles:
+      - organizer
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: incident_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - $ref: '#/components/parameters/csrf'
+      - $ref: '#/components/parameters/idempotency'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/incident'
+                  request_id:
+                    type: string
+                    format: uuid
+                additionalProperties: false
+                required:
+                - data
+                - request_id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/version_action'
   /admin/incidents:
     get:
       operationId: list_incidents_for_review
@@ -4191,6 +4184,7 @@ paths:
           - confirmed
           - rejected
           - revoked
+          - withdrawn
       - name: student_id
         in: query
         required: false
@@ -4309,9 +4303,7 @@ paths:
   /me/incidents:
     get:
       operationId: list_my_incidents
-      summary: 查询本人已确认或已撤销记录
-      description: 只返回本人confirmed或revoked记录。evidence_file_ids只放该记录已批准向本人展示的处理后附件ID，原始证据及无关第三人信息不返回。管理端仍按原权限访问原始证据，学生下载逐次复核student_visible_file_ids。
-        包含时长合并审批确认的异常，按既有权限显示。日期来源使用service_date，不能把无具体时刻解释为午夜。
+      summary: 查询本人活动登记或当前违规记录
       tags:
       - 名单
       x-requirement: FR05
@@ -4321,13 +4313,19 @@ paths:
       - student
       - organizer
       parameters:
+      - name: view
+        in: query
+        schema: {type: string, enum: [activity, violations], default: violations}
+      - name: activity_id
+        in: query
+        schema: {type: string, format: uuid}
       - name: incident_id
         in: query
         description: 精确定位一项本人可见的异常。
         schema: {type: string, format: uuid}
       - name: source_batch_id
         in: query
-        description: 仅定位该来源批次内本人已确认或撤销的异常。
+        description: 限定为指定时长批次产生的本人记录，状态范围由 view 决定。
         schema: {type: string, format: uuid}
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
@@ -5317,141 +5315,6 @@ paths:
                 required:
                 - data
                 - request_id
-  /organizer/activities/{id}/attendance/{student_id}/{service_date}:
-    put:
-      operationId: record_attendance
-      summary: 登记或修改单条现场异常
-      description: 首次登记报名人员时 expected_version 为 0，服务日期须对应已批准安排。修改时使用当前版本，未报名参加的首次补录通过 record_attendance_batch 核对学号和姓名。同日多时段在说明中汇总。现场事实独立于报名、时长及正式异常审核。
-      tags:
-      - 报名
-      x-requirement: FR02
-      x-acceptance:
-      - AC09
-      x-roles:
-      - organizer
-      - reviewer
-      - tech_admin
-      parameters:
-      - $ref: '#/components/parameters/workspace_scope'
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: student_id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - $ref: '#/components/parameters/csrf'
-      - $ref: '#/components/parameters/idempotency'
-      - name: service_date
-        in: path
-        required: true
-        schema:
-          type: string
-          format: date
-      responses:
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '200':
-          description: 成功
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    $ref: '#/components/schemas/attendance'
-                  request_id:
-                    type: string
-                    format: uuid
-                additionalProperties: false
-                required:
-                - data
-                - request_id
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/attendance_input'
-    delete:
-      operationId: withdraw_attendance
-      summary: 撤销一条现场异常记录
-      description: 使用当前版本撤销。撤销后从查询及异常统计移除，重新登记时延续该记录的版本号。
-      tags:
-      - 报名
-      x-requirement: FR02
-      x-acceptance:
-      - AC09
-      x-roles:
-      - organizer
-      - reviewer
-      - tech_admin
-      parameters:
-      - $ref: '#/components/parameters/workspace_scope'
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: student_id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: service_date
-        in: path
-        required: true
-        schema:
-          type: string
-          format: date
-      - $ref: '#/components/parameters/csrf'
-      - $ref: '#/components/parameters/idempotency'
-      responses:
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          description: 版本或幂等冲突
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/error'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '200':
-          $ref: '#/components/responses/ActionResultResponse'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/version_action'
   /organizer/activities/{id}/revisions:
     get:
       operationId: list_activity_revisions
@@ -8426,119 +8289,6 @@ components:
       - activity_id
       - reason
       - status
-    attendance_status:
-      type: string
-      enum:
-      - late
-      - absent
-      - excused
-      - other
-      - unregistered_participation
-    attendance_student_identity:
-      type: object
-      properties:
-        student_no:
-          type: string
-          pattern: '^[0-9]{10}$'
-        student_name:
-          type: string
-          minLength: 1
-      additionalProperties: false
-      required:
-      - student_no
-      - student_name
-    attendance_batch_input:
-      type: object
-      properties:
-        service_date:
-          type: string
-          format: date
-        status:
-          $ref: '#/components/schemas/attendance_status'
-        reason:
-          type: string
-          description: 自定义或未报名参加时必填。
-          maxLength: 1000
-        student_ids:
-          type: array
-          minItems: 1
-          uniqueItems: true
-          items:
-            type: string
-            format: uuid
-        unregistered_students:
-          type: array
-          minItems: 1
-          uniqueItems: true
-          items:
-            $ref: '#/components/schemas/attendance_student_identity'
-      oneOf:
-      - required: [student_ids]
-      - required: [unregistered_students]
-      additionalProperties: false
-      required:
-      - service_date
-      - status
-    attendance_input:
-      type: object
-      properties:
-        expected_version:
-          type: integer
-          minimum: 0
-        status:
-          $ref: '#/components/schemas/attendance_status'
-        reason:
-          type: string
-          description: 自定义或未报名参加时必填。
-          maxLength: 1000
-      additionalProperties: false
-      required:
-      - expected_version
-      - status
-    attendance:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        version:
-          type: integer
-          minimum: 1
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-        activity_id:
-          type: string
-          format: uuid
-        student_id:
-          type: string
-          format: uuid
-        student_name:
-          type: string
-        student_no:
-          type: string
-          pattern: '^[0-9]{10}$'
-        status:
-          $ref: '#/components/schemas/attendance_status'
-        reason:
-          type: string
-        service_date:
-          type: string
-          description: 实际服务日期，活动、学生、日期构成唯一业务键，同日多时段汇总说明。
-          format: date
-      additionalProperties: false
-      required:
-      - id
-      - version
-      - activity_id
-      - student_id
-      - student_name
-      - student_no
-      - status
-      - service_date
     notice_input:
       type: object
       properties:
@@ -9363,29 +9113,40 @@ components:
       - display_name
       - role
       - reason
+    incident_kind:
+      type: string
+      enum: [late, absent, unregistered_participation, other]
+    incident_person:
+      type: object
+      additionalProperties: false
+      properties:
+        student_id: {type: string, format: uuid}
+        student_no: {type: string, pattern: '^[0-9]{10}$'}
+        student_name: {type: string, minLength: 1}
+        evidence_file_ids: {type: array, uniqueItems: true, items: {type: string, format: uuid}}
+      oneOf:
+      - required: [student_id]
+        not: {anyOf: [{required: [student_no]}, {required: [student_name]}]}
+      - required: [student_no, student_name]
+        not: {required: [student_id]}
     incident_input:
       type: object
-      properties:
-        student_id:
-          type: string
-          format: uuid
-        occurred_at:
-          type: string
-          format: date-time
-        facts:
-          type: string
-          minLength: 1
-          maxLength: 6000
-        evidence_file_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
+      required: [service_date, kind, facts, people]
       additionalProperties: false
-      required:
-      - student_id
-      - occurred_at
-      - facts
+      properties:
+        service_date: {type: string, format: date}
+        kind: {$ref: '#/components/schemas/incident_kind'}
+        facts: {type: string, minLength: 1, maxLength: 6000}
+        people: {type: array, minItems: 1, items: {$ref: '#/components/schemas/incident_person'}}
+    incident_edit:
+      type: object
+      required: [service_date, kind, facts, expected_version]
+      additionalProperties: false
+      properties:
+        service_date: {type: string, format: date}
+        kind: {$ref: '#/components/schemas/incident_kind'}
+        facts: {type: string, minLength: 1, maxLength: 6000}
+        expected_version: {type: integer, minimum: 1}
     incident:
       type: object
       properties:
@@ -9407,6 +9168,7 @@ components:
         student_id:
           type: string
           format: uuid
+        activity_code: {type: string}
         activity_title:
           type: string
         student_no:
@@ -9424,11 +9186,11 @@ components:
         revoke_reason:
           type: string
           description: 管理列表从撤销审计读取的原意见。
+        kind: {$ref: '#/components/schemas/incident_kind'}
+        can_edit: {type: boolean}
+        can_review: {type: boolean}
         facts:
           type: string
-        occurred_at:
-          type: string
-          format: date-time
         status:
           type: string
           enum:
@@ -9436,6 +9198,7 @@ components:
           - confirmed
           - rejected
           - revoked
+          - withdrawn
         evidence_files:
           type: array
           items:
@@ -9495,13 +9258,8 @@ components:
       - student_id
       - facts
       - status
-      - submitted_by
-      anyOf:
-      - required:
-        - occurred_at
-      - required:
-        - service_date
-      description: 手工上报沿用occurred_at。时长批次产生的异常以service_date记录日期，source_type=hour_import，source_batch_id/source_row_number必返，occurred_at可省略。时长审批确认后直接为confirmed，保留事实、审核人和意见。处罚未启用。向学生返回时按本人可见规则处理事实及附件，不暴露整批源文件或其他学生信息。
+      - service_date
+      description: 手工登记填写异常发生日期。时长批次产生的异常以service_date记录日期，source_type=hour_import，source_batch_id/source_row_number必返。时长审批确认后直接为confirmed，保留事实、审核人和意见。处罚未启用。向学生返回时按本人可见规则处理事实及附件，不暴露整批源文件或其他学生信息。
     incident_decision:
       type: object
       properties:
@@ -9519,7 +9277,7 @@ components:
           maxLength: 2000
         student_summary:
           type: string
-          description: 确认时可填写给学生本人的核实说明，须遮蔽第三人信息。
+          description: 审核时可填写给学生本人的核实说明，须遮蔽第三人信息。
           maxLength: 2000
       additionalProperties: false
       required:
@@ -10327,22 +10085,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/exit_request'
-        page: *pageNumber
-        page_size: *pageSize
-        total: *pageTotal
-      additionalProperties: false
-      required:
-      - items
-      - page
-      - page_size
-      - total
-    attendance_page:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/attendance'
         page: *pageNumber
         page_size: *pageSize
         total: *pageTotal
@@ -12023,7 +11765,7 @@ x-student-template:
 x-college-confirmations:
   C01: 学生初始密码使用学号后六位，首次登录强制改密，后续联系信息化对接统一身份认证。 重置时核验本人并撤销旧会话，具体发放渠道仍待明确。
   C02: 时长以录入单为准，不设24小时单条上限，整数部分最多三位且最多一位小数。
-  C03: 按原异常复核与申诉方案执行，自动限制关闭，具体处理期限待定。
+  C03: 按异常审核与申诉方案执行，自动限制关闭，具体处理期限待定。
   C04: 按原数据保留与访问方案执行，具体保留期限待定，确认前不自动物理清理业务历史。
   C05: 当前先完成平台搭建和功能实现，暂不考虑部署维护。
 x-release-gate: 本轮按PRD验收平台搭建与功能实现，部署维护不作为本轮交付条件。
@@ -12041,7 +11783,6 @@ x-error-codes:
   target_key_conflict: 修复目标业务键已使用或同组目标重复，整组不生效。
   warning_review_required: 批准时警告快照已变化，返回最新快照供审核后重试。
   notice_not_found: 未找到当前活动的集合源通知。
-  attendance_already_recorded: 所选人员在服务日期已有现场记录，整批未登记。
   conflict: 请求与已有状态或幂等内容冲突。
 x-implementation-state: specification_only
 x-timeline-interaction:

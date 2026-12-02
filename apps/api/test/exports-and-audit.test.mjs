@@ -170,7 +170,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     await db.registrationHistory.create({ data: { registration_id: reapplied.id, version: 1,
       response_id: old.id, status: 'submitted', submitted_at: new Date('2025-11-02T03:00:00Z') } });
     const path = '/organizer/activities/' + activity.id;
-    const people = result(await owner.request(path + '/attendance/participants'), 200);
+    const people = result(await owner.request(path + '/participants'), 200);
     assert.equal(people.total, 1);
     assert.equal(people.items[0].has_active_registration, true);
     const filter = { item_id: second, answer_filters: JSON.stringify([{ question_id: question.id, answer_text: '天文' }]) };

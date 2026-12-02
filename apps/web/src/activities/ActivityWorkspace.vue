@@ -41,8 +41,8 @@ function showDetail(next: ManagedActivityDetail) {
 }
 const groups = [
   { name: '活动设置', links: [['', '活动团队'], ['edit', '编辑与送审']] },
-  { name: '人员管理', links: [['roster', '报名名单'], ['requests', '退出与恢复'], ['attendance', '现场人员记录']] },
-  { name: '通知与回执', links: [['notices', '通知与回执']] },
+  { name: '人员管理', links: [['roster', '报名名单'], ['requests', '退出与恢复'], ['incidents', '异常登记']] },
+  { name: '通知与回执', links: [['notices', '活动通知']] },
   { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账'], ['corrections', '错帐修复'], ['appeals', '时长反馈']] },
 ] as const;
 let handoff: { purpose: PeoplePurpose; activityId: string; actorId: string; selection: PeopleSelection } | undefined;
@@ -65,7 +65,7 @@ provide(peopleHandoff, {
       const { data } = await listActivityParticipants({ path: { id: activityId },
         query: { student_ids: ids.slice(i, i + 100).join(','), page_size: 100 }, throwOnError: true });
       if (!current()) return;
-      people.push(...data.data.items.filter(person => purpose === 'attendance' || person.has_active_registration));
+      people.push(...data.data.items.filter(person => purpose === 'incidents' || person.has_active_registration));
     }
     if (!people.length) throw new Error('所选人员已不在本次可办理范围，请重新核对名单');
     const selection: PeopleSelection = { from, people, removed: ids.length - people.length };
@@ -73,7 +73,7 @@ provide(peopleHandoff, {
     handoff = next;
     if (filters) rosterFilters = filters;
     try {
-      const failure = await router.push({ path: base.value + (purpose === 'notice' ? '/notices' : '/attendance'),
+      const failure = await router.push({ path: base.value + (purpose === 'notice' ? '/notices' : '/incidents'),
         query: { ...sourceQuery.value, ...(purpose === 'notice' && { compose: '1' }) } });
       if (failure && handoff === next) { handoff = undefined; if (filters) rosterFilters = undefined; }
     } catch (reason) {
@@ -206,7 +206,7 @@ onUnmounted(() => {
     </p>
     <nav v-if="!editingOnly" class="section-nav" aria-label="活动工作区">
       <div v-for="group in groups" :key="group.name" class="nav-group" role="group" :aria-label="group.name">
-        <span v-if="group.links.length > 1">{{ group.name }}</span>
+        <span>{{ group.name }}</span>
         <div>
           <RouterLink v-for="[path, label] in group.links" :key="path"
             :class="{ current: (route.meta.area ?? '') === path }"
@@ -259,11 +259,9 @@ onUnmounted(() => {
   gap: 12px;
   margin-bottom: 16px;
 }
-.nav-group > span, .nav-group > div:only-child a { font-weight: 650; font-size: 14px; }
-.nav-group > span { display: block; }
+.nav-group > span { display: block; font-weight: 650; font-size: 14px; }
 .nav-group > div { display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .nav-group a { padding-inline: 0; }
-.nav-group > div:only-child a { align-items: flex-start; padding-top: 0; }
 @media (max-width: 850px) {
   .section-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

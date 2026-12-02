@@ -11,14 +11,18 @@ function redact(value: unknown): unknown {
   return value;
 }
 
-export async function audit(
-  tx: Tx,
-  event: { actor_id: string; action: string; resource_type: string; resource_id: string;
-    reason?: string; before?: unknown; after?: unknown },
-) {
-  const { before, after, ...fields } = event;
-  await tx.auditEvent.create({
-    data: { ...fields, ...(before !== undefined && { before: json(redact(before)) }),
-      ...(after !== undefined && { after: json(redact(after)) }) },
-  });
+type AuditEntry = { actor_id: string; action: string; resource_type: string; resource_id: string;
+  reason?: string; before?: unknown; after?: unknown };
+
+function auditFields({ before, after, ...fields }: AuditEntry) {
+  return { ...fields, ...(before !== undefined && { before: json(redact(before)) }),
+    ...(after !== undefined && { after: json(redact(after)) }) };
+}
+
+export async function audit(tx: Tx, event: AuditEntry) {
+  await tx.auditEvent.create({ data: auditFields(event) });
+}
+
+export async function auditMany(tx: Tx, events: AuditEntry[]) {
+  await tx.auditEvent.createMany({ data: events.map(auditFields) });
 }

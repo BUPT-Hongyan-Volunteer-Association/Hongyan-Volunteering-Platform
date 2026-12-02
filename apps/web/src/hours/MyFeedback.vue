@@ -138,8 +138,11 @@ async function submit() {
       <FormLeaveGuard :dirty="!saved && dirty" :submitting="busy && !saved" :changes-form="changesForm" />
       <p v-if="error" role="alert">{{ error }}</p>
     </form>
-    <HourAppeals v-else-if="!incidentNotice" ref="appeals" mode="self" />
-    <HourIncidents v-if="!route.params.item && !editing" mode="self" />
+    <template v-if="!route.params.item && !editing">
+      <HourIncidents mode="self" history />
+      <HourIncidents v-if="!incidentNotice" mode="self" />
+    </template>
+    <HourAppeals v-if="!editing && !incidentNotice" ref="appeals" mode="self" />
   </section>
 </template>
 <style scoped>
