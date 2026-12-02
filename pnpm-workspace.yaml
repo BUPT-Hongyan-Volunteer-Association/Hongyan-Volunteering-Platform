@@ -8,6 +8,7 @@ catalog:
   element-plus: 2.14.8
 
 overrides:
+  'cross-spawn@>=7.0.0 <7.1.0': 7.1.0
   '@hey-api/json-schema-ref-parser@1.4.4>js-yaml': 4.3.2
   '@prisma/config@7.10.1>effect': 3.22.5
 
