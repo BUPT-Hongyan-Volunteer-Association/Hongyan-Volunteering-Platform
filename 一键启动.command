@@ -22,6 +22,8 @@ scheme=http
 if [[ "${HY_LOCAL_HTTPS:-0}" == 1 ]]; then scheme=https; fi
 # Readiness probes only connect to the local development services.
 ready() { curl --insecure --noproxy '*' --max-time 2 -fsS "$1" 2>/dev/null | grep -Fq "$2"; }
+# lsof escapes Chinese path bytes under the C locale used by some launcher sessions.
+process_cwd() { LC_ALL=en_US.UTF-8 lsof -a -p "$1" -d cwd -Fn | sed -n 's/^n//p'; }
 frontend_ready() {
   ready "$1" '/src/main.ts' && curl --insecure --noproxy '*' --max-time 4 -fsS "${1}@id/@hongyan/ui/theme.css" -o /dev/null 2>/dev/null
 }
@@ -30,7 +32,7 @@ start_frontend() {
   if ! frontend_ready "$url" && ready "$url" '/src/main.ts'; then
     pid=$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN)
     cmd=$(ps -p "$pid" -o command=)
-    cwd=$(lsof -a -p "$pid" -d cwd -Fn | sed -n 's/^n//p')
+    cwd=$(process_cwd "$pid")
     if [[ "$cwd" == "$PWD/apps/$app" && "$cmd" == *"/vite/bin/vite.js" ]]; then
       echo "正在重启样式加载失败的 $app 前端…"
       kill -TERM "$pid"
@@ -60,8 +62,17 @@ start() {
     done
   fi
   echo "正在启动 $task …"
-  nohup pnpm "$task" "$@" </dev/null >"$log" 2>&1 &
-  local pid=$!
+  # Keep the service outside the launcher's process group after its terminal closes.
+  local pid
+  pid=$(node -e '
+    const fs = require("node:fs");
+    const { spawn } = require("node:child_process");
+    const [log, ...args] = process.argv.slice(1);
+    const output = fs.openSync(log, "w", 0o600);
+    const child = spawn("pnpm", args, { detached: true, stdio: ["ignore", output, output] });
+    fs.closeSync(output);
+    child.once("spawn", () => { console.log(child.pid); child.unref(); });
+  ' "$log" "$task" "$@") || fail "$task 未能启动，请查看 $log"
   for ((i=0;i<90;i++)); do
     if ready "$url" "$marker"; then return; fi
     kill -0 "$pid" 2>/dev/null || break
@@ -80,7 +91,7 @@ api_build_id() (
 )
 api_process_command() {
   local pid="$1" cwd cmd pattern='(^|/)node --env-file=\.env dist/main\.js( --local-build=[0-9a-f]{64})?$'
-  cwd=$(lsof -a -p "$pid" -d cwd -Fn | sed -n 's/^n//p')
+  cwd=$(process_cwd "$pid")
   cmd=$(ps -ww -p "$pid" -o command=) || return 1
   [[ "$cwd" == "$(pwd -P)/apps/api" && "$cmd" =~ $pattern ]] || return 1
   printf '%s\n' "$cmd"

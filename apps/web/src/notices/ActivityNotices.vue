@@ -46,7 +46,7 @@ async function startAttendance() {
   if (moving.value || props.writesPaused || !id || id !== publishedId.value) return;
   moving.value = true; handoffError.value = '';
   try {
-    await handoff?.open('attendance', publishedStudents.value, () => mounted && item.value === id);
+    await handoff?.open('incidents', publishedStudents.value, () => mounted && item.value === id);
   } catch (reason) {
     if (mounted && item.value === id) {
       handoffError.value = reason instanceof Error ? reason.message : '未能读取接收人，请重试';
@@ -236,7 +236,7 @@ async function reloadReceipts() {
           </div>
           <p class="notice-body">{{ current.body }}</p>
           <button v-if="current.id === publishedId && publishedStudents.length" :disabled="moving || writesPaused"
-            @click="startAttendance">为本次指定接收人登记现场</button>
+            @click="startAttendance">为本次指定接收人登记异常</button>
           <p v-if="handoffError" role="alert">{{ handoffError }}</p>
           <h3>接收人回执</h3>
           <p v-if="receipts" class="receipt-summary">

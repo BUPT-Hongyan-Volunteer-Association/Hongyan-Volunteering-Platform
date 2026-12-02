@@ -68,13 +68,13 @@ function readableEvidence(actor: Actor, id: string): Prisma.EvidenceFileWhereInp
     const managed = { activity: managedScope(actor) };
     OR.push({ ...managed, purpose: { in: ['hours_evidence', 'incident_evidence'] }, ...uploader },
       { ...managed, purpose: 'hours_evidence', batch_id: { not: null } },
-      { ...managed, purpose: 'incident_evidence', incident: staff(actor) ? { isNot: null } : { status: { not: 'pending' } } },
+      { ...managed, purpose: 'incident_evidence', incident: staff(actor) ? { isNot: null } : { status: { notIn: ['pending', 'withdrawn'] } } },
       { ...managed, purpose: 'appeal_evidence', appeal: staff(actor) ? { isNot: null } : { target_type: { in: ['hours', 'missing_hours'] } } });
     if (staff(actor)) OR.push({ ...managed, purpose: 'redacted_evidence' });
   }
   if (actor.student && actor.roles.some(role => role === 'student' || role === 'organizer')) {
     OR.push({ ...uploader, purpose: 'appeal_evidence' }, { purpose: 'redacted_evidence', incident: {
-      student_id: actor.student.id, status: { in: ['confirmed', 'revoked'] }, student_visible_file_ids: { has: id },
+      student_id: actor.student.id, status: { in: ['confirmed', 'rejected', 'revoked'] }, student_visible_file_ids: { has: id },
     } });
   }
   return { id, activity: { deleted_at: null }, OR };

@@ -124,8 +124,8 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
           <button v-if="a.owner_account_id === props.profile.account_id" type="button" class="danger" @click="openDelete(a)">删除</button>
         </div>
         <div v-else class="page-actions">
-          <RouterLink class="button" :to="{ path: '/managed/' + a.id + '/attendance', query: sourceQuery }">
-            <UiIcon name="DocumentChecked" />现场人员记录
+          <RouterLink class="button" :to="{ path: '/managed/' + a.id + '/incidents', query: sourceQuery }">
+            <UiIcon name="DocumentChecked" />异常登记
           </RouterLink>
           <RouterLink
             class="button"

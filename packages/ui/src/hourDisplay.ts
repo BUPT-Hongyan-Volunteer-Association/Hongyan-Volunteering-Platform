@@ -39,3 +39,5 @@ export function useReviewWarnings(current: () => ReviewWarnings | undefined) {
     },
   };
 }
+
+export const incidentKinds = { late: '迟到', absent: '缺席', unregistered_participation: '未报名参加', other: '其他' } as const;

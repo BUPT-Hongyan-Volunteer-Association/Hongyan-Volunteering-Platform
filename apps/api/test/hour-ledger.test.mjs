@@ -231,9 +231,9 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.equal(result(await candidates(bob), 200).total, 0);
       assert.equal((await bob.write('POST', '/me/appeals', claim)).status, 404);
       assert.equal(result(await candidates(alice), 200).items[0].id, activity.id);
-      result(await owner.write('POST', '/organizer/activities/' + activity.id + '/attendance', {
-        service_date: day, status: 'unregistered_participation', reason: '现场签到簿已核实',
-        unregistered_students: [{ student_no: b.student_no, student_name: b.account.display_name }],
+      result(await owner.write('POST', '/organizer/activities/' + activity.id + '/incidents', {
+        service_date: day, kind: 'unregistered_participation', facts: '现场签到簿已核实',
+        people: [{ student_no: b.student_no, student_name: b.account.display_name }],
       }), 201);
       assert.deepEqual(result(await candidates(bob), 200).items, [{ id: activity.id, title: activity.title, activity_code: activity.activity_code }]);
       const duplicate = await Promise.all([bob.write('POST', '/me/appeals', claim), bob.write('POST', '/me/appeals', claim)]);
@@ -396,7 +396,7 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.equal(reread.misconduct_review_required_count, 0);
       assert.doesNotMatch(JSON.stringify(incident), /测试现场事实甲/);
       const candidates = result(await owner.request('/organizer/activities/' + activity.id +
-        '/attendance/participants?purpose=incident&q=' + a.student_no), 200);
+        '/participants?purpose=incident&q=' + a.student_no), 200);
       assert.deepEqual(candidates.items.map(row => [row.student_id, row.has_active_registration]), [[a.id, false]]);
       assert.equal(incident.occurred_at, undefined);
       assert.equal(await db.auditEvent.count({ where: { resource_id: accepted.id, action: 'approve' } }), 1);
@@ -651,43 +651,43 @@ test('独立上报、核实申诉和关闭态资格', t => withFlowAccounts(t, a
   const reports = path + '/incidents';
   const day = ledgerDay(), occurred_at = day + 'T12:00:00+08:00';
   const facts = '第三方原始证词，仅供复核';
-  const input = { student_id: person.student.id, occurred_at, facts, evidence_file_ids: [] };
+  const input = { kind: 'other', service_date: day, people: [{student_id: person.student.id}], facts };
   const baseline = await myHours(student);
   assert.equal(baseline.total_hours, '0.0');
 
   let pending, confirmed;
-  await t.test('未报名人员现场补登后可单独上报，同活动协作者也无法看到他人待审报告', async () => {
-    const pick = path + '/attendance/participants?purpose=incident';
+  await t.test('未报名人员现场补登后可单独上报，同活动协作者仅可看到他人待审摘要', async () => {
+    const pick = path + '/participants?purpose=incident';
     assert.equal(result(await owner.request(pick), 200).total, 0);
     assert.equal((await owner.write('POST', reports, input)).status, 404);
-    result(await owner.write('POST', path + '/attendance', {
-      service_date: day, status: 'unregistered_participation', reason: '现场补登',
-      unregistered_students: [{ student_no: person.student.student_no, student_name: person.display_name }],
+    result(await owner.write('POST', path + '/incidents', {
+      service_date: day, kind: 'unregistered_participation', facts: '现场补登',
+      people: [{ student_no: person.student.student_no, student_name: person.display_name }],
     }), 201);
-    assert.equal(result(await owner.request(reports), 200).total, 0);
-    assert.equal(result(await owner.request(path + '/attendance/participants'), 200).total, 0);
+    assert.equal(result(await owner.request(reports), 200).total, 1);
+    assert.equal(result(await owner.request(path + '/participants'), 200).total, 0);
     assert.equal(result(await owner.request(pick + '&student_ids=' + randomUUID()), 200).total, 0);
     assert.deepEqual(result(await owner.request(pick + '&student_ids=' + person.student.id), 200).items.map(row => row.student_id), [person.student.id]);
     assert.deepEqual(result(await owner.request(pick + '&q=' + person.student.student_no), 200).items.map(row => row.student_id),
       [person.student.id]);
     assert.equal(result(await owner.request('/organizer/activities/' + sample.id +
-      '/attendance/participants?purpose=incident&q=0000000004'), 200).items[0].has_active_registration, true);
+      '/participants?purpose=incident&q=0000000004'), 200).items[0].has_active_registration, true);
     assert.equal((await student.write('POST', reports, input)).status, 403);
     assert.equal((await other.write('POST', reports, input)).status, 404);
     const key = randomUUID();
-    pending = result(await owner.write('POST', reports, input, key), 201);
+    [pending] = result(await owner.write('POST', reports, input, key), 201);
     assert.equal(pending.status, 'pending');
-    assert.deepEqual(result(await owner.write('POST', reports, input, key), 201), pending);
-    assert.deepEqual(result(await owner.request(reports), 200).items.map(row => row.id), [pending.id]);
+    assert.deepEqual(result(await owner.write('POST', reports, input, key), 201), [pending]);
+    assert.equal(result(await owner.request(reports), 200).items[0].id, pending.id);
     const member = { activity_id: activity.id, account_id: collaborator.account_id };
     await db.activityMember.create({ data: { ...member, member_role: 'collaborator' } });
-    assert.equal(result(await other.request(reports), 200).total, 0);
-    const second = result(await other.write('POST', reports, { ...input, facts: '另一次现场上报' }), 201);
+    assert.ok(result(await other.request(reports), 200).items.every(row => !row.facts && !row.can_edit));
+    const [second] = result(await other.write('POST', reports, { ...input, facts: '另一次现场上报' }), 201);
     const reviewerGrant = { account_id: collaborator.account_id, role: 'reviewer' };
     await db.roleGrant.create({ data: reviewerGrant });
-    assert.deepEqual(result(await other.request(reports + '?scope=managed'), 200).items.map(row => row.id), [second.id]);
-    assert.equal(result(await other.request(reports), 200).total, 1);
-    assert.equal(result(await other.request(reports + '?scope=all'), 200).total, 2);
+    assert.deepEqual(result(await other.request(reports + '?scope=managed'), 200).items.filter(row => row.can_edit).map(row => row.id), [second.id]);
+    assert.equal(result(await other.request(reports), 200).total, 3);
+    assert.equal(result(await other.request(reports + '?scope=all'), 200).total, 3);
     assert.equal(result(await other.request('/admin/incidents?incident_id=' + pending.id), 200).total, 1);
     await db.activityMember.delete({ where: { activity_id_account_id: member } });
     assert.equal((await other.request(reports + '?scope=managed')).status, 404);
@@ -788,7 +788,8 @@ test('独立上报、核实申诉和关闭态资格', t => withFlowAccounts(t, a
     const events = result(await teacher.request('/admin/audit-events?resource_id=' + confirmed.id), 200).items;
     assert.deepEqual(events.map(row => row.action).sort(), ['confirmed', 'revoked', 'submit']);
     assert.equal(events.find(row => row.action === 'revoked').reason, revoke.reason);
-    assert.equal(result(await student.request('/me/incidents'), 200).items[0].status, 'revoked');
+    assert.equal(result(await student.request('/me/incidents'), 200).total, 0);
+    assert.equal(result(await student.request('/me/incidents?view=activity&incident_id=' + confirmed.id), 200).items[0].status, 'revoked');
     assert.equal(result(await student.request('/me/eligibility'), 200).decision, 'not_enforced');
     assert.deepEqual(await myHours(student), baseline);
   });

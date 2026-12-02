@@ -82,19 +82,28 @@ export async function checkEvidence({ db, base, owner, other, student, teacher, 
   const evidenceBook = workbookWithPrinterSettings();
   const hours = data(await upload(other, { purpose: 'hours_evidence', activity_id }, '签到表.xlsx', evidenceBook), 201);
   const wrongActivity = data(await upload(owner, { ...originalScope, activity_id: sample.id }), 201);
-  const report = { student_id: subject.id, occurred_at: new Date(Date.now() - 86400000).toISOString(),
-    facts: '内部原始记录含第三方称呼', evidence_file_ids: [original.id] };
+  const report = { kind: 'other', service_date: ledgerDay(), people: [{ student_id: subject.id, evidence_file_ids: [original.id] }],
+    facts: '内部原始记录含第三方称呼' };
   for (const [client, ids] of [[owner, [original.id]], [other, [original.id, hours.id]], [owner, [wrongActivity.id]]]) {
-    rejected(await client.write('POST', root + '/incidents', { ...report, evidence_file_ids: ids }));
+    rejected(await client.write('POST', root + '/incidents', { ...report, people: [{ student_id: subject.id, evidence_file_ids: ids }] }));
   }
   assert.equal(await db.incident.count({ where: { activity_id } }), 0);
+  const peer = data(await outsider.request('/me'), 200).student;
+  await db.registration.create({ data: { student_id: peer.id, activity_id, status: 'accepted' } });
+  const peerFile = data(await upload(other, originalScope, '同组人员材料.png'), 201);
+  const sharedFile = { ...report, people: [...report.people, {student_id: peer.id, evidence_file_ids: [original.id]}] };
+  data(await other.write('POST', root + '/incidents', sharedFile), 422);
+  assert.equal(await db.incident.count({where:{activity_id}}), 0);
+  report.people.push({student_id: peer.id, evidence_file_ids: [peerFile.id]});
   const reportKey = randomUUID();
-  const incident = data(await other.write('POST', root + '/incidents', report, reportKey), 201);
-  assert.deepEqual(data(await other.write('POST', root + '/incidents', report, reportKey), 201), incident);
+  const [incident, peerIncident] = data(await other.write('POST', root + '/incidents', report, reportKey), 201);
+  assert.deepEqual(data(await other.write('POST', root + '/incidents', report, reportKey), 201), [incident, peerIncident]);
+  assert.deepEqual(peerIncident.evidence_files, [peerFile]);
+  assert.deepEqual(data(await outsider.request('/me/incidents?view=activity'), 200).items.map(r => r.id), [peerIncident.id]);
   rejected(await other.write('POST', root + '/incidents', report));
   assert.deepEqual(incident.evidence_file_ids, [original.id]);
-  assert.deepEqual(data(await owner.request(root + '/incidents'), 200).items, []);
-  assert.deepEqual(data(await teacher.request('/admin/incidents?activity_id=' + activity_id), 200).items[0].evidence_files, [original]);
+  assert.deepEqual(data(await owner.request(root + '/incidents'), 200).items[0].evidence_file_ids, []);
+  assert.deepEqual(data(await teacher.request('/admin/incidents?incident_id=' + incident.id), 200).items[0].evidence_files, [original]);
   for (const client of [other, teacher]) await bytesMatch(client, original.id, png);
   for (const client of [student, outsider, owner]) rejected(await client.raw(fileUrl(original.id)), [403, 404]);
 
@@ -146,7 +155,7 @@ export async function checkEvidence({ db, base, owner, other, student, teacher, 
   const safeCopy = Buffer.from(await pdf.save());
   const redactedScope = { purpose: 'redacted_evidence', target_id: incident.id, source_file_id: original.id };
   rejected(await upload(other, redactedScope, '处理后.pdf', safeCopy));
-  const separate = data(await other.write('POST', root + '/incidents', { ...report, evidence_file_ids: [] }), 201);
+  const [separate] = data(await other.write('POST', root + '/incidents', { ...report, people: [{student_id: subject.id}] }), 201);
   rejected(await upload(teacher, { ...redactedScope, target_id: separate.id }, '处理后.pdf', safeCopy));
   const copy = data(await upload(teacher, redactedScope, '处理后.pdf', safeCopy), 201);
   rejected(await student.raw(fileUrl(copy.id)), [403, 404]);
@@ -222,10 +231,16 @@ export async function checkAppealEvidenceScope({ db, owner, student, other, teac
   });
   data(await evidence(student, archive.id), 404);
   data(await claim(student, archive.id), 404);
-  data(await owner.write('POST', '/organizer/activities/' + archive.id + '/attendance', {
-    service_date: day, status: 'unregistered_participation', reason: '核对现场签到册',
-    unregistered_students: [{ student_no: person.student.student_no, student_name: person.display_name }],
+  const [entry] = data(await owner.write('POST', '/organizer/activities/' + archive.id + '/incidents', {
+    service_date: day, kind: 'unregistered_participation', facts: '核对现场签到册',
+    people: [{ student_no: person.student.student_no, student_name: person.display_name }],
   }), 201);
+  data(await teacher.write('POST', '/admin/incidents/' + entry.id + '/decision', {
+    expected_version: entry.version, decision: 'rejected', reason: '临时增援已核实', student_summary: '已核对补录情况，本次未认定违规',
+  }), 200);
+  const history = data(await student.request('/me/incidents?view=activity&activity_id=' + archive.id), 200).items;
+  assert.equal(history[0].facts, '已核对补录情况，本次未认定违规');
+  assert.equal(data(await student.request('/me/incidents?activity_id=' + archive.id), 200).total, 0);
   const attached = data(await evidence(student, archive.id), 201);
   assert.deepEqual(data(await claim(student, archive.id, [attached.id]), 201).evidence_files, [attached]);
   data(await evidence(other, archive.id), 404);

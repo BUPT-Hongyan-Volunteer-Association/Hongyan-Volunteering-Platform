@@ -315,7 +315,7 @@ test('添加、交接、移除活动成员与后台接管', t => withFlowAccount
     const currentOwner = (await other.request('/me')).data.account_id;
     const endpoint = team + '/' + formerOwner.account_id;
     const body = { expected_version: before.version, reason: '现场工作已交接' };
-    for (const route of ['/registrations', '/attendance'])
+    for (const route of ['/registrations', '/incidents'])
       assert.equal((await owner.request(base + route)).status, 200);
     assert.equal((await owner.write('DELETE', endpoint, body)).status, 404);
     assert.equal((await other.write('DELETE', team + '/' + currentOwner, body)).status, 422);
@@ -327,7 +327,7 @@ test('添加、交接、移除活动成员与后台接管', t => withFlowAccount
     assert.deepEqual(await other.write('DELETE', endpoint, body, key), removed);
     assert.equal(removed.data.version, before.version + 1);
     assert.deepEqual(removed.data.items, before.items.filter(m => m.account_id !== formerOwner.account_id));
-    for (const route of ['/registrations', '/attendance'])
+    for (const route of ['/registrations', '/incidents'])
       assert.equal((await owner.request(base + route)).status, 404);
     assert.equal((await owner.request('/me/hours')).status, 200);
     assert.equal((await owner.request(path + '/members')).status, 200);

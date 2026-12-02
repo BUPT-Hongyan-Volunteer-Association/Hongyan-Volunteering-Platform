@@ -29,7 +29,6 @@
     "./ActivityDateField.vue": "./src/ActivityDateField.vue",
     "./ServiceCalendar.vue": "./src/ServiceCalendar.vue",
     "./RecordSummaryList.vue": "./src/RecordSummaryList.vue",
-    "./RecordTable.vue": "./src/RecordTable.vue",
     "./RecordWorkspace.vue": "./src/RecordWorkspace.vue",
     "./useJobPoll": "./src/useJobPoll.ts",
     "./onPageReturn": "./src/onPageReturn.ts",

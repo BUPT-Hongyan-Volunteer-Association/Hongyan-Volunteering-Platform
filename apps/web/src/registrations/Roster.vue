@@ -377,7 +377,7 @@ onUnmounted(() => {
   </div>
   <div v-if="selected.size" class="page-actions roster-batch" aria-label="批量办理">
     <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('notice')">通知所选学生</button>
-    <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('attendance')">为所选学生登记现场</button>
+    <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('incidents')">为所选学生登记异常</button>
     <span class="state-chip attention">已选 {{ selected.size }} {{ hasItems ? '项' : '人' }}</span>
     <label v-if="batchActions.length">所选人员的处理说明（选填）<input v-model="batchReason" maxlength="1000" /></label>
     <button v-for="key in batchActions" :key="key" :disabled="paused || !allowed(key, batch)"
