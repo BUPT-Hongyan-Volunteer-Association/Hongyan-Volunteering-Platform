@@ -11,7 +11,7 @@ import UiIcon from '@hongyan/ui/UiIcon.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ExportButton from '@hongyan/ui/ExportButton.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ writesPaused?: boolean; canPublishGathering: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -148,6 +148,9 @@ const {
     void refresh(false);
   },
 );
+onPageOverflow(receipts, last => {
+  void router.replace({ query: { ...route.query, receipt_page: last > 1 ? String(last) : undefined } });
+});
 const receiptExportInput = computed<ExportInput>(() => ({
   type: 'notice_receipts',
   notice_id: current.value?.id ?? '',

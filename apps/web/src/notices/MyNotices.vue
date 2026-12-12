@@ -19,7 +19,7 @@ import UiIcon from '@hongyan/ui/UiIcon.vue';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { message, noAccess, onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(),
   router = useRouter();
@@ -63,12 +63,7 @@ async function sessionHint() {
 }
 const busy = ref(false),
   feedback = ref('');
-watch(
-  () => route.fullPath,
-  () => {
-    feedback.value = '';
-  },
-);
+watch([item, activity, range, search], () => { feedback.value = ''; });
 const inboxCounts = inject(inboxCountsKey)!;
 const globalList = computed(() => !item.value && !activity.value && !search.value.trim()
   && !route.query.notice_kind && !route.query.notice_id);
@@ -97,6 +92,9 @@ const {
   },
   revokeInbox, { keepPrevious: true },
 );
+onPageOverflow(listing, last => {
+  void router.replace({ query: { ...route.query, page: last > 1 ? String(last) : undefined } });
+});
 const attention = computed(() => listDenied.value ? { attention: 0 }
   : listing.value?.global ? listing.value.inbox_counts : undefined);
 watchEffect(onCleanup => {

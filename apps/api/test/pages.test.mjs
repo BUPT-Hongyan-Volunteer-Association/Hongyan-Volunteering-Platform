@@ -797,6 +797,56 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         } } } },
       } });
     }
+    await t.test('确认后回读失败只重读，两端末页清空时保留通知和回执筛选', async t => {
+      const prefix = '分页核对通知', now = Date.now();
+      const studentId = (await db.student.findUniqueOrThrow({ where: { student_no: '0000000001' } })).id;
+      const others = await db.student.findMany({ where: { student_no: { startsWith: '0000001' } }, take: 20 });
+      const notices = Array.from({ length: 11 }, (_, i) => ({
+        id: randomUUID(), activity_id: first.id, title: prefix + (i + 1), body: '请核对安排',
+        notice_kind: 'other', information_version: 110 - i, published_at: new Date(now - i),
+      }));
+      const last = notices.at(-1);
+      await db.notice.createMany({ data: notices });
+      t.after(() => db.notice.deleteMany({ where: { id: { in: notices.map(n => n.id) } } }));
+      await db.noticeReceipt.createMany({ data: [
+        ...notices.map(n => ({ notice_id: n.id, student_id: studentId })),
+        ...others.map(row => ({ notice_id: last.id, student_id: row.id })),
+      ] });
+      await owner.goto(web + '/managed/' + first.id + '/notices');
+      await button(owner, '下一页').click();
+      await owner.getByText(last.title, { exact: true }).click();
+      await pickOption(owner, '回执范围', '全部接收人');
+      await pickOption(owner, '回执范围', '待跟进');
+      const pane = owner.locator('.record-detail-pane');
+      await button(pane, '下一页').click();
+      await owner.waitForURL(url => url.searchParams.get('receipt_page') === '2');
+      await visible(pane.locator('tbody tr'));
+      await student.goto(web);
+      await link(student, '通知').click();
+      await student.getByRole('searchbox', { name: '搜索通知' }).fill(prefix);
+      await link(student, '待确认 11').click();
+      await button(student, '下一页').click();
+      await visible(student.getByText(last.title, { exact: true }));
+      let writes = 0;
+      const count = req => { if (req.url().endsWith('/ack')) writes++; };
+      student.on('request', count);
+      t.after(() => student.off('request', count));
+      await student.route(url => url.pathname.endsWith('/me/notices') && url.searchParams.get('q') === prefix,
+        route => route.abort('failed'), { times: 1 });
+      await button(student, '确认收到').click();
+      await visible(student.getByText('已确认收到，负责人可在回执里看到'));
+      await button(student, '重新读取').click();
+      await visible(link(student, '待确认 10'));
+      await button(owner, '刷新回执').click();
+      await visible(owner.getByText('接收 21 人 · 待跟进 20 人'));
+      await student.locator('.summary-list li').nth(9).waitFor();
+      await pane.locator('tbody tr').nth(19).waitFor();
+      assert.equal(writes, 1);
+      assert.deepEqual(Object.fromEntries(new URL(student.url()).searchParams), { pending: '1', search: prefix });
+      assert.deepEqual(Object.fromEntries(new URL(owner.url()).searchParams), { receipts: 'pending', notice_page: '2' });
+      await visible(student.getByText('已确认收到，负责人可在回执里看到'));
+    });
+
     await t.test('指定通知接收人可跨页勾选，回执只含所选学生', async () => {
       await owner.goto(web + '/managed/' + first.id + '/notices');
       await link(owner, '发布通知').click();
