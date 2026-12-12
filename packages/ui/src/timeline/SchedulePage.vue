@@ -226,12 +226,13 @@ function set(key: string, value: string) {
   void router.push({ query: { ...route.query, [key]: value || undefined } });
 }
 const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
-let opener: Element | null = null;
-async function choose(r: TimelineActivity) {
+let opener: EventTarget | null = null;
+async function choose(r: TimelineActivity, event: Event) {
   // 切换条件时忽略旧行的点击，避免把失效选段写回 URL。
   if (switching.value > 0) return;
   selectionMessage.value = '';
-  opener = document.activeElement;
+  // 点按按钮未必改变焦点，返回时按实际触发详情的按钮或色条定位。
+  opener = event.currentTarget;
   await router.push({
     query: { ...route.query, item: r.activity_id, detail: undefined },
   });
@@ -523,7 +524,7 @@ onUnmounted(() => {
               <button
                 class="row-button"
                 :disabled="switching > 0"
-                @click="choose(r)"
+                @click="choose(r, $event)"
               >
                 <i :style="{ background: timelineColors[r.color_index] }" />{{ r.title }}
               </button>
@@ -601,7 +602,7 @@ onUnmounted(() => {
           <button
             v-if="mobile && !fullMobileDetail"
             class="primary summary-action"
-            @click="choose(selected)"
+            @click="choose(selected, $event)"
           >
             查看活动<UiIcon name="Right" />
           </button>

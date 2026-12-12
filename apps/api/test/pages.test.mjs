@@ -458,6 +458,11 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       const visibleDays = Math.min((Date.parse(demo.anchor) - Date.parse(demo.before)) / 86400000 + 1, (new Date(demo.anchor).getUTCDay() + 6) % 7 + 1);
       assert.ok(Math.abs(geometry.days - visibleDays) < 0.001);
       assert.ok(geometry.start >= 0);
+      await barRect.click();
+      await visible(student.getByRole('complementary', { name: '日程详情' }));
+      await student.keyboard.press('Escape');
+      await student.waitForURL(url => !url.searchParams.has('item'));
+      assert.ok(await barRect.evaluate(bar => bar === document.activeElement));
 
       await student.setViewportSize({ width: 390, height: 900 });
       await student.goto(web + '/schedule?date=' + demo.anchor + '&unit=hour&view=chart');
