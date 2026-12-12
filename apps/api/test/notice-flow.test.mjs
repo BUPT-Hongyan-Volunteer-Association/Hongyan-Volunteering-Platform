@@ -184,6 +184,12 @@ test('站内通知、确认回执与事件队列', async (t) => {
     } });
     const contenders = [owner, teacher], keys = contenders.map(() => randomUUID());
     const bodies = contenders.map((_, i) => ({ ...content, body: '新地点' + i, supersedes_id: source.id }));
+    const blocked = await revokeWhileBlocked(db, (await owner.request('/me')).data.account_id, 'organizer',
+      tx => tx.$executeRaw`SELECT 1 FROM notice WHERE id = ${source.id}::uuid FOR SHARE`,
+      () => send(owner, bodies[0], keys[0]));
+    assert.equal(blocked.status, 403);
+    assert.equal((await readCurrent(owner)).data.id, source.id);
+    assert.equal(await db.notice.count({ where: { activity_id: a.id, notice_kind: 'gathering' } }), 1);
     const attempts = await Promise.all(contenders.map((client, i) => send(client, bodies[i], keys[i])));
     assert.deepEqual(attempts.map(r => r.status).sort(), [201, 409]);
     const winner = attempts.findIndex(r => r.status === 201), next = attempts[winner].data;

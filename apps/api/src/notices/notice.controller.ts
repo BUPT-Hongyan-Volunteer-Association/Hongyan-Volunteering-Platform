@@ -233,7 +233,7 @@ export class NoticeController {
 
   @Post('organizer/activities/:id/notices')
   publish(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) activity_id: string, @Body() body: unknown) {
-    return this.workflow.runScopedActivity(req, activity_id, 'manage', async (tx, actor) => {
+    return this.workflow.runScopedActivity(req, activity_id, 'manage', async (tx, actor, reauthorize) => {
       const input = validate<NoticeInput>('notice_input', body);
       const title = input.title.trim(), content = input.body.trim();
       if (!title || !content) invalid(!title ? 'title' : 'body', '请填写通知标题和正文');
@@ -286,6 +286,8 @@ export class NoticeController {
         await tx.notice.update({
           where: { id: current.id }, data: { is_current: false, version: { increment: 1 } },
         });
+        // 换版可能等待学生确认释放共享锁。期间失权时一并回滚旧版及补发回执。
+        await reauthorize();
       }
       const notice = await tx.notice.create({
         data: {
