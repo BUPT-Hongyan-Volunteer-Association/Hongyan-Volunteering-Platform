@@ -60,9 +60,19 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await standalone.evaluate(() => window.dispatchEvent(new Event('focus')));
       assert.equal((await allowed).status(), 200);
       assert.equal(await standalone.getByLabel('办理原因').inputValue(), '保留这份未提交的办理原因');
+      await accountSecurity(teacher).click();
+      await button(teacher, '停用账号').click();
+      await teacher.getByLabel('办理原因').fill('嵌入页的未提交原因');
       await db.roleGrant.create({ data: { account_id: target.account_id, role: 'reviewer' } });
       try {
+        const late = await holdResponse(teacher, '**/api/v1/admin/students/' + target.id);
         await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await late.received;
+        try {
+          await visible(teacher.getByText('没有找到可查看的账号'));
+          assert.equal(await card.count(), 0);
+          assert.equal(await teacher.getByLabel('办理原因').count(), 0);
+        } finally { await late.release(); }
         await visible(teacher.getByText('当前身份无法办理该账号。'));
         assert.equal(await card.count(), 0);
         await teacher.reload();
@@ -260,7 +270,20 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await visible(tech.getByRole('alert').filter({ hasText: '须保留至少一个可登录' }));
       await affected.context().close();
     });
-    await t.test('老师按身份卡授权与收回，学生原会话保留学生入口', async () => {
+    await t.test('老师按身份卡授权与收回，学生原会话保留学生入口', async t => {
+      const embedded = await teacher.context().newPage();
+      t.after(() => embedded.close());
+      await embedded.goto(admin + '/manage/students?q=0000000001');
+      await link(embedded, '查看体验学生的学生详情').click();
+      await link(embedded.getByRole('navigation', { name: '学生详情分区' }), '账号与角色').click();
+      await accountSecurity(embedded).click();
+      await button(embedded, '停用账号').click();
+      await embedded.getByLabel('办理原因').fill('保留待核对的办理原因');
+      const reads = [];
+      embedded.on('request', r => {
+        const part = new URL(r.url()).pathname.match(/^\/api\/v1\/admin\/(accounts|students)\//);
+        if (part) reads.push(part[1]);
+      });
       await teacher.goto(admin + '/manage/accounts');
       const input = teacher.getByLabel('学生学号');
       await input.fill('0000000001');
@@ -291,6 +314,17 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await visible(teacher.getByText('负责人资格已保存，本次操作不会分配活动'));
         await visible(teacher.getByText(/有效至.*09:00/));
         await visible(button(teacher, '调整有效期'));
+        reads.length = 0;
+        const profile = embedded.waitForResponse(r => r.url().endsWith('/api/v1/me'));
+        await embedded.evaluate(() => {
+          window.dispatchEvent(new Event('focus'));
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await profile;
+        await settleRender(embedded);
+        assert.deepEqual(reads.sort(), ['accounts', 'students'], '一次回到内嵌分区只核验一次账号和档案');
+        await visible(button(embedded, '收回负责人资格'));
+        assert.equal(await embedded.getByLabel('办理原因').inputValue(), '保留待核对的办理原因');
         await student.goto(web + '/managed');
         await visible(student.getByRole('heading', {name:'我的管理活动'}));
         const old = await holdResponse(student, '**/api/v1/me');
@@ -308,6 +342,8 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         } finally { await old.release(); }
         await settleRender(student);
         assert.equal(await student.getByRole('heading', {name:'我的管理活动'}).count(), 0, '较早的身份响应不能恢复被收回的入口');
+        await embedded.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await visible(button(embedded, '授予负责人资格'));
       }
       await student.reload();
       await visible(student.getByText('当前账号无活动管理权限'));
@@ -487,9 +523,15 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       try {
         await otherTab.goto(admin);
         for (const form of forms) {
-          await teacher.goto(admin + '/manage/accounts');
-          await teacher.getByLabel('学生学号').fill(form.target);
-          await button(teacher, '查询账号').click();
+          if (form.open === '停用账号') {
+            await teacher.goto(admin + '/manage/students?q=' + form.target);
+            await link(teacher, '查看合成同名的学生详情').click();
+            await link(teacher.getByRole('navigation', { name: '学生详情分区' }), '账号与角色').click();
+          } else {
+            await teacher.goto(admin + '/manage/accounts');
+            await teacher.getByLabel('学生学号').fill(form.target);
+            await button(teacher, '查询账号').click();
+          }
           if (form.reason === '重置原因' || form.open === '停用账号') await accountSecurity(teacher).click();
           await button(teacher, form.open).click();
           if (form.reason === '重置原因') await teacher.getByLabel('我已人工核验申请人本人，并核对上述账号').check();
@@ -528,6 +570,11 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
             assert.equal((await manual).ok(), true);
             assert.ok(attempts[0]);
             assert.deepEqual(attempts, [attempts[0], attempts[0]]);
+            if (form.open === '停用账号') {
+              await visible(teacher.getByText('学生账号已停用，所有旧会话已撤销'));
+              assert.equal(await teacher.getByText(form.target + ' · 账号停用', { exact: true }).count(), 1,
+                '内嵌账号操作成功时同步学生页头');
+            }
           } finally { teacher.off('request', observe); }
         }
       } finally { await otherTab.close(); }

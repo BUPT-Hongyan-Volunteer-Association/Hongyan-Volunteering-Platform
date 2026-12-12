@@ -2,14 +2,14 @@
 import { computed, nextTick, ref } from 'vue';
 import {
   ApiError, createCommand, isCsrfMismatch, resetPassword, setAccountStatus, updateStudent,
-  type AccountStatusPatch, type AccountSummary,
+  type AccountStatusPatch, type AccountSummary, type Student,
 } from '@hongyan/contracts';
 import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import { noAccess } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ account: AccountSummary; self: boolean; kind: 'credential' | 'status' }>();
 const emit = defineEmits<{
-  saved: [AccountSummary]; studentSaved: [string, AccountSummary['status']];
+  saved: [AccountSummary]; studentSaved: [Student];
   reload: []; denied: [id: string]; sessionMismatch: [id: string];
 }>();
 const credential = computed(() => props.kind === 'credential');
@@ -66,7 +66,7 @@ async function saveStatus(account: AccountSummary) {
     const { data } = await updateStudent({ path: { id: studentId }, body: patch,
       headers: command.headers('update_student', studentId, patch), throwOnError: true });
     command.confirmed();
-    emit('studentSaved', id, data.data.status);
+    emit('studentSaved', data.data);
   } else {
     const { data } = await setAccountStatus({ path: { id }, body,
       headers: command.headers('set_account_status', id, body), throwOnError: true });

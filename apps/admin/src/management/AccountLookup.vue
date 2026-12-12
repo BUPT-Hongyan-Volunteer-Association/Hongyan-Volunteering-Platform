@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant } from '@hongyan/contracts';
+import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant, type Student } from '@hongyan/contracts';
 import { useFormSession } from '@hongyan/ui/formSession';
 import { noAccess } from '@hongyan/ui/usePageRead';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
@@ -14,6 +14,7 @@ import AccountSecurityForm from './AccountSecurityForm.vue';
 import StaffAccountForm from './StaffAccountForm.vue';
 
 const props = defineProps<{ profile: Profile; embeddedAccountId?: string }>();
+const emit = defineEmits<{ studentSaved: [Student] }>();
 const technical = computed(() => props.profile.roles.includes('tech_admin'));
 const route = useRoute();
 const router = useRouter();
@@ -107,10 +108,12 @@ async function recheck() {
         return;
       }
     }
-    const { data } = await getAccount({ path: { id: target.account_id }, throwOnError: true });
+    const next = (await getAccount({ path: { id: target.account_id }, throwOnError: true })).data.data;
     if (current !== serial || account.value?.account_id !== target.account_id) return;
-    if (data.data.version >= account.value.version && data.data.roles_version >= account.value.roles_version)
-      account.value = data.data;
+    if (next.version >= account.value.version && next.roles_version >= account.value.roles_version) {
+      if (next.version > account.value.version || next.roles_version > account.value.roles_version) message.value = '';
+      account.value = next;
+    }
     if (restoring) {
       needsSession = false;
       message.value = '会话已恢复，请核对后重新提交';
@@ -123,7 +126,8 @@ async function recheck() {
     if (current === serial) checking.value = false;
   }
 }
-onPageReturn(() => { if (!checking.value && !props.embeddedAccountId) void recheck(); });
+// 较早的账号读取由 serial 失效，会话恢复期间只发起一次核验。
+onPageReturn(() => { if (!checking.value || !needsSession) void recheck(); });
 
 watch([detailId, () => props.profile.account_id, technical], ([id]) => {
   reset();
@@ -131,13 +135,14 @@ watch([detailId, () => props.profile.account_id, technical], ([id]) => {
   if (id) void lookup();
 }, { immediate: true });
 
-function studentStatusSaved(id: string, status: 'active' | 'inactive') {
-  if (account.value?.account_id !== id) return;
-  if (id === props.profile.account_id && status === 'inactive') {
+function studentStatusSaved(student: Student) {
+  if (account.value?.student_id !== student.id) return;
+  if (account.value.account_id === props.profile.account_id && student.status === 'inactive') {
     window.dispatchEvent(new Event('hongyan-session-expired'));
     return;
   }
-  const notice = status === 'active' ? '学生账号已恢复启用，原会话仍然失效' : '学生账号已停用，所有旧会话已撤销';
+  emit('studentSaved', student);
+  const notice = student.status === 'active' ? '学生账号已恢复启用，原会话仍然失效' : '学生账号已停用，所有旧会话已撤销';
   void lookup(notice);
 }
 
