@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, watch } from 'vue';
+import { computed } from 'vue';
+import { onListReturn } from '@hongyan/ui/onPageReturn';
 import { useRoute, useRouter } from 'vue-router';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
@@ -20,12 +21,7 @@ const { data: rows, error, refresh } = usePageRead(
   async signal => (await listAccounts({ query: { role: role.value || undefined,
     status: status.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true })).data.data,
 );
-watch(rows, async result => {
-  if (result && typeof window.history.state?.returnFocus === 'string') {
-    await nextTick();
-    document.getElementById(window.history.state.returnFocus)?.focus();
-  }
-}, { once: true });
+onListReturn(rows);
 </script>
 
 <template>

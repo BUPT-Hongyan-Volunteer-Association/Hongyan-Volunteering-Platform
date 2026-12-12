@@ -1057,6 +1057,16 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await owner.reload();
       await visible(button(owner, '下一页'));
       assert.equal(await owner.locator('main li').count(), 20);
+      const deep = link(owner, '分页样例16');
+      await deep.scrollIntoViewIfNeeded();
+      const position = await owner.evaluate(() => window.scrollY);
+      await deep.press('Enter');
+      await visible(owner.getByLabel('活动标题', { exact: true }));
+      assert.equal(await owner.evaluate(() => window.scrollY), 0);
+      await link(owner, '返回我的管理活动').click();
+      await visible(deep);
+      assert.ok(await deep.evaluate(node => node === document.activeElement));
+      assert.ok(Math.abs(await owner.evaluate(() => window.scrollY) - position) < 2);
       await button(owner, '下一页').click();
       await visible(link(owner, '分页样例20'));
       assert.equal(await owner.locator('main li').count(), 1);
@@ -1081,9 +1091,11 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         await visible(link(owner, '返回我的管理活动'));
         await owner.goBack();
         await visible(link(owner, '分页样例20'));
+        assert.ok(await link(owner, entry).evaluate(node => node === document.activeElement));
         await link(owner, entry).click();
         await link(owner, '返回我的管理活动').click();
         await visible(link(owner, '分页样例20'));
+        assert.ok(await link(owner, entry).evaluate(node => node === document.activeElement));
         assert.equal(new URL(owner.url()).searchParams.get('page'), '2');
       }
       const search = owner.getByRole('searchbox', { name: '搜索管理活动' });
@@ -1363,6 +1375,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await link(student, rev.content.title).click();
       await link(student, '返回活动列表').click();
       await visible(link(student, rev.content.title));
+      assert.ok(await link(student, rev.content.title).evaluate(node => node === document.activeElement));
       const query = new URL(student.url()).searchParams;
       assert.equal(query.get('date'), date);
       assert.equal(query.get('q'), rev.content.title);

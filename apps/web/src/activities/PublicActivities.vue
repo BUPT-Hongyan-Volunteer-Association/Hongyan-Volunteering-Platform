@@ -99,7 +99,9 @@ function onVisibilityChange() {
   if (document.hidden) invalidateReturnRead();
 }
 let scrollPosition = 0;
-const rememberScroll = () => {
+let returnActivity = '';
+const rememberScroll = (id: string) => {
+  returnActivity = id;
   scrollPosition = window.scrollY;
 };
 function filter(changes: LocationQueryRaw) {
@@ -116,7 +118,12 @@ async function load(keepDetail = false) {
     search.value = String(route.query.q ?? '');
     // Restore against the retained list height before waiting for the network.
     void nextTick(() => {
-      if (index === serial) window.scrollTo(0, route.params.id ? 0 : scrollPosition);
+      if (index !== serial) return;
+      window.scrollTo(0, route.params.id ? 0 : scrollPosition);
+      if (!route.params.id && returnActivity) {
+        document.getElementById('public-' + returnActivity)?.focus({ preventScroll: true });
+        returnActivity = '';
+      }
     });
   }
   try {
@@ -361,8 +368,9 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
             <div class="activity-entry">
               <div class="activity-title">
                 <RouterLink
+                  :id="'public-' + row.id"
                   :to="{ path: '/activities/' + row.id, query: listQuery }"
-                  @click="rememberScroll"
+                  @click="rememberScroll(row.id)"
                   >{{ row.title }}</RouterLink
                 >
                 <span

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { onListReturn } from '@hongyan/ui/onPageReturn';
 import { useRoute, useRouter } from 'vue-router';
 import Pager from '@hongyan/ui/Pager.vue';
 import StatusFilter from '@hongyan/ui/StatusFilter.vue';
@@ -27,13 +28,7 @@ const { data, loading, error, refresh: load } = usePageRead(() => route.query, a
   }, signal, throwOnError: true })).data.data);
 const rows = computed(() => data.value?.items ?? []);
 const total = computed(() => data.value?.total ?? 0);
-watch(data, async result => {
-  const focusId = window.history.state?.returnFocus;
-  if (result && typeof focusId === 'string') {
-    await nextTick();
-    document.getElementById(focusId)?.focus();
-  }
-}, { once: true });
+onListReturn(data);
 const {
   selected,
   pageIds: pageStudents,

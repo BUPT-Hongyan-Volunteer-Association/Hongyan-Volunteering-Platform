@@ -98,6 +98,6 @@ export const router = createRouter({
 // Keep the originating management search when a child page replaces its own filters.
 router.beforeEach((to, from) => {
   if (from.meta.organizer && to.meta.organizer && from.params.id && to.params.id === from.params.id &&
-      from.query.managed_q && !to.query.managed_q)
-    return { path: to.path, query: { ...to.query, managed_q: from.query.managed_q, page: to.query.page ?? from.query.page }, hash: to.hash };
+      ((from.query.managed_q && to.query.managed_q == null) || (from.query.page && to.query.page == null)))
+    return { path: to.path, query: { ...to.query, managed_q: to.query.managed_q ?? from.query.managed_q, page: to.query.page ?? from.query.page }, hash: to.hash };
 });

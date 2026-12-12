@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isUnpublishedDraft, serviceDateText } from '@hongyan/contracts/activity';
 import ActivityLifecycle from '@hongyan/ui/ActivityLifecycle.vue';
+import { useListOrigin } from '@hongyan/ui/onPageReturn';
 import ActivityMemberListView from '@hongyan/ui/ActivityMemberListView.vue';
 import TransferOwner from './TransferOwner.vue';
 import AddCollaborator from './AddCollaborator.vue';
@@ -100,6 +101,8 @@ const inaccessible = computed(() => access.value === 'lost' || access.value === 
 const backSchedule = computed(() => !inaccessible.value && scheduleReturn);
 const verifying = ref(false);
 const sourceQuery = computed(() => ({ page: route.query.page, managed_q: route.query.managed_q }));
+const originArea = route.meta.area === 'roster' || route.meta.area === 'incidents' ? route.meta.area : 'managed';
+const returnTop = useListOrigin();
 const gatheringPermissionProp = computed(() => route.name === 'activity-notices' ? 'canPublishGathering' : '');
 const self = computed(() => members.value.find((m) => m.account_id === props.profile.account_id));
 const transferTarget = ref('');
@@ -187,7 +190,8 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <RouterLink class="back-link" :to="backSchedule || { path: '/managed', query: { page: sourceQuery.page, q: sourceQuery.managed_q } }"
+  <RouterLink class="back-link" :to="backSchedule || { path: '/managed', query: { page: sourceQuery.page, q: sourceQuery.managed_q },
+    state: { returnFocus: originArea + '-' + route.params.id, returnTop } }"
     ><UiIcon name="ArrowLeft" />{{ backSchedule ? '返回日程' : '返回我的管理活动' }}</RouterLink
   >
   <p v-if="error" role="alert">{{ error }} <button @click="refresh">重试</button></p>

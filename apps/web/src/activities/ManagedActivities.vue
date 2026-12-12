@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { activityPrimaryStatus } from '@hongyan/ui/activityDisplay';
 import { pageCount, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onListReturn } from '@hongyan/ui/onPageReturn';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -30,6 +31,7 @@ const { data, loading, error, refresh: load } = usePageRead(() => [page.value, t
   });
   return { ...data.data, term: q };
 }, undefined, { keepPrevious: true });
+onListReturn(data);
 function openDelete(activity: Activity) {
   selected.value = activity;
   failure.value = feedback.value = '';
@@ -101,7 +103,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
         <div class="managed-info">
           <div class="meta-line">{{ a.activity_code }}</div>
           <div class="page-title">
-            <RouterLink class="row-title" :to="{ path: '/managed/' + a.id + (isUnpublishedDraft(a) ? '/edit' : ''), query: sourceQuery }">
+            <RouterLink :id="'managed-' + a.id" class="row-title" :to="{ path: '/managed/' + a.id + (isUnpublishedDraft(a) ? '/edit' : ''), query: sourceQuery }">
               {{ a.title }}<UiIcon name="ArrowRight" />
             </RouterLink>
             <span class="state-chip" :class="{ attention: a.has_pending_review }">{{
@@ -124,10 +126,11 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
           <button v-if="a.owner_account_id === props.profile.account_id" type="button" class="danger" @click="openDelete(a)">删除</button>
         </div>
         <div v-else class="page-actions">
-          <RouterLink class="button" :to="{ path: '/managed/' + a.id + '/incidents', query: sourceQuery }">
+          <RouterLink :id="'incidents-' + a.id" class="button" :to="{ path: '/managed/' + a.id + '/incidents', query: sourceQuery }">
             <UiIcon name="DocumentChecked" />异常登记
           </RouterLink>
           <RouterLink
+            :id="'roster-' + a.id"
             class="button"
             :to="{ path: '/managed/' + a.id + '/roster', query: sourceQuery }"
             ><UiIcon name="Tickets" />报名名单</RouterLink
