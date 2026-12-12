@@ -42,22 +42,27 @@ export class PublicController {
           : { status: { in: publicActivityStatuses } }) },
         include: {
           members: includeView.members,
-          registrations: studentId ? { where: { student_id: studentId }, include: includeResponse } : false,
+          // 只看本人在此活动的答卷。当前版本取消问卷后，旧版答卷仍可回看。
+          _count: studentId ? { select: { questionnaire_responses: { where: { student_id: studentId } } } } : false,
         },
       });
       if (!row || row.published_revision === null) invisible();
+      const registrations = studentId ? await tx.registration.findMany({
+        where: { activity_id: row.id, student_id: studentId },
+        include: row._count.questionnaire_responses ? includeResponse : undefined,
+      }) : [];
       const revision = await tx.activityRevision.findUnique({
         where: { activity_id_revision: { activity_id: id, revision: row.published_revision } },
       });
       if (!revision) invisible();
-      const view = project({ ...row, revisions: [revision], reviews: [] }, 'public-detail', new Date());
+      const view = project({ ...row, registrations, revisions: [revision], reviews: [] }, 'public-detail', new Date());
       if (!view) invisible();
       if (row.status === 'archived') return envelope(view);
       const config = revision.content as unknown as ActivityPublicationContent;
       const item_availability = await registrationInventory(tx, id, config);
       return envelope({
         ...view, item_availability, questionnaire_version: questionnaireVersion(config.questions ?? []),
-        my_registrations: (row.registrations ?? []).map(r => registrationView(r)),
+        my_registrations: registrations.map(r => registrationView(r)),
       });
     }, { isolationLevel: 'RepeatableRead' });
   }

@@ -638,6 +638,16 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const otherItem = success(await submit(alice, [general], { questionnaire_version: newVersion }), 201).items[0];
     assert.equal(otherItem.reapplication_used, false);
 
+    // 当前版已取消问卷，重报后仍可从活动详情回看本人原答卷。
+    success(await write(bob, '/me/registrations/' + bRow.id + '/withdraw', { expected_version: bRow.version }));
+    await setConfig(4, { ...config, questions: [] });
+    success(await submit(bob, [role], { questionnaire_version: undefined }), 201);
+    const [withoutSurvey] = (await detail(bob)).my_registrations;
+    assert.equal(withoutSurvey.answers, undefined);
+    assert.deepEqual(withoutSurvey.answer_history[0].answers, bRow.answers);
+    const retained = (await detail(alice)).my_registrations.find(r => r.id === updated.id);
+    assert.deepEqual(retained.answers, updated.answers);
+    assert.deepEqual(retained.answer_history, updated.answer_history);
   });
 
   await t.test('决定和恢复等待学生锁期间收回负责人角色，不改变报名、申请、历史和事件', async () => {
