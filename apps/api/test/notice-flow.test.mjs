@@ -5,7 +5,7 @@ import { createApp } from '../dist/app.js';
 import { Database } from '../dist/database.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { changeNoticeBody } from '../dist/notices/notice.js';
-import { prepareTestDatabase } from './prepare-test-database.mjs';
+import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
 import { browser } from './api-client.mjs';
 
 test('活动时间按北京时间显示，入群信息只在正文里提示更新', () => {
@@ -246,7 +246,13 @@ test('站内通知、确认回执与事件队列', async (t) => {
     const overlap = await inbox(student, 'activity_id=' + a.id + '&unread_only=true&unacknowledged_only=true&with_counts=true');
     assert.equal(overlap.total, 0);
     assert.deepEqual(overlap.inbox_counts, { all: 1, unread: 0, pending: 1, attention: 1 });
-    const ack = await student.write('POST', target + '/ack');
+    const key = randomUUID();
+    const acknowledge = () => student.write('POST', target + '/ack', undefined, key);
+    const blocked = await revokeWhileBlocked(db, (await studentRow('0000000001')).account_id, 'student',
+      tx => tx.$executeRaw`SELECT 1 FROM notice_receipt WHERE notice_id = ${notice.id}::uuid FOR UPDATE`, acknowledge);
+    assert.equal(blocked.status, 403);
+    assert.equal((await receipts(notice.id)).items[0].status, 'read');
+    const ack = await acknowledge();
     assert.equal(ack.data.read_at, read.data.read_at);
     assert.ok(ack.data.acknowledged_at);
     const afterAck = await inbox(student, filters);
@@ -369,7 +375,12 @@ test('站内通知、确认回执与事件队列', async (t) => {
       (await retry({ expected_version: failed.version - 1, reason: '复核' })).code,
       'version_conflict',
     );
-    const result = await retry({ expected_version: failed.version, reason: '已复核' });
+    const input = { expected_version: failed.version, reason: '已复核' };
+    const blocked = await revokeWhileBlocked(db, (await teacher.request('/me')).data.account_id, 'reviewer',
+      tx => tx.$executeRaw`SELECT 1 FROM notification_event WHERE id = ${id}::uuid FOR UPDATE`, () => retry(input));
+    assert.equal(blocked.status, 403);
+    assert.deepEqual(await eventById(id), failed);
+    const result = await retry(input);
     assert.equal(result.status, 202);
     assert.equal(result.data.attempt_count, 0);
     await worker.drain();

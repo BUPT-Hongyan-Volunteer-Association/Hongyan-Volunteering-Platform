@@ -13,7 +13,7 @@ import { Database } from '../dist/database.js';
 import { authorizeHourLedger, readHourLedger } from '../dist/hours/read-ledger.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { browser } from './api-client.mjs';
-import { prepareTestDatabase } from './prepare-test-database.mjs';
+import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
 import { ledgerActivity, ledgerDay, ledgerWorkbook } from './hour-ledger-fixture.mjs';
 
 const collection = (activity) => '/organizer/activities/' + activity.id + '/hour-imports';
@@ -618,30 +618,10 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const day = ledgerDay(14);
       const batch = await submit(owner, await preview(owner, activity, [{ student: a, day }]));
       const account = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
-      const ready = Promise.withResolvers(), release = Promise.withResolvers();
-      const lock = db.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT key FROM hour_ledger_lock WHERE key = ${'hours/day/' + a.id + '/' + day} FOR UPDATE`;
-        ready.resolve();
-        await release.promise;
-      });
-      await ready.promise;
-      const pending = teacher.write('POST', decision(batch), approved(batch));
-      try {
-        let waiting = false;
-        for (let i = 0; i < 80 && !waiting; i++) {
-          const [state] = await db.$queryRaw`
-            SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
-              AND wait_event_type = 'Lock' AND query LIKE '%SELECT key FROM hour_ledger_lock WHERE key = ANY%') AS blocked`;
-          waiting = state.blocked;
-          if (!waiting) await delay(15);
-        }
-        assert.ok(waiting, '审批须等待同一学生日期的账务锁');
-        await db.roleGrant.deleteMany({ where: { account_id: account.id, role: 'reviewer' } });
-      } finally {
-        release.resolve();
-        await lock;
-      }
-      assert.equal((await pending).status, 403);
+      const response = await revokeWhileBlocked(db, account.id, 'reviewer',
+        tx => tx.$executeRaw`SELECT key FROM hour_ledger_lock WHERE key = ${'hours/day/' + a.id + '/' + day} FOR UPDATE`,
+        () => teacher.write('POST', decision(batch), approved(batch)));
+      assert.equal(response.status, 403);
       assert.equal((await myDay(alice, day)).total_hours, '0.0');
       assert.equal((await db.hourImportBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'pending_review');
     });

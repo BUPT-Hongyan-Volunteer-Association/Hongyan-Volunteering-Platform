@@ -50,6 +50,12 @@ function fileNamePart(value: string) {
   return value.replaceAll(/[\\/:*?"<>|]/g, '_').slice(0, 80);
 }
 
+function hourFilters({ from_date, to_date, include_history = false }: ExportInput) {
+  // 在受理时给出与台账一致的字段提示，避免排队后才因日期无效而失败。
+  ledgerDateRange({ from_date, to_date });
+  return { from_date, to_date, include_history };
+}
+
 /** 创建导出时解析并校验范围；保存解析后的 student_id 供生成任务使用。 */
 export async function resolveExportScope(tx: Tx, actor: Actor, input: ExportInput): Promise<StoredScope> {
   if (input.type === 'activity_roster') {
@@ -109,9 +115,7 @@ export async function resolveExportScope(tx: Tx, actor: Actor, input: ExportInpu
     return compact({
       type: input.type,
       activity_id,
-      from_date: input.from_date,
-      to_date: input.to_date,
-      include_history: input.include_history ?? false,
+      ...hourFilters(input),
       student_ids,
     });
   }
@@ -120,9 +124,7 @@ export async function resolveExportScope(tx: Tx, actor: Actor, input: ExportInpu
     return compact({
       type: input.type,
       student_id,
-      from_date: input.from_date,
-      to_date: input.to_date,
-      include_history: input.include_history ?? false,
+      ...hourFilters(input),
     });
   }
   if (input.type === 'admin_students') {
@@ -145,9 +147,7 @@ export async function resolveExportScope(tx: Tx, actor: Actor, input: ExportInpu
   return compact({
     type: input.type,
     student_id,
-    from_date: input.from_date,
-    to_date: input.to_date,
-    include_history: input.include_history ?? false,
+    ...hourFilters(input),
   });
 }
 

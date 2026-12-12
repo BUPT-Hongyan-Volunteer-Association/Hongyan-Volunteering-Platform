@@ -341,6 +341,23 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.equal(data.length, 2);
   });
 
+  await t.test('时长导出的倒序日期与台账筛选一致，拒绝时不创建作业', async () => {
+    const before = await db.exportJob.count();
+    const dates = { from_date: '2026-11-15', to_date: '2026-11-14' };
+    const ledger = await alice.request('/me/hours?' + new URLSearchParams(dates));
+    assert.equal(ledger.status, 422);
+    for (const [client, scope] of [
+      [alice, { type: 'my_hours' }],
+      [owner, { type: 'activity_hours', activity_id: hoursActivity.id }],
+      [teacher, { type: 'admin_student_hours', student_id: aliceStudent.id }],
+    ]) {
+      const response = await client.write('POST', '/exports', { ...scope, ...dates });
+      assert.equal(response.status, 422);
+      assert.deepEqual(response.details, ledger.details);
+    }
+    assert.equal(await db.exportJob.count(), before);
+  });
+
   await t.test('三种时长范围含历史记录，合计只取 current', async () => {
     const activityExpected = result(await owner.request('/organizer/activities/' + hoursActivity.id +
       '/hours?include_history=true&page_size=100'), 200);

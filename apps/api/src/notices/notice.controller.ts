@@ -183,10 +183,11 @@ export class NoticeController {
 
   private markReceipt(req: SessionRequest, notice_id: string, acknowledge: boolean) {
     const student_id = studentId(req.actor);
-    return this.workflow.run(req, null, 'self', async (tx, _, actor) => {
+    return this.workflow.run(req, null, 'self', async (tx, _, _actor, reauthorize) => {
       // 共享锁将确认与通知替代排序。回执行锁保证两次确认保留同一个首次时间。
       await tx.$queryRaw`SELECT 1 FROM notice n JOIN notice_receipt r ON n.id = r.notice_id
         WHERE n.id = ${notice_id}::uuid AND r.student_id = ${student_id}::uuid FOR SHARE OF n FOR UPDATE OF r`;
+      const actor = await reauthorize();
       const where = { notice_id_student_id: { notice_id, student_id } };
       const receipt = await tx.noticeReceipt.findUnique({ where, include: { notice: true } });
       if (!receipt) invisible();
@@ -392,10 +393,11 @@ export class NoticeController {
   @Post('admin/notification-events/:id/retry')
   @HttpCode(202)
   retry(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.workflow.run(req, null, 'review', async (tx, _, actor) => {
+    return this.workflow.run(req, null, 'review', async (tx, _, _actor, reauthorize) => {
       const { expected_version, reason } = validate<ReasonAction>('reason_action', body);
       if (!reason.trim()) invalid('reason', '请填写重试原因');
       await tx.$queryRaw`SELECT 1 FROM notification_event WHERE id = ${id}::uuid FOR UPDATE`;
+      const actor = await reauthorize();
       const event = await tx.notificationEvent.findUnique({
         where: { id }, select: { version: true, status: true, activity_id: true, attempt_count: true },
       });

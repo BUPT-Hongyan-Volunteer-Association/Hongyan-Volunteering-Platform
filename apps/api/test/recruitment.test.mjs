@@ -7,7 +7,7 @@ import { Database } from '../dist/database.js';
 import { canDecide, canRecruit } from '../dist/registrations/registration.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { browser } from './api-client.mjs';
-import { prepareTestDatabase } from './prepare-test-database.mjs';
+import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
 
 test('报名项按北京时间合并同日日期，并区分跨日和全天', () => {
   const role = '读者服务岗';
@@ -73,6 +73,12 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     content = { ...activity.revisions[0].content, waitlist_capacity: 105 };
   const revision = { activity_id_revision: { activity_id: id, revision: 1 } };
   await db.activityRevision.update({ where: revision, data: {content} });
+  const created_by = activity.revisions[0].created_by;
+  const published = (activity_code, config = content) => db.activity.create({ data: {
+    activity_code, status: 'published', working_revision: 1, published_revision: 1,
+    members: { create: { account_id: created_by, member_role: 'owner' } },
+    revisions: { create: { revision: 1, revision_state: 'approved', content: config, created_by } },
+  } });
   const registration = (r) => db.registration.findUniqueOrThrow({ where: { id: r.id } });
   const accepted = () => db.registration.count({ where: { activity_id: id, status: 'accepted' } });
   const success = (r, status = 200) => {
@@ -174,12 +180,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     }
   });
   await t.test('整批报名撤回后只可成功重新报名一次，失败和并发重试不多计', async () => {
-    const created_by = activity.revisions[0].created_by;
-    const open = await db.activity.create({ data: {
-      activity_code: 'RECRUIT-REAPPLY-LIMIT', status: 'published', working_revision: 1, published_revision: 1,
-      members: { create: { account_id: created_by, member_role: 'owner' } },
-      revisions: { create: { revision: 1, revision_state: 'approved', content, created_by } },
-    } });
+    const open = await published('RECRUIT-REAPPLY-LIMIT');
     const url = '/activities/' + open.id;
     const signup = (key, body = {}) => write(alice, url + '/registrations', body, key);
     const initial = success(await signup(), 201).items[0];
@@ -270,12 +271,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     );
   });
   await t.test('恢复申请按原报名限一次，并发、重放、撤回、驳回及再次退出均不增加次数', async () => {
-    const createdBy = activity.revisions[0].created_by;
-    const quotaActivity = await db.activity.create({ data: {
-      activity_code: 'RECRUIT-RESTORE-LIMIT', status: 'published', working_revision: 1, published_revision: 1,
-      members: { create: { account_id: createdBy, member_role: 'owner' } },
-      revisions: { create: { revision: 1, revision_state: 'approved', content, created_by: createdBy } },
-    } });
+    const quotaActivity = await published('RECRUIT-RESTORE-LIMIT');
     for (const [client, studentId, outcome] of [
       [alice, a.student_id, 'withdrawn'], [bob, b.student_id, 'rejected'], [helper, helperStudent.id, 'approved'],
     ]) {
@@ -423,12 +419,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.ok(results.items.some((n) => n.body.includes('因活动取消或结束已取消')));
   });
   await t.test('活动取消与恢复批准争用同一活动锁，迟到集合补发作废', async () => {
-    const createdBy = activity.revisions[0].created_by;
-    const next = await db.activity.create({ data: {
-      activity_code: 'RECRUIT-CANCEL', status: 'published', working_revision: 1, published_revision: 1,
-      members: { create: { account_id: createdBy, member_role: 'owner' } },
-      revisions: { create: { revision: 1, revision_state: 'approved', content, created_by: createdBy } },
-    } });
+    const next = await published('RECRUIT-CANCEL');
     success(await write(owner, '/organizer/activities/' + next.id + '/notices', gathering), 201);
     const form = success(await write(alice, '/activities/' + next.id + '/registrations', {}), 201).items[0];
     success(await write(owner, '/organizer/registrations/' + form.id + '/decision', { decision: 'accepted', expected_version: form.version }));
@@ -446,7 +437,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal((await registration(waitlisted)).status, promotion.status === 200 ? 'accepted' : 'waitlisted');
     const event = await db.notificationEvent.findUniqueOrThrow({ where: { event_key: 'activity_cancelled:' + next.id } });
     assert.equal(event.resource_id, next.id);
-    assert.equal(event.payload.actor_id, createdBy);
+    assert.equal(event.payload.actor_id, created_by);
     assert.equal(event.payload.activity_title, content.title);
     const ids = [form.student_id, additional.student_id, helperStudent.id].sort();
     assert.deepEqual([...event.payload.recipient_student_ids].sort(), ids);
@@ -494,12 +485,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       {id:later,role:'引导',starts_at:ends_at,ends_at:new Date(Date.parse(ends_at)+3600000).toISOString(),capacity:1,waitlist_capacity:1},
     ];
     const config = {...content,capacity:4,waitlist_capacity:2,registration_mode:'batch',questions,registration_items:items};
-    const created_by = activity.revisions[0].created_by;
-    const batch = await db.activity.create({data:{
-      activity_code:'RECRUIT-SURVEY',status:'published',working_revision:1,published_revision:1,
-      members:{create:{account_id:created_by,member_role:'owner'}},
-      revisions:{create:{revision:1,revision_state:'approved',content:config,created_by}},
-    }});
+    const batch = await published('RECRUIT-SURVEY', config);
     const path = '/activities/' + batch.id;
     const detail = async u => success(await u.request(path));
     const version = (await detail(alice)).questionnaire_version;
@@ -654,17 +640,32 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
 
   });
 
+  await t.test('决定和恢复等待学生锁期间收回负责人角色，不改变报名、申请、历史和事件', async () => {
+    const next = await published('RECRUIT-ROLE-CHANGE');
+    const submitted = success(await write(alice, '/activities/' + next.id + '/registrations', {}), 201).items[0];
+    const exited = await db.registration.create({ data: { activity_id: next.id, student_id: b.student_id, status: 'exited' } });
+    const pending = success(await request(bob, 'restoration', exited), 201);
+    const before = await counts();
+    const blocked = (row, send) => revokeWhileBlocked(db, created_by, 'organizer',
+      tx => tx.$executeRaw`SELECT id FROM student WHERE id = ${row.student_id}::uuid FOR UPDATE`, send);
+    const decision = await blocked(submitted, () => write(owner, '/organizer/activities/' + next.id + '/registration-decisions',
+      { items: items([submitted]), decision: 'accepted' }));
+    const restoration = await blocked(exited, () => finish(owner, 'restoration', pending, 'approved'));
+    assert.deepEqual([decision.status, restoration.status], [403, 403]);
+    assert.equal((await registration(submitted)).status, 'submitted');
+    assert.equal((await registration(exited)).status, 'exited');
+    assert.equal((await db.exitRequest.findUniqueOrThrow({ where: { id: pending.id } })).status, 'pending');
+    assert.deepEqual(await counts(), before);
+  });
+
   await t.test('9个录取加6个候补，两个学生竞争第15份有效报名，满项使多项提交全部回滚', async () => {
-    const full = randomUUID(), free = randomUUID(), created_by = activity.revisions[0].created_by;
-    const next = await db.activity.create({data:{
-      activity_code:'RECRUIT-LAST-APPLICATION',status:'published',working_revision:1,published_revision:1,
-      members:{create:{account_id:created_by,member_role:'owner'}},
-      revisions:{create:{revision:1,revision_state:'approved',created_by,content:{
-        ...content,capacity:10,registration_mode:'batch',allow_multiple_roles:true,registration_items:[
-          {id:full,role:'讲解',capacity:9,waitlist_capacity:6},{id:free,role:'引导',capacity:1,waitlist_capacity:0},
-        ],
-      }}},
-    }});
+    const full = randomUUID(), free = randomUUID();
+    const next = await published('RECRUIT-LAST-APPLICATION', {
+      ...content, capacity: 10, registration_mode: 'batch', allow_multiple_roles: true, registration_items: [
+        { id: full, role: '讲解', capacity: 9, waitlist_capacity: 6 },
+        { id: free, role: '引导', capacity: 1, waitlist_capacity: 0 },
+      ],
+    });
     const prepared = Array.from({length:14},(_,i)=>({id:randomUUID(),username:String(8200000000+i),display_name:'名额测试'+i}));
     await db.account.createMany({data:prepared});
     const fixtureStudents = prepared.map(a=>({id:randomUUID(),student_no:a.username,account_id:a.id}));
@@ -685,26 +686,32 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     success(await decide(rows.slice(9),'waitlisted'));
     const noWait = success(await post(lose,[free]),201).items[0];
     assert.equal((await decide([noWait],'waitlisted')).code,'capacity_conflict');
+    const winner = lose === alice ? bob : alice;
+    const conflict = await post(winner, [full, free]);
+    assert.equal(conflict.code, 'capacity_conflict');
+    assert.equal(conflict.details[0].row, 2);
+    assert.equal(conflict.details[0].resource_id, free);
   });
 
   await t.test('按统一窗口报名和办理已过及进行中场次，未来场次可独立申请退出', async () => {
-    const created_by = activity.revisions[0].created_by;
     const now = Date.now(), offset = hours => new Date(now + hours * 3600000).toISOString();
     const current = randomUUID(), future = randomUUID(), ended = randomUUID();
-    const batch = await db.activity.create({data:{
-      activity_code:'RECRUIT-IN-PROGRESS',status:'published',working_revision:1,published_revision:1,
-      members:{create:{account_id:created_by,member_role:'owner'}},
-      revisions:{create:{revision:1,revision_state:'approved',created_by,content:{...content,capacity:3,
-        schedule:{schedule_type:'continuous',starts_at:offset(-48),ends_at:offset(48)},
-        registration_opens_at:offset(-72),registration_closes_at:offset(24),registration_mode:'batch',allow_multiple_slots:true,
-        registration_items:[
-          {id:current,starts_at:offset(-1),ends_at:offset(1),capacity:1,waitlist_capacity:0},
-          {id:future,starts_at:offset(24),ends_at:offset(26),capacity:1,waitlist_capacity:0},
-          {id:ended,starts_at:offset(-12),ends_at:offset(-10),capacity:1,waitlist_capacity:0},
-        ],
-      }}},
-    }});
+    const batch = await published('RECRUIT-IN-PROGRESS', {
+      ...content, capacity: 3,
+      schedule: { schedule_type: 'continuous', starts_at: offset(-48), ends_at: offset(48) },
+      registration_opens_at: offset(-72), registration_closes_at: offset(24), registration_mode: 'batch', allow_multiple_slots: true,
+      registration_items: [
+        { id: current, starts_at: offset(-1), ends_at: offset(1), capacity: 1, waitlist_capacity: 0 },
+        { id: future, starts_at: offset(24), ends_at: offset(26), capacity: 1, waitlist_capacity: 0 },
+        { id: ended, starts_at: offset(-12), ends_at: offset(-10), capacity: 1, waitlist_capacity: 0 },
+      ],
+    });
     const rows = success(await write(alice,'/activities/'+batch.id+'/registrations',{published_revision:1,item_ids:[current,future,ended]}),201).items;
+    const selected = [rows[2], rows[0], rows[1]];
+    const conflict = await write(owner, '/organizer/activities/' + batch.id + '/registration-decisions',
+      { items: items(selected), decision: 'waitlisted' });
+    assert.equal(conflict.code, 'capacity_conflict');
+    assert.deepEqual(conflict.details.map(d => [d.row, d.resource_id]), selected.map((r, i) => [i + 1, r.id]));
     const decide = rows => write(owner,'/organizer/activities/'+batch.id+'/registration-decisions',{items:items(rows),decision:'accepted'});
     assert.equal(success(await decide([rows[2]])).items[0].status,'accepted');
     const accepted = success(await decide(rows.slice(0,2))).items;
