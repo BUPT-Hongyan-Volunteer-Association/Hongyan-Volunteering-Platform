@@ -123,7 +123,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await tab(owner, '时长台账');
   await shown(text(owner, '筛选范围内累计 2.0 小时'));
 
-  await student.reload();
+  await student.evaluate(() => window.dispatchEvent(new Event('focus')));
   await shown(text(student, '筛选范围内累计 2.0 小时'));
   const row = student.getByRole('row').filter({ hasText: title });
   await row.getByText('获批安排 v1').click();
@@ -223,11 +223,14 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   const profile = teacher.getByRole('row').filter({ hasText: a.student_no });
   await link(profile, '查看时长').click();
   await shown(text(teacher, '0.0 小时'));
+  const ledgerRead = () => teacher.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/v1/admin/students/' + a.id + '/hours');
+  await Promise.all([ledgerRead(), button(teacher, '查询时长').click()]);
   const checking = await holdResponse(teacher, '**/api/v1/admin/students/' + a.id);
   try {
     const profileRead = teacher.waitForResponse(r => r.url().endsWith('/api/v1/me'));
-    await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await Promise.all([checking.received, profileRead]);
+    await Promise.all([checking.received, profileRead, ledgerRead(),
+      teacher.evaluate(() => window.dispatchEvent(new Event('focus')))]);
     await settleRender(teacher);
     assert.ok(await button(teacher, '导出筛选结果').isDisabled(), '学生档案复核中须暂停导出');
   } finally { await checking.release(); }

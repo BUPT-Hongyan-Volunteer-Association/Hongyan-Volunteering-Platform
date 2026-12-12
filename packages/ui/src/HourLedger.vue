@@ -7,6 +7,7 @@ import ExportButton from './ExportButton.vue';
 import Pager from './Pager.vue';
 import { beijing } from './hourDisplay';
 import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
+import { onPageReturn } from './onPageReturn';
 import { useIdSelection } from './useSelection';
 
 const props = defineProps<{ scope: { type: 'my_hours' } | { type: 'activity_hours'; activity_id: string }
@@ -33,8 +34,10 @@ watch(filters, (current) => {
   from.value = current.from_date ?? ''; to.value = current.to_date ?? ''; history.value = current.include_history;
 }, { immediate: true });
 function applyFilters() {
-  return router.replace({ query: { ...route.query, from_date: from.value || undefined, to_date: to.value || undefined,
-    include_history: history.value ? 'true' : undefined, hour_page: undefined } });
+  const query = { ...route.query, from_date: from.value || undefined, to_date: to.value || undefined,
+    include_history: history.value ? 'true' : undefined, hour_page: undefined };
+  if (router.resolve({ query }).fullPath === route.fullPath) return refresh(false);
+  return router.replace({ query });
 }
 function goPage(next: number) {
   void router.push({ query: { ...route.query, hour_page: String(next) } });
@@ -50,6 +53,7 @@ const { data, error, loading, refresh, clear } = usePageRead(
   }, () => { clearSelection(); emit('denied'); },
 );
 onPageOverflow(data, 'hour_page');
+onPageReturn(() => { void refresh(false); });
 const exportsBlocked = computed(() => props.exportsPaused || loading.value || !data.value || datesChanged.value);
 const {
   selected,
