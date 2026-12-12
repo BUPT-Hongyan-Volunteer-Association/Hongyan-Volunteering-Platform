@@ -27,7 +27,8 @@ const back = computed(() => {
 });
 const returnLink = computed(() => ({ path: '/manage/students', query: router.resolve(back.value).query,
   state: { returnFocus: (tab.value === 'hours' ? 'hours-' : 'student-') + id.value } }));
-const { data, error, loading, refresh } = usePageRead(() => [id.value, props.profile.account_id, props.profile.roles.join('/')],
+// 同账号聚焦时由 onPageReturn 复核一次，身份对象刷新不应再重置当前学生的台账。
+const { data, error, loading, refresh } = usePageRead(() => [id.value, props.profile.account_id, ...props.profile.roles].join('/'),
   async signal => (await getStudentWorkspace({ path: { id: id.value }, signal, throwOnError: true })).data.data,
   () => window.dispatchEvent(new Event('hongyan-roles-changed')));
 onPageReturn(() => { void refresh(false); });
@@ -59,7 +60,7 @@ function section(name: string) {
     <fieldset v-else-if="tab === 'account' && data.can_manage" class="student-account" :disabled="loading">
       <AccountLookup :key="person.account_id" :profile="profile" :embedded-account-id="person.account_id" />
     </fieldset>
-    <HourLedger v-else-if="tab === 'hours'" :key="person.id" :scope="{ type: 'admin_student_hours', student_id: person.id }"
+    <HourLedger v-else-if="tab === 'hours'" :key="person.id" :exports-paused="loading" :scope="{ type: 'admin_student_hours', student_id: person.id }"
       :title="person.name + ' · 时长台账'" batch-base="/hours" group-base="/manage/corrections" @denied="refresh()" />
     <p v-else role="alert">当前身份无法办理该账号。</p>
   </section>

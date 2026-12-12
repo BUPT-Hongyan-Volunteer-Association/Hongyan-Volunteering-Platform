@@ -7,10 +7,12 @@ import {
   createExport,
   downloadExport,
   getExport,
+  isCsrfMismatch,
   type ExportInput,
   type ExportJob,
 } from '@hongyan/contracts';
 import { beijing } from './hourDisplay';
+import { useFormSession } from './formSession';
 import { useJobPoll } from './useJobPoll';
 import { message, noAccess } from './usePageRead';
 
@@ -23,6 +25,8 @@ const props = defineProps<{
 const emit = defineEmits<{ recheck: [] }>();
 const job = ref<ExportJob>(), busy = ref(false), error = ref('');
 const command = createCommand();
+const { recover } = useFormSession();
+const pending = computed(() => job.value?.status === 'pending' || job.value?.status === 'running');
 let active = true;
 let serial = 0;
 onScopeDispose(() => { active = false; });
@@ -62,7 +66,7 @@ function report(reason: unknown) {
   }
 }
 async function start() {
-  if (busy.value || props.disabled || job.value?.status === 'pending' || job.value?.status === 'running') return;
+  if (busy.value || props.disabled || pending.value) return;
   const body = { ...props.input };
   const current = ++serial;
   busy.value = true; error.value = ''; job.value = undefined;
@@ -73,7 +77,12 @@ async function start() {
       job.value = data.data;
     }
   } catch (reason) {
-    if (active && current === serial) report(reason);
+    if (!active || current !== serial) return;
+    if (!isCsrfMismatch(reason)) return report(reason);
+    const state = await recover();
+    if (!active || current !== serial || state === 'changed') return;
+    error.value = state === 'ready' ? '会话已更新，请核对导出范围后重试' : '暂时无法核验会话，请稍后重试';
+    if (state === 'ready') emit('recheck');
   } finally { if (active && current === serial) busy.value = false; }
 }
 async function readStatus(signal?: AbortSignal) {
@@ -88,15 +97,15 @@ async function readStatus(signal?: AbortSignal) {
     return false;
   }
 }
-const pollNow = useJobPoll(() => job.value && ['pending', 'running'].includes(job.value.status) ? job.value.id : undefined,
+const pollNow = useJobPoll(() => !props.disabled && pending.value ? job.value?.id : undefined,
   1200, (_id, signal) => readStatus(signal));
 async function download() {
-  if (!job.value || job.value.status !== 'ready' || busy.value) return;
+  if (!job.value || job.value.status !== 'ready' || busy.value || props.disabled) return;
   busy.value = true; error.value = '';
   const current = serial;
   try {
     const { data, response } = await downloadExport({ path: { id: job.value.id }, parseAs: 'blob', throwOnError: true });
-    if (!active || current !== serial) return;
+    if (!active || current !== serial || props.disabled) return;
     downloadBlob(data, downloadFilename(response.headers, labels.value.name));
   } catch (reason) {
     if (!active || current !== serial) return;
@@ -111,18 +120,18 @@ async function download() {
 </script>
 <template>
   <div class="page-actions">
-    <button :disabled="disabled || busy || job?.status === 'pending' || job?.status === 'running'" @click="start">
+    <button :disabled="disabled || busy || pending" @click="start">
       {{ labels.create }}
     </button>
-    <span v-if="job?.status === 'pending' || job?.status === 'running'" role="status">正在生成文件…</span>
+    <span v-if="pending" role="status">正在生成文件…</span>
     <template v-if="job?.status === 'ready'">
-      <button :disabled="busy" @click="download">{{ labels.download }}</button>
+      <button :disabled="disabled || busy" @click="download">{{ labels.download }}</button>
       <span v-if="job.expires_at" class="meta-line">{{ beijing(job.expires_at) }} 到期</span>
     </template>
     <span v-if="job?.status === 'expired'">文件已过期，请重新导出</span>
     <span v-if="job?.status === 'failed'" role="alert">{{ job.error_message ?? labels.failed }}</span>
     <p v-if="error" role="alert">{{ error }}
-      <button v-if="job?.status === 'pending' || job?.status === 'running'" @click="pollNow">重查生成状态</button>
+      <button v-if="pending" :disabled="disabled" @click="pollNow">重查生成状态</button>
     </p>
   </div>
 </template>

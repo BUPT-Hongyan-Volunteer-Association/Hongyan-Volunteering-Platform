@@ -402,6 +402,9 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await appeal.getByLabel('服务活动', {exact:true}).selectOption(activity.id);
       await appeal.getByLabel('服务日期').fill('2026-01-02');
       await appeal.getByLabel('情况说明').fill('轮换凭据后保留反馈');
+      const ledger = await helper.context().newPage();
+      await ledger.goto(web + '/mine/hours');
+      await visible(button(ledger, '导出筛选结果'));
       try {
         await next.fill(replacement);
         let csrfReads = 0;
@@ -413,9 +416,10 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         assert.equal(csrfReads, 0);
         assert.equal(await current.inputValue(), '');
         assert.equal(await next.inputValue(), '');
-        for (const [tab, action, field, value, endpoint] of [
+        for (const [tab, action, field, value, endpoint, status = 201] of [
           [draft, '保存草稿', '活动标题', '轮换凭据后保留标题', '/organizer/activities'],
           [appeal, '提交反馈', '情况说明', '轮换凭据后保留反馈', '/me/appeals'],
+          [ledger, '导出筛选结果', null, null, '/exports', 202],
         ]) {
           const writes = [];
           tab.on('request', req => { if (req.method() === 'POST' && req.url().endsWith(endpoint)) writes.push(req); });
@@ -424,12 +428,12 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
           const rejected = await response;
           assert.equal(rejected.status(), 403);
           assert.equal((await rejected.json()).details[0].field, 'csrf_token');
-          await visible(tab.getByText(/会话已更新，填写内容已保留/));
-          assert.equal(await tab.getByLabel(field, {exact:true}).inputValue(), value);
+          await visible(tab.getByText(field ? /会话已更新，填写内容已保留/ : /会话已更新，请核对导出范围/));
+          if (field) assert.equal(await tab.getByLabel(field, {exact:true}).inputValue(), value);
           assert.equal(writes.length, 1);
           const saved = tab.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith(endpoint));
           await button(tab, action).click();
-          assert.equal((await saved).status(), 201);
+          assert.equal((await saved).status(), status);
           assert.equal(writes.length, 2);
         }
         await oldSession.reload();
@@ -444,7 +448,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await helper.getByLabel('当前密码').fill(replacement);
         await button(helper, '登录').click();
         await visible(helper.getByRole('heading', { name: '账号管理' }));
-      } finally { await Promise.all([oldSession.context().close(), draft.close(), appeal.close()]); }
+      } finally { await Promise.all([oldSession.context().close(), draft.close(), appeal.close(), ledger.close()]); }
     });
     await t.test('审核员在第二页办理最后一项后回到仍有 20 项的待审首页', async () => {
       const sample = await db.activityReview.findFirstOrThrow({ where: { status: 'pending' }, include: { reviewed_snapshot: true } });

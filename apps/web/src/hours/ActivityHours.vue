@@ -43,7 +43,7 @@ async function submit() {
 }
 </script>
 <template>
-  <HourLedger class="activity-ledger" ref="ledger" :scope="scope" title="时长台账"
+  <HourLedger class="activity-ledger" ref="ledger" :scope="scope" :exports-paused="writesPaused" title="时长台账"
     :batch-base="base + '/batches'" :group-base="base + '/corrections'" @denied="denied">
     <template #actions="{ row }">
       <details v-if="row.status === 'current'"><summary>处理</summary><div class="page-actions">

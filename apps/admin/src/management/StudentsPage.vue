@@ -14,6 +14,8 @@ const route = useRoute(),
   router = useRouter();
 const size = 20;
 const search = ref('');
+const appliedSearch = computed(() => typeof route.query.q === 'string' ? route.query.q.trim() : '');
+const searchChanged = computed(() => search.value.trim() !== appliedSearch.value);
 const page = computed(() => pageNumber(route.query.page));
 const status = computed(
   () => String(route.query.status ?? 'all') as 'all' | 'active' | 'inactive',
@@ -21,11 +23,14 @@ const status = computed(
 const selectedGrade = computed(() => String(route.query.grade ?? 'all'));
 const { data, loading, error, refresh: load } = usePageRead(() => route.query, async signal =>
   (await listStudents({ query: {
-    q: typeof route.query.q === 'string' ? route.query.q : undefined,
+    q: appliedSearch.value || undefined,
     grade: selectedGrade.value === 'all' ? undefined : selectedGrade.value,
     status: status.value === 'all' ? undefined : status.value,
     page: page.value, page_size: size, include_management: true,
-  }, signal, throwOnError: true })).data.data);
+  }, signal, throwOnError: true })).data.data, () => {
+    clearSelection();
+    window.dispatchEvent(new Event('hongyan-roles-changed'));
+  });
 const rows = computed(() => data.value?.items ?? []);
 const total = computed(() => data.value?.total ?? 0);
 onListReturn(data);
@@ -39,7 +44,7 @@ const {
 } = useIdSelection(() => rows.value.map((row) => row.id));
 const exportInput = computed(() => ({
   type: 'admin_students' as const,
-  q: route.query.q ? String(route.query.q) : undefined,
+  q: appliedSearch.value || undefined,
   grade: selectedGrade.value !== 'all' ? selectedGrade.value : undefined,
   account_status: status.value !== 'all' ? status.value : undefined,
 }));
@@ -52,7 +57,7 @@ const gradeChoices = computed(() => [
   ...(data.value?.grade_options ?? []).map((grade) => ({ value: grade, label: grade + '级' })),
 ]);
 
-watch(() => route.query.q, q => { search.value = String(q ?? ''); }, { immediate: true });
+watch(appliedSearch, q => { search.value = q; }, { immediate: true });
 function apply() {
   void router.push({
     query: {
@@ -89,10 +94,10 @@ function goPage(next: number) {
     </div>
     <div class="page-actions">
       <RouterLink class="button primary" to="/manage/imports">导入学生名单建档</RouterLink>
-      <ExportButton :input="exportInput" :disabled="loading" @recheck="load()" />
+      <ExportButton :input="exportInput" :disabled="loading || !data || searchChanged" @recheck="load()" />
       <ExportButton
         :input="selectedExportInput"
-        :disabled="loading || !selected.size"
+        :disabled="loading || !data || !selected.size"
         :create-label="'导出所选学生' + (selected.size ? '（' + selected.size + '）' : '')"
         download-label="下载所选学生"
         @recheck="load()"
@@ -108,6 +113,7 @@ function goPage(next: number) {
       @update:model-value="setFilter('status', $event)" />
     <button class="primary" type="submit">查询</button>
   </form>
+  <p v-if="searchChanged" role="status">学号或姓名已修改，请先查询再批量导出</p>
   <p v-if="error" role="alert">{{ error }} <button type="button" @click="load()">重试读取</button></p>
   <p v-else-if="loading" role="status">正在读取学生档案…</p>
   <template v-else>

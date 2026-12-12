@@ -280,9 +280,16 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await button('下载学生档案').click();
   assert.match((await filterDownload).suggestedFilename(), /学生档案/);
   await page.getByLabel('学号或姓名').fill('0000001202');
+  assert.ok(await button('批量导出').isDisabled());
+  assert.ok(await button('下载学生档案').isDisabled());
+  await page.route(url => url.pathname === '/api/v1/admin/students' && url.searchParams.get('q') === '0000001202',
+    route => route.abort(), { times: 1 });
   await button('查询').click();
-  await page.waitForURL((url) => url.searchParams.get('q') === '0000001202');
+  await button('重试读取').waitFor();
+  assert.ok(await button('批量导出').isDisabled(), '读取失败时暂停批量导出');
   assert.equal(await button('下载学生档案').count(), 0);
+  await button('重试读取').click();
+  await page.getByText('没有匹配的学生档案').waitFor();
 
   for (let index = 0; index < 21; index++) {
     const username = '0000006' + String(index).padStart(3, '0');
@@ -304,6 +311,8 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   const secondChoiceLabel = await secondChoice.getAttribute('aria-label');
   await secondChoice.check();
   await button(/^导出所选学生（2）$/).waitFor();
+  await page.getByLabel('学号或姓名').fill('未提交的搜索词');
+  assert.ok(await button('批量导出').isDisabled());
   const selectedDownload = page.waitForEvent('download');
   await button(/^导出所选学生（2）$/).click();
   await button('下载所选学生').waitFor({ timeout: 30000 });

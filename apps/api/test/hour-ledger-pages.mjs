@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { chooseDate } from './page-environment.mjs';
 import { ledgerActivity, ledgerDay, ledgerWorkbook, seedApprovedHours } from './hour-ledger-fixture.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -222,6 +223,14 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   const profile = teacher.getByRole('row').filter({ hasText: a.student_no });
   await link(profile, '查看时长').click();
   await shown(text(teacher, '0.0 小时'));
+  const checking = await holdResponse(teacher, '**/api/v1/admin/students/' + a.id);
+  try {
+    const profileRead = teacher.waitForResponse(r => r.url().endsWith('/api/v1/me'));
+    await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await Promise.all([checking.received, profileRead]);
+    await settleRender(teacher);
+    assert.ok(await button(teacher, '导出筛选结果').isDisabled(), '学生档案复核中须暂停导出');
+  } finally { await checking.release(); }
 
   await tab(owner, '时长台账');
   const filterInput = { from_date: day, to_date: day, include_history: true };
@@ -273,6 +282,17 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   assert.equal(summaryBody.from_date, day);
   assert.equal(summaryBody.to_date, day);
   await shown(button(owner, '下载所选学生汇总'));
+  // 汇总只按日期和已选学生统计有效记录，历史开关只影响明细。
+  const history = owner.getByLabel('包含更正与撤销历史');
+  await history.uncheck();
+  const detail = button(owner, '导出全部明细'), summary = button(owner, '下载所选学生汇总');
+  assert.ok(await detail.isDisabled());
+  assert.ok(await summary.isEnabled(), '历史选项不改变有效时长汇总');
+  await button(owner, '清除起始日期').click();
+  assert.ok(await button(owner, '导出所选学生汇总').isDisabled());
+  assert.ok(await summary.isDisabled());
+  await chooseDate(owner, '起始日期', day);
+  await history.check();
   const summaryDownload = owner.waitForEvent('download');
   await button(owner, '下载所选学生汇总').click();
   assert.match((await summaryDownload).suggestedFilename(), /活动时长汇总/);

@@ -75,6 +75,7 @@ const { data: source, error: sourceError, refresh: readSource } = usePageRead(
 
 const {
   data: listing,
+  loading: listingLoading,
   error,
   refresh,
 } = usePageRead(
@@ -254,10 +255,10 @@ async function reloadReceipts() {
                 { value: 'all', label: isGatheringSource ? '本版首发接收人' : '全部接收人' },
               ]"
             />
-            <button :disabled="loading" @click="reloadReceipts">刷新回执</button>
+            <button :disabled="loading || listingLoading" @click="reloadReceipts">刷新回执</button>
             <ExportButton
               :input="receiptExportInput"
-              :disabled="loading || writesPaused || !!receiptError"
+              :disabled="listingLoading || loading || writesPaused || !receipts"
               @recheck="refreshReceipts"
             />
           </div>
