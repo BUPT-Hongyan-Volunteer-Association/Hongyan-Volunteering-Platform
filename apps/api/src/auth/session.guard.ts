@@ -38,35 +38,31 @@ export class SessionGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest<SessionRequest>();
     const now = new Date();
     req.sessionHash = cookieHash(req.headers.cookie);
-    const session = await this.db.httpSession.findUnique({
-      where: { id_hash: req.sessionHash, expires_at: { gt: now } },
-      include: {
-        account: {
-          select: {
-            id: true,
-            active: true,
-            username: true,
-            display_name: true,
-            must_change_password: true,
-            student: true,
-            roles: {
-              where: validRoleAt(now),
-              select: { role: true },
-            },
-          },
-        },
-      },
-    });
-    if (!session) expired();
-    if (
-      !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
-      session.csrf_token !== req.get('X-CSRF-Token')
-    )
-      throw new BusinessError(403, 'forbidden', '会话校验失败，请重新核对后重试', [
-        { field: 'csrf_token', code: 'forbidden', message: '当前页面的会话校验凭据已失效' },
-      ]);
-    if (mode === 'login') return true;
-    const a = session.account;
+    const where = { id_hash: req.sessionHash, expires_at: { gt: now } };
+    const select = {
+      id: true,
+      active: true,
+      username: true,
+      display_name: true,
+      must_change_password: true,
+      student: true,
+      roles: { where: validRoleAt(now), select: { role: true } },
+    } as const;
+    let a;
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      a = await this.db.account.findFirst({ where: { sessions: { some: where } }, select });
+    } else {
+      const session = await this.db.httpSession.findUnique({
+        where, select: { csrf_token: true, account: { select } },
+      });
+      if (!session) expired();
+      if (session.csrf_token !== req.get('X-CSRF-Token'))
+        throw new BusinessError(403, 'forbidden', '会话校验失败，请重新核对后重试', [
+          { field: 'csrf_token', code: 'forbidden', message: '当前页面的会话校验凭据已失效' },
+        ]);
+      if (mode === 'login') return true;
+      a = session.account;
+    }
     if (!a?.active) expired();
     if (a.must_change_password && mode !== 'limited')
       throw new BusinessError(403, 'password_change_required', '首次登录请先修改密码');

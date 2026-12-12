@@ -598,7 +598,14 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const quit = success(await request(alice,'exit',acceptedRows[0]),201);
     assert.equal(success(await alice.request('/me/exit-requests?registration_id='+acceptedRows[1].id)).total,0);
     success(await finish(owner,'exit',quit,'approved'));
-    const afterExit = await detail(alice);
+    // 同一活动同时读取，已录取、待处理和未报名者只收到本人的投影。
+    const simultaneous = await Promise.all([alice, bob, helper].map(client => client.request(path)));
+    assert.equal(new Set(simultaneous.map(r => r.request_id)).size, 3);
+    const [afterExit, pending, visitor] = simultaneous.map(r => success(r));
+    assert.deepEqual(pending.my_registrations, [bRow]);
+    assert.deepEqual(visitor.my_registrations, []);
+    assert.equal(pending.group_join_instructions, undefined);
+    assert.equal(visitor.group_join_instructions, undefined);
     assert.equal(afterExit.my_registrations.find(r=>r.id===acceptedRows[1].id).status,'accepted');
     assert.ok(!Object.hasOwn(afterExit, 'my_registration_status'));
     assert.ok(afterExit.group_join_instructions);

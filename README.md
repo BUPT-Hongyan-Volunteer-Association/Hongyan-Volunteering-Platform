@@ -78,3 +78,7 @@ pnpm --filter @hongyan/api test:pages
 ```
 
 只做页面回归时可直接运行 `pnpm test:pages`，该命令会先构建。浏览器可使用本机 Chrome 或 Edge，也可用 `pnpm exec playwright-core install chromium` 安装 Chromium。单模块命令见 API 包的 `scripts`。PR 的「基础检查」汇总数据库和页面两个作业的结果。[测试命令](apps/api/package.json) · [CI 配置](.github/workflows/pr-ci.yml)
+
+跨浏览器复查可在页面测试命令前指定 `HY_BROWSER=chromium`、`HY_BROWSER=firefox` 或 `HY_BROWSER=webkit`，每次使用一个已安装的引擎。上传重试用例由浏览器原生发送工作簿，收到首次受理响应后再模拟页面丢失结果。
+
+核对[活动详情](apps/api/src/activities/public.controller.ts)时，可让已录取、待处理和未报名的学生同时打开同一活动。服务端逐请求核验身份。多人同时访问公开详情时，额外收集 2 毫秒内的请求，每组最多 64 名不同学生，开始查询前即封闭本组。各请求分别按本人记录决定报名状态、入群信息和可见答卷，独立生成响应编号。本人范围单独查询。报名提交后的再次读取使用新的数据库快照。[并发与问卷回归](apps/api/test/recruitment.test.mjs)
