@@ -163,7 +163,7 @@ async function submit() {
         <input v-if="student" v-model="selected" type="checkbox" :value="item.id"
           :disabled="!isOpen || saving || (!selected.has(item.id) && !!reason)" />
         <span><strong>{{ label }}</strong>
-          <small>录取 {{ item.capacity }} 人 · 候补 {{ item.waitlist_capacity }} 人<span v-if="remaining !== undefined"> · 剩余可报 {{ remaining }}</span></small>
+          <small>录取 {{ item.capacity }} 人 · 候补 {{ item.waitlist_capacity }} 人<span v-if="isOpen && remaining !== undefined"> · 剩余可报 {{ remaining }} 人{{ item.waitlist_capacity ? '（含候补）' : '' }}</span></small>
         </span><small v-if="reason" class="item-status">{{ reason }}</small>
       </label>
     </fieldset>

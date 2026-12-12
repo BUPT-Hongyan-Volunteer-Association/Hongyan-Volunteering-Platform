@@ -31,6 +31,9 @@ const registrationReturn =
 const noticePath = window.history.state?.noticeReturn;
 const noticeReturn = typeof noticePath === 'string' && /^\/notices\/[a-f0-9-]+(?:\?|$)/i.test(noticePath)
   ? noticePath : undefined;
+const backLabel = noticeReturn ? '返回通知详情'
+  : registrationReturn ? (registrationReturn.startsWith('/registrations/') ? '返回报名详情' : '返回我的报名')
+  : scheduleReturn ? '返回日程' : '返回活动列表';
 const contact = ref<HTMLDialogElement>();
 const { data: pendingNotices } = usePageRead(
   () => props.showRegistrations && props.activity.id,
@@ -62,10 +65,7 @@ const conditions: [keyof Activity, string, IconName][] = [
     <div class="detail-top">
       <RouterLink class="button compact"
         :to="noticeReturn || registrationReturn || scheduleReturn || { path: '/', query: $route.query }"
-        :aria-label="
-          noticeReturn ? '返回通知详情' : registrationReturn ? (/^\/registrations\//.test(registrationReturn) ? '返回报名详情' : '返回我的报名') : scheduleReturn ? '返回日程' : '返回活动列表'
-        "
-        ><UiIcon name="ArrowLeft" />活动详情</RouterLink
+        ><UiIcon name="ArrowLeft" />{{ backLabel }}</RouterLink
       ><RouterLink class="button compact" v-if="showRegistrations" to="/registrations">我的报名</RouterLink>
     </div>
     <p v-if="pendingNotices" class="notice-callout">
@@ -102,8 +102,8 @@ const conditions: [keyof Activity, string, IconName][] = [
           <dt><UiIcon name="User" />录取名额</dt>
           <dd>{{ activity.capacity }} 人</dd>
           <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} 人</dd>
-          <template v-if="activity.registration_mode !== 'batch' && activity.item_availability?.[0]">
-            <dt>剩余可报</dt><dd>{{ activity.item_availability[0].remaining }} 人</dd>
+          <template v-if="activity.registration_phase === 'open' && activity.registration_mode !== 'batch' && activity.item_availability?.[0]">
+            <dt>剩余可报</dt><dd>{{ activity.item_availability[0].remaining }} 人<span v-if="activity.waitlist_capacity">（含候补）</span></dd>
           </template>
           <template v-if="showSignupDates && activity.registration_opens_at">
             <dt><UiIcon name="Calendar" />报名开放</dt>

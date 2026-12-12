@@ -145,6 +145,9 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
     await visible(student.getByText('已提交本版问卷，补报时共用这份答卷'));
     await button(student,'申请报名').click();
     await visible(owner.getByText('共 3 人次、1 人',{exact:false}));
+    await owner.getByLabel('选择本页').check();
+    await visible(owner.getByText('已选 3 项（1 人）', { exact: true }));
+    await owner.getByLabel('选择本页').uncheck();
     const studentCount = await db.questionnaireResponse.count({where:{activity_id:activityId}});
     assert.equal(studentCount,1);
     await button(owner,'按答卷筛选').click();

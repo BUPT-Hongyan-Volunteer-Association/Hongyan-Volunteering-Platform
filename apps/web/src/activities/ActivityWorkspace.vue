@@ -209,7 +209,8 @@ onUnmounted(() => {
       ><span><UiIcon name="Calendar" />{{ serviceDateText(activity.schedule) }}</span>
     </p>
     <nav v-if="!editingOnly" class="section-nav" aria-label="活动工作区">
-      <div v-for="group in groups" :key="group.name" class="nav-group" role="group" :aria-label="group.name">
+      <div v-for="group in groups" :key="group.name" class="nav-group" role="group" :aria-label="group.name"
+        :style="{ '--link-count': group.links.length }">
         <span>{{ group.name }}</span>
         <div>
           <RouterLink v-for="[path, label] in group.links" :key="path"
@@ -263,10 +264,35 @@ onUnmounted(() => {
   gap: 12px;
   margin-bottom: 16px;
 }
-.nav-group > span { display: block; font-weight: 650; font-size: 14px; }
-.nav-group > div { display: flex; flex-wrap: wrap; gap: 2px 8px; }
-.nav-group a { padding-inline: 0; }
+.nav-group > span { display: block; color: var(--muted); font-weight: 600; font-size: 13px; }
+.nav-group > div { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.nav-group a { font-size: var(--text-control); }
 @media (max-width: 850px) {
   .section-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .section-nav {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    gap: 0;
+    background: var(--surface);
+  }
+  .nav-group {
+    grid-column: span var(--link-count);
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .nav-group > span { padding-top: 5px; text-align: center; font-size: 12px; font-weight: 500; line-height: 1.35; text-wrap: balance; }
+  .nav-group > div { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; }
+  .nav-group:nth-child(even) { border-left: 1px solid var(--line); }
+  .nav-group:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .nav-group a { justify-content: center; font-size: 13px; color: var(--ink); line-height: 1.3; text-align: center; text-wrap: balance; padding-inline: 2px; }
+  .nav-group a.current { color: var(--brand); background: var(--brand-tint); }
+}
+@media (max-width: 345px) {
+  .nav-group > span { letter-spacing: -0.06em; }
 }
 </style>

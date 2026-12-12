@@ -91,6 +91,10 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       } finally { await back.release(); }
 
       const roster = owner.getByRole('searchbox', { name: '姓名或学号' });
+      assert.ok(await button(owner, '导出名单').isDisabled());
+      assert.equal(await owner.getByLabel('选择本页').count(), 0);
+      await button(owner, '查看全部状态（1）').click();
+      await visible(owner.getByLabel('选择本页'));
       const pending = await holdResponse(owner, url => url.pathname.endsWith('/registrations') && url.searchParams.get('q') === '暂缓的名单查询');
       await roster.fill('暂缓的名单查询');
       try {
@@ -2737,6 +2741,11 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(owner.locator('.status-filters'));
       await visible(owner.getByRole('table').getByText(/名单测试/));
       const remove = button(joined, '移除协作者 同学甲');
+      await visible(remove);
+      assert.ok(await remove.evaluate(button => {
+        const table = button.closest('.scroll-table');
+        return table.scrollWidth <= table.clientWidth + 1 && button.getBoundingClientRect().height >= 44;
+      }), '手机上完整显示协作者操作');
       await remove.click();
       const dialog = joined.getByRole('dialog', { name: '移除协作者' });
       await visible(dialog.getByText(new RegExp(demoActivities.open.title + '.*同学甲.*0000000002')));

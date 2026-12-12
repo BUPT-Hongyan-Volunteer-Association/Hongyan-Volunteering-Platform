@@ -25,10 +25,33 @@ defineProps<{ selected: boolean }>();
   }
   .has-detail > .record-list-pane {
     padding-right: clamp(16px, 2vw, 32px);
+    container-type: inline-size;
   }
   .has-detail > .record-detail-pane {
     padding-left: clamp(18px, 2.5vw, 40px);
     border-left: 1px solid var(--line);
+  }
+}
+@container (max-width: 22rem) {
+  .record-list-pane :deep(.status-filter) {
+    width: 100%;
+    margin-bottom: var(--space-12);
+  }
+  .record-list-pane :deep(.status-options) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(4.2em, 1fr));
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    gap: var(--space-4);
+    overflow: visible;
+  }
+  .record-list-pane :deep(.status-options button) {
+    padding-inline: 3px;
+    font-size: var(--text-small);
+    border: 1px solid var(--field-line);
+    border-radius: var(--radius);
   }
 }
 </style>

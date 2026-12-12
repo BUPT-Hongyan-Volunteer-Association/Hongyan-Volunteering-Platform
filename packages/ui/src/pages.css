@@ -79,8 +79,6 @@
   font-size: var(--text-small);
   font-weight: var(--weight-medium);
   white-space: nowrap;
-}
-.state-chip {
   background: var(--brand-tint);
   color: var(--brand);
 }

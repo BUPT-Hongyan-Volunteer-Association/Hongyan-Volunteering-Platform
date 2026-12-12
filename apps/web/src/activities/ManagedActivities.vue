@@ -84,12 +84,18 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
 <template>
   <div class="reading-area">
     <div class="page-heading">
-      <h1>我的管理活动</h1>
+      <div class="page-title">
+        <h1>我的管理活动</h1>
+        <span v-if="data && !error" class="state-chip neutral">共 {{ data.total }} 项</span>
+      </div>
     </div>
-    <form class="page-actions" role="search" @submit.prevent="applySearch(search)">
-      <input v-model="search" type="search" aria-label="搜索管理活动" placeholder="活动名称或编号" maxlength="100" />
-      <button>搜索</button>
-      <button v-if="term" type="button" @click="applySearch('')">清除搜索</button>
+    <form class="page-actions managed-search" role="search" @submit.prevent="applySearch(search)">
+      <label class="search-field">
+        <UiIcon name="Search" />
+        <input v-model="search" type="search" aria-label="搜索管理活动" placeholder="活动名称或编号" maxlength="100" />
+      </label>
+      <button class="primary">搜索</button>
+      <button v-if="term" class="quiet" type="button" @click="applySearch('')">清除搜索</button>
     </form>
     <p v-if="feedback" role="status" class="notice">{{ feedback }}</p>
     <p v-if="loading && !data?.items.length" class="notice" role="status">正在读取活动…</p>
@@ -150,6 +156,12 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
   </div>
 </template>
 <style scoped>
+.managed-search {
+  margin-bottom: var(--space-16);
+  gap: var(--space-8);
+}
+.managed-search .search-field { flex: 1; max-width: 26rem; }
+.managed-search .quiet { padding-inline: var(--space-8); }
 .managed-list {
   list-style: none;
   padding: 0;
@@ -157,14 +169,15 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
   border-top: 1px solid var(--line);
 }
 .managed-list li {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px 24px;
-  padding: 18px 2px;
+  gap: var(--space-12) var(--space-24);
+  padding: var(--space-16) 2px;
   border-bottom: 1px solid var(--line);
 }
+.managed-list li:focus-within { background: var(--surface); }
+.managed-info .meta-line > span { min-width: 0; overflow-wrap: anywhere; }
 .managed-info {
   display: grid;
   gap: 6px;
@@ -184,4 +197,9 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
 .row-title:hover { color: var(--brand); background: var(--brand-tint); }
 .row-title .ui-icon { width: 14px; }
 @media (max-width: 700px), (pointer: coarse) { .row-title { min-height: 44px; } }
+@media (max-width: 900px) {
+  .managed-list li { grid-template-columns: minmax(0, 1fr); }
+  .managed-list .page-actions { flex-wrap: nowrap; gap: var(--space-8); }
+  .managed-list .page-actions > * { flex: 1; padding-inline: var(--space-8); }
+}
 </style>

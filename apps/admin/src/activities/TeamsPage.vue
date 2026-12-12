@@ -60,15 +60,17 @@ function changePage(page: number) {
 </template>
 
 <style scoped>
-.search { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
+.search { display:flex; align-items:end; flex-wrap:wrap; gap:8px 12px; margin-bottom:16px; }
+.search label:first-child { flex: 1 1 11rem; min-width: 0; max-width: 26rem; }
+.search input[type=search] { width: 100%; }
 label { display:grid; gap:6px; }
 .pending { display:flex; align-items:center; min-height:44px; }
-.activities { max-width:50rem; padding:0; list-style:none; }
+.activities { max-width:var(--reading-width); margin:0; padding:0; list-style:none; }
 .activities > li > a { display:grid; grid-template-columns:minmax(0,1fr) auto auto; }
 .activities .owner { grid-column:1; }
 .activities .row-end { grid-column:3; grid-row:1 / span 2; }
 .activities .state-chip { grid-column:2; grid-row:1 / span 2; }
-@media(min-width:701px) {
+@media(min-width:900px) {
   .activities > li > a { grid-template-columns:minmax(10em,1fr) auto auto auto; }
   .activities .owner { grid-column:2; }
   .activities .state-chip { grid-column:3; grid-row:1; }

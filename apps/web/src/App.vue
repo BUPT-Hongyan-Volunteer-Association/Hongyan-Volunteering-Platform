@@ -137,7 +137,7 @@ const crumb = computed(() => route.meta.title);
 }
 @media (max-width: 700px) {
   :global(html) { scroll-padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
-  .mobile-managed-nav { display: flex; margin-top: 0; }
+  .mobile-managed-nav { display: flex; margin: 0 0 var(--space-12); }
   .web-rail {
     position: fixed;
     z-index: 5;

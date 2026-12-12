@@ -330,6 +330,11 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await page.getByRole('heading', { name: '学生档案' }).waitFor();
   await studentRow.waitFor();
   await fits(page);
+  assert.ok(await studentRow.evaluate(row => {
+    const table = row.closest('.scroll-table');
+    return table.scrollWidth <= table.clientWidth + 1 &&
+      [...row.querySelectorAll('.actions a')].every(link => link.getBoundingClientRect().height >= 44);
+  }), '手机上可直接核对该学生和办理入口');
   await page.goto(admin + '/manage/imports');
   await page.getByRole('heading', { name: '建档导入' }).waitFor();
   await fits(page);
