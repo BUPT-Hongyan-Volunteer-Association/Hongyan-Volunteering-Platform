@@ -53,7 +53,7 @@ provide(formSessionKey, { async recover(): Promise<SessionRecovery> {
   if (!account || stage.value !== 'ready') return 'changed';
   const request = ++identityRead;
   try {
-    const latest = await recoverSessionProfile(account);
+    const latest = await recoverSessionProfile(account, () => request === identityRead);
     if (stage.value !== 'ready' || profile.value?.account_id !== account) return 'changed';
     if (request !== identityRead) return 'unavailable';
     if (latest.account_id !== account) {

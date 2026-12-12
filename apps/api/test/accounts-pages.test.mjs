@@ -411,6 +411,47 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await button(owner, '登录').click();
       await visible(owner.getByText(loginFailureMessage, { exact: true }));
     });
+    await t.test('同一账号连续轮换会话后，较早的身份核验不能覆盖已恢复的会话', async t => {
+      const ledger = await student.context().newPage();
+      t.after(() => ledger.close());
+      await ledger.goto(web + '/mine/hours');
+      await visible(button(ledger, '导出筛选结果'));
+      await student.goto(web + '/mine/settings');
+      const rotate = async (current, next) => {
+        await student.getByLabel('原密码').fill(current);
+        await student.getByLabel('新密码').fill(next);
+        await button(student, '保存新密码').click();
+        await visible(student.getByRole('status').filter({ hasText: '密码已更改' }));
+      };
+      const writes = [];
+      const exporting = req => req.method() === 'POST' && req.url().endsWith('/exports');
+      ledger.on('request', req => { if (exporting(req)) writes.push(req.headers()['idempotency-key']); });
+      const submit = async status => {
+        const response = ledger.waitForResponse(r => exporting(r.request()));
+        await button(ledger, '导出筛选结果').click();
+        const result = await response;
+        if (result.status() === 403) assert.equal((await result.json()).details[0].field, 'csrf_token');
+        assert.equal(result.status(), status);
+      };
+      const interim = 'T2' + randomUUID();
+      await rotate(password, interim);
+      const old = await holdResponse(ledger, '**/api/v1/me');
+      await submit(403);
+      await old.received;
+      try {
+        // 留在同一标签页，重新进入时长页发起第二次核验。
+        await link(ledger, '返回我的').click();
+        await link(ledger, '我的时长').click();
+        await rotate(interim, password);
+        await submit(403);
+        await visible(ledger.getByText(/会话已更新，请核对导出范围/));
+      } finally { await old.release(); }
+      await settleRender(ledger);
+      assert.equal(writes.length, 2, '会话恢复不能自动重放导出');
+      await submit(202);
+      assert.equal(writes.length, 3);
+      assert.ok(writes[1] && writes[1] === writes[2], '用户复核后重试沿用幂等键');
+    });
     await t.test('从我的账号管理核验原密码，沿用密码规则并轮换会话', async () => {
       const username = '0000000004', replacement = 'A9' + randomUUID().slice(0, 6);
       await helper.goto(web);
