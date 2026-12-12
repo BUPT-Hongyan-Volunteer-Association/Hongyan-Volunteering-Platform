@@ -105,6 +105,7 @@ const {
   },
   () => emit('denied'),
 );
+onPageOverflow(() => listing.value?.page, 'notice_page');
 const current = computed(() => listing.value?.selected);
 const isGatheringSource = computed(() => current.value?.notice_kind === 'gathering' && !current.value.source_notice_id);
 const receiptScope = computed({

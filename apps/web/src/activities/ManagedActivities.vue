@@ -5,7 +5,7 @@ import { ApiError, createCommand, deleteActivityDraft, listManagedActivities, ty
 import { useRoute, useRouter } from 'vue-router';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { activityPrimaryStatus } from '@hongyan/ui/activityDisplay';
-import { pageCount, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import { onListReturn } from '@hongyan/ui/onPageReturn';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import Pager from '@hongyan/ui/Pager.vue';
@@ -22,7 +22,9 @@ const search = ref(term.value);
 watch(term, value => { search.value = value; });
 const sourceQuery = computed(() => ({ page: page.value > 1 ? page.value : undefined, managed_q: term.value || undefined }));
 function applySearch(q: string) {
-  return router.push({ path: '/managed', query: { q: q.trim() || undefined } });
+  const target = { path: '/managed', query: { q: q.trim() || undefined } };
+  if (router.resolve(target).fullPath === route.fullPath) return load(false);
+  return router.push(target);
 }
 const { data, loading, error, refresh: load } = usePageRead(() => [page.value, term.value], async signal => {
   const q = term.value;
@@ -32,6 +34,7 @@ const { data, loading, error, refresh: load } = usePageRead(() => [page.value, t
   return { ...data.data, term: q };
 }, undefined, { keepPrevious: true });
 onListReturn(data);
+onPageOverflow(data);
 function openDelete(activity: Activity) {
   selected.value = activity;
   failure.value = feedback.value = '';
@@ -62,13 +65,7 @@ function refreshVisible() {
   if (!document.hidden) void load(false);
 }
 watch(data, (rows, _previous, cleanup) => {
-  if (!rows) return;
-  const lastPage = pageCount(rows);
-  if (page.value > lastPage) {
-    void router.replace({ query: { ...route.query, page: lastPage > 1 ? lastPage : undefined } });
-    return;
-  }
-  if (!rows.items.length) return;
+  if (!rows?.items.length) return;
   const evaluated = Date.parse(rows.items[0].state_evaluated_at ?? '');
   const next = rows.items.flatMap(item => {
     const bounds = activityBounds(item.schedule);

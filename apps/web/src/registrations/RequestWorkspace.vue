@@ -9,7 +9,7 @@ import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { pageCount, message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import { requestStates, requestKinds, type RequestKind } from './labels';
 
 const props = defineProps<{ activityId: string; requestId?: string; writesPaused?: boolean }>();
@@ -48,10 +48,8 @@ const { data: queue, loading, error: listError, refresh: reloadList, clear: clea
     status: Object.hasOwn(requestStates, status.value) ? status.value as ExitRequest['status'] : undefined }),
   denied,
 );
-watch(queue, result => {
-  if (!result) return;
-  const last = pageCount(result);
-  if (page.value > last) void router.replace({ path: route.path, query: { ...listQuery.value, request_page: String(last) } });
+onPageOverflow(queue, last => {
+  void router.replace({ path: route.path, query: { ...listQuery.value, request_page: String(last) } });
 });
 function setStatus(value: string) {
   void router.push({ path: base.value, query: { ...listQuery.value, status: value, request_page: undefined } });

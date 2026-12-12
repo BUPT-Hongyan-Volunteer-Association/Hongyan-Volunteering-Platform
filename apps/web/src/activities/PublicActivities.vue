@@ -108,7 +108,9 @@ const rememberScroll = (id: string) => {
 };
 function filter(changes: LocationQueryRaw) {
   scrollPosition = 0;
-  return router.push({ path: '/', query: { ...listQuery.value, ...changes, page: undefined } });
+  const target = { path: '/', query: { ...listQuery.value, ...changes, page: undefined } };
+  if (router.resolve(target).fullPath !== route.fullPath) return router.push(target);
+  if (pendingPath !== route.fullPath) return load();
 }
 async function load(keepDetail = false) {
   const index = ++serial;
