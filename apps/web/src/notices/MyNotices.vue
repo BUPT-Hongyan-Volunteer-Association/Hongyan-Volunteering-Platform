@@ -6,10 +6,12 @@ import {
   acknowledgeNotice,
   ApiError,
   createCommand,
+  isCsrfMismatch,
   listMyNotices,
   readNotice,
   type Notice,
 } from '@hongyan/contracts';
+import { useFormSession } from '@hongyan/ui/formSession';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { inboxCountsKey } from './inbox';
 import Pager from '@hongyan/ui/Pager.vue';
@@ -17,7 +19,7 @@ import UiIcon from '@hongyan/ui/UiIcon.vue';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { message, noAccess, onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(),
   router = useRouter();
@@ -53,14 +55,15 @@ const kinds: Record<Notice['notice_kind'], string> = {
 };
 const readCommand = createCommand(),
   ackCommand = createCommand();
+const { recover } = useFormSession();
+async function sessionHint() {
+  const state = await recover();
+  return state === 'ready' ? '会话已更新，请核对后重试'
+    : state === 'unavailable' ? '暂时无法核验会话，请重试' : '';
+}
 const busy = ref(false),
   feedback = ref('');
-watch(
-  () => route.fullPath,
-  () => {
-    feedback.value = '';
-  },
-);
+watch([item, activity, range, search], () => { feedback.value = ''; });
 const inboxCounts = inject(inboxCountsKey)!;
 const globalList = computed(() => !item.value && !activity.value && !search.value.trim()
   && !route.query.notice_kind && !route.query.notice_id);
@@ -89,10 +92,11 @@ const {
   },
   revokeInbox, { keepPrevious: true },
 );
+onPageOverflow(listing);
 const attention = computed(() => listDenied.value ? { attention: 0 }
   : listing.value?.global ? listing.value.inbox_counts : undefined);
 watchEffect(onCleanup => {
-  if (!globalList.value || (listError.value && !listDenied.value)) return;
+  if (!listDenied.value && (!globalList.value || listError.value)) return;
   inboxCounts.value = attention;
   onCleanup(() => { if (inboxCounts.value === attention) inboxCounts.value = undefined; });
 });
@@ -117,17 +121,20 @@ const {
       window.dispatchEvent(new Event('hongyan-notice-updated'));
       if (!signal.aborted) {
         readCommand.confirmed();
+        feedback.value = '';
         notice = { ...notice, ...read.data.data };
       }
     } catch (e) {
-      if (!signal.aborted) {
-        if (noAccess(e)) throw e;
-        feedback.value = message(e);
-      }
+      if (signal.aborted) return;
+      if (isCsrfMismatch(e)) {
+        const hint = await sessionHint();
+        if (!signal.aborted) feedback.value = hint;
+      } else if (noAccess(e)) throw e;
+      else feedback.value = message(e);
     }
   }
   return { notice };
-});
+}, revokeInbox);
 const selected = computed(() => detail.value?.notice);
 function state(notice: Notice) {
   if (!notice.is_current) return { label: notice.notice_kind === 'result' ? '历史结果' : '已被替代', tone: 'mute' };
@@ -149,17 +156,17 @@ async function ack(notice: Notice) {
     });
     ackCommand.confirmed();
     window.dispatchEvent(new Event('hongyan-notice-updated'));
-    if (route.fullPath === origin) {
-      feedback.value = '已确认收到，负责人可在回执里看到';
-      if (item.value === notice.id) await refreshDetail(false);
-    }
+    if (route.fullPath === origin) feedback.value = '已确认收到，负责人可在回执里看到';
+    if (item.value === notice.id) await refreshDetail(false);
   } catch (e) {
-    if (route.fullPath === origin) {
+    if (isCsrfMismatch(e)) {
+      const hint = await sessionHint();
+      if (route.fullPath === origin && !listDenied.value) feedback.value = hint;
+    } else if (noAccess(e)) revokeInbox();
+    else if (route.fullPath === origin) {
       feedback.value = message(e);
-      if (noAccess(e) || (e instanceof ApiError && e.status === 409)) {
-        await refreshList();
-        if (item.value === notice.id) await refreshDetail();
-      }
+      if (e instanceof ApiError && e.status === 409)
+        await Promise.all([refreshList(), item.value === notice.id && refreshDetail()]);
     }
   } finally {
     busy.value = false;
@@ -192,6 +199,7 @@ function revokeInbox() {
   feedback.value = '';
   listError.value = '当前身份无法读取通知';
   if (item.value) detailError.value = listError.value;
+  window.dispatchEvent(new Event('hongyan-roles-changed'));
 }
 onPageReturn(focus);
 onMounted(() => {
@@ -244,7 +252,7 @@ onUnmounted(() => {
           </label>
         </div>
         <p v-if="listError" role="alert">
-          {{ listError }} <button @click="refreshList()">重新读取</button>
+          {{ listError }} <button @click="listDenied ? focus() : refreshList()">重新读取</button>
         </p>
         <p v-else-if="!listing" role="status">正在读取通知…</p>
         <div v-else :aria-busy="listLoading" :inert="listLoading">
@@ -295,7 +303,7 @@ onUnmounted(() => {
           ><UiIcon name="ArrowLeft" />返回通知</RouterLink
         >
         <p v-if="detailError" role="alert">
-          {{ detailError }} <button @click="refreshDetail()">重新读取</button>
+          {{ detailError }} <button @click="listDenied ? focus() : refreshDetail()">重新读取</button>
         </p>
         <p v-else-if="!detail" role="status">正在读取通知详情…</p>
         <section v-else-if="selected">

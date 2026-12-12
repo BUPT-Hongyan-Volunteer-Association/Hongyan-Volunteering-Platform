@@ -29,7 +29,7 @@ import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { hasAcceptedRegistration } from '../registrations/registration.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
-import { eventView, noticeView, receiptListQuery, receiptView } from './notice.js';
+import { eventFields, eventView, noticeView, receiptListQuery, receiptView } from './notice.js';
 import {
   acceptedRegistration, acceptsConfirmation, activeRegistration, currentGatheringSource, receiptStatus, receiptWhere, studentFollowUp,
 } from './receipts.js';
@@ -183,10 +183,11 @@ export class NoticeController {
 
   private markReceipt(req: SessionRequest, notice_id: string, acknowledge: boolean) {
     const student_id = studentId(req.actor);
-    return this.workflow.run(req, null, 'self', async (tx, _, actor) => {
+    return this.workflow.run(req, null, 'self', async (tx, _, _actor, reauthorize) => {
       // 共享锁将确认与通知替代排序。回执行锁保证两次确认保留同一个首次时间。
       await tx.$queryRaw`SELECT 1 FROM notice n JOIN notice_receipt r ON n.id = r.notice_id
         WHERE n.id = ${notice_id}::uuid AND r.student_id = ${student_id}::uuid FOR SHARE OF n FOR UPDATE OF r`;
+      const actor = await reauthorize();
       const where = { notice_id_student_id: { notice_id, student_id } };
       const receipt = await tx.noticeReceipt.findUnique({ where, include: { notice: true } });
       if (!receipt) invisible();
@@ -232,13 +233,14 @@ export class NoticeController {
 
   @Post('organizer/activities/:id/notices')
   publish(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) activity_id: string, @Body() body: unknown) {
-    return this.workflow.run(req, { activityId: activity_id }, 'manage', async (tx, activity, actor) => {
+    return this.workflow.runScopedActivity(req, activity_id, 'manage', async (tx, actor, reauthorize) => {
       const input = validate<NoticeInput>('notice_input', body);
       const title = input.title.trim(), content = input.body.trim();
       if (!title || !content) invalid(!title ? 'title' : 'body', '请填写通知标题和正文');
       const gathering = input.notice_kind === 'gathering';
       if (gathering) {
-        if (activity!.status !== 'published') wrongState();
+        const activity = await tx.activity.findUniqueOrThrow({ where: { id: activity_id }, select: { status: true } });
+        if (activity.status !== 'published') wrongState();
         if (input.recipient_mode !== 'accepted') invalid('recipient_mode', '集合信息接收人为已录取人员');
       } else if (input.supersedes_id) {
         invalid('supersedes_id', '普通通知不能替代集合信息');
@@ -284,6 +286,8 @@ export class NoticeController {
         await tx.notice.update({
           where: { id: current.id }, data: { is_current: false, version: { increment: 1 } },
         });
+        // 换版可能等待学生确认释放共享锁。期间失权时一并回滚旧版及补发回执。
+        await reauthorize();
       }
       const notice = await tx.notice.create({
         data: {
@@ -376,6 +380,7 @@ export class NoticeController {
       [
         this.db.notificationEvent.findMany({
           where,
+          select: eventFields,
           orderBy: [{ created_at: 'desc' }, { id: 'asc' }],
           skip,
           take: page_size,
@@ -390,16 +395,20 @@ export class NoticeController {
   @Post('admin/notification-events/:id/retry')
   @HttpCode(202)
   retry(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.workflow.run(req, null, 'review', async (tx, _, actor) => {
+    return this.workflow.run(req, null, 'review', async (tx, _, _actor, reauthorize) => {
       const { expected_version, reason } = validate<ReasonAction>('reason_action', body);
       if (!reason.trim()) invalid('reason', '请填写重试原因');
       await tx.$queryRaw`SELECT 1 FROM notification_event WHERE id = ${id}::uuid FOR UPDATE`;
-      const event = await tx.notificationEvent.findUnique({ where: { id } });
+      const actor = await reauthorize();
+      const event = await tx.notificationEvent.findUnique({
+        where: { id }, select: { version: true, status: true, activity_id: true, attempt_count: true },
+      });
       if (!event) invisible();
       checkVersion(event.version, expected_version);
       if (event.status !== 'failed') wrongState();
       const updated = await tx.notificationEvent.update({
         where: { id },
+        select: eventFields,
         data: {
           status: 'pending',
           attempt_count: 0,

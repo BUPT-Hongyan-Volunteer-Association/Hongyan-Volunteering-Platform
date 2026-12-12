@@ -26,9 +26,7 @@ const { data: queue, error: queueError, loading: queueLoading, refresh: loadQueu
     query: { scope: 'review', page: queuePage.value, status: status.value === 'all' ? undefined : status.value }, signal, throwOnError: true,
   })).data.data,
 );
-onPageOverflow(queue, last => {
-  void router.replace({ query: { ...route.query, page: last > 1 ? String(last) : undefined } });
-});
+onPageOverflow(queue);
 function setQueue(query: { status?: string; page: number }) {
   void router.push({ path: '/hours', query: { ...route.query, ...query } });
 }

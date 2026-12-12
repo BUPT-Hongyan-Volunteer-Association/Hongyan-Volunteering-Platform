@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant } from '@hongyan/contracts';
+import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant, type Student } from '@hongyan/contracts';
 import { useFormSession } from '@hongyan/ui/formSession';
-import { onPageReturn } from '@hongyan/ui/onPageReturn';
+import { noAccess } from '@hongyan/ui/usePageRead';
+import { onPageReturn, useListEntry } from '@hongyan/ui/onPageReturn';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { roleLabels as labels, roleOptions } from './accountLabels';
 import AccountDirectory from './AccountDirectory.vue';
 import AccountRoleForm from './AccountRoleForm.vue';
-
-import CredentialResetForm from './CredentialResetForm.vue';
-import AccountStatusForm from './AccountStatusForm.vue';
+import AccountSecurityForm from './AccountSecurityForm.vue';
 import StaffAccountForm from './StaffAccountForm.vue';
 
 const props = defineProps<{ profile: Profile; embeddedAccountId?: string }>();
+const emit = defineEmits<{ studentSaved: [Student] }>();
 const technical = computed(() => props.profile.roles.includes('tech_admin'));
 const route = useRoute();
 const router = useRouter();
@@ -43,6 +43,7 @@ function reset() {
   busy.value = false;
 }
 
+const origin = props.embeddedAccountId ? undefined : useListEntry();
 const studentsReturn = computed(() => {
   const path = route.query.students;
   return typeof path === 'string' && /^\/manage\/students(?:\?|$)/.test(path) ? path : undefined;
@@ -108,23 +109,26 @@ async function recheck() {
         return;
       }
     }
-    const { data } = await getAccount({ path: { id: target.account_id }, throwOnError: true });
+    const next = (await getAccount({ path: { id: target.account_id }, throwOnError: true })).data.data;
     if (current !== serial || account.value?.account_id !== target.account_id) return;
-    if (data.data.version >= account.value.version && data.data.roles_version >= account.value.roles_version)
-      account.value = data.data;
+    if (next.version >= account.value.version && next.roles_version >= account.value.roles_version) {
+      if (next.version > account.value.version || next.roles_version > account.value.roles_version) message.value = '';
+      account.value = next;
+    }
     if (restoring) {
       needsSession = false;
       message.value = '会话已恢复，请核对后重新提交';
     }
   } catch (failure) {
     if (current !== serial) return;
-    if (failure instanceof ApiError && [401, 403, 404].includes(failure.status ?? 0)) denied(target.account_id);
+    if (noAccess(failure)) denied(target.account_id);
     else checkError.value = '暂时无法核验该账号，办理已暂停';
   } finally {
     if (current === serial) checking.value = false;
   }
 }
-onPageReturn(() => { if (!checking.value && !props.embeddedAccountId) void recheck(); });
+// 较早的账号读取由 serial 失效，会话恢复期间只发起一次核验。
+onPageReturn(() => { if (!checking.value || !needsSession) void recheck(); });
 
 watch([detailId, () => props.profile.account_id, technical], ([id]) => {
   reset();
@@ -132,13 +136,14 @@ watch([detailId, () => props.profile.account_id, technical], ([id]) => {
   if (id) void lookup();
 }, { immediate: true });
 
-function studentStatusSaved(id: string, status: 'active' | 'inactive') {
-  if (account.value?.account_id !== id) return;
-  if (id === props.profile.account_id && status === 'inactive') {
+function studentStatusSaved(student: Student) {
+  if (account.value?.student_id !== student.id) return;
+  if (account.value.account_id === props.profile.account_id && student.status === 'inactive') {
     window.dispatchEvent(new Event('hongyan-session-expired'));
     return;
   }
-  const notice = status === 'active' ? '学生账号已恢复启用，原会话仍然失效' : '学生账号已停用，所有旧会话已撤销';
+  emit('studentSaved', student);
+  const notice = student.status === 'active' ? '学生账号已恢复启用，原会话仍然失效' : '学生账号已停用，所有旧会话已撤销';
   void lookup(notice);
 }
 
@@ -174,7 +179,7 @@ function saved(roles: AccountRoles, notice: string) {
 
 <template>
   <section class="lookup">
-    <RouterLink v-if="detailId && !embeddedAccountId" class="back-link" :to="{ path: studentsReturn ? '/manage/students' : '/manage/accounts', query: studentsReturn ? router.resolve(studentsReturn).query : route.query, state: { returnFocus: 'account-' + detailId } }">{{ studentsReturn ? '返回学生档案' : '返回账号查询' }}</RouterLink>
+    <RouterLink v-if="detailId && !embeddedAccountId" class="back-link" :to="{ path: studentsReturn ? '/manage/students' : '/manage/accounts', query: studentsReturn ? router.resolve(studentsReturn).query : route.query, state: origin }">{{ studentsReturn ? '返回学生档案' : '返回账号查询' }}</RouterLink>
     <div v-if="!embeddedAccountId" class="page-heading"><h1>账号与角色</h1></div>
     <form v-if="!detailId" class="lookup-form" novalidate @submit.prevent="lookup()">
       <label for="student-lookup">{{ technical ? '登录账号' : '学生学号' }}</label>
@@ -212,9 +217,9 @@ function saved(roles: AccountRoles, notice: string) {
       <details :key="account.account_id + ':' + account.version" class="account-security">
         <summary>账号安全</summary>
         <div class="page-actions">
-          <CredentialResetForm :account="account" :self="account.account_id === profile.account_id"
+          <AccountSecurityForm kind="credential" :account="account" :self="account.account_id === profile.account_id"
             @saved="credentialChanged" @reload="lookup" @denied="denied" @session-mismatch="sessionMismatch" />
-          <AccountStatusForm v-if="technical || account.student_id" :account="account" :self="account.account_id === profile.account_id"
+          <AccountSecurityForm kind="status" v-if="technical || account.student_id" :account="account" :self="account.account_id === profile.account_id"
             @saved="statusSaved" @student-saved="studentStatusSaved" @reload="lookup" @denied="denied" @session-mismatch="sessionMismatch" />
         </div>
       </details>

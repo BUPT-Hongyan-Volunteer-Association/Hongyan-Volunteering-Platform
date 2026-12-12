@@ -13,7 +13,7 @@ import { Database } from '../dist/database.js';
 import { authorizeHourLedger, readHourLedger } from '../dist/hours/read-ledger.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { browser } from './api-client.mjs';
-import { prepareTestDatabase } from './prepare-test-database.mjs';
+import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
 import { ledgerActivity, ledgerDay, ledgerWorkbook } from './hour-ledger-fixture.mjs';
 
 const collection = (activity) => '/organizer/activities/' + activity.id + '/hour-imports';
@@ -28,9 +28,10 @@ function result(response, expected) {
   return response.data;
 }
 
-async function preview(owner, activity, rows, mode = 'new') {
+async function preview(owner, activity, rows, mode = 'new', revision) {
   const form = new FormData();
   form.set('mode', mode);
+  if (revision) form.set('schedule_revision', String(revision));
   form.set('file', new Blob([ledgerWorkbook(activity, rows)]), '结算验收.xlsx');
   const response = await owner.raw(collection(activity), { method: 'POST', body: form, headers: { 'Idempotency-Key': randomUUID() } });
   const uploaded = result({ status: response.status, ...await response.json() }, 202);
@@ -244,6 +245,10 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const own = result(await owner.request('/organizer/activities/' + activity.id + '/appeals'), 200);
       assert.deepEqual(new Set(own.items.map((row) => row.id)), new Set([wrong.id, missing.id]));
       const data = { items: [pair(source, b, activity, day)], reason: '已核对学生记录', appeal_id: wrong.id };
+      const oversized = await owner.write('POST', groupPath, {
+        ...data, items: [{ ...data.items[0], target_schedule_revision: 2147483648 }],
+      });
+      assert.equal(oversized.status, 422);
       crossRepair = validate('hour_correction_group', result(await owner.write('POST', groupPath, data), 201));
       assert.equal((await bob.request('/hour-correction-groups/' + crossRepair.id)).status, 404);
       assert.equal((await myDay(alice, day)).total_hours, '2.0');
@@ -258,6 +263,21 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.equal((await owner.request(rekeyPath)).status, 403);
       assert.equal(result(await teacher.request(rekeyPath), 200).total, 0);
       assert.equal((await close(wrong, 'rekey_hours')).status, 422);
+      const replacePair = item => db.hourCorrectionGroup.update({
+        where: { id: crossRepair.id }, data: { items: [item] },
+      });
+      const [savedPair] = crossRepair.items;
+      for (const item of [
+        { ...savedPair, target_schedule_revision: null },
+        { ...savedPair, target_schedule_revision: '1' },
+        { ...savedPair, source_record: { ...savedPair.source_record, origin_schedule_revision: 1.5 } },
+      ]) {
+        await replacePair(item);
+        const attempt = await teacher.write('POST', groupDecision(crossRepair), approved(crossRepair));
+        assert.deepEqual([attempt.status, attempt.code], [409, 'version_conflict']);
+      }
+      assert.equal(await db.hourRecord.count({ where: { correction_group_id: crossRepair.id } }), 0);
+      await replacePair(savedPair);
       const repaired = result(await teacher.write('POST', groupDecision(crossRepair), approved(crossRepair)), 200);
       assert.equal(repaired.status, 'approved');
       const eligible = result(await teacher.request(rekeyPath), 200);
@@ -563,6 +583,48 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.notEqual(explained.warning_snapshot_hash, pending.warning_snapshot_hash);
     });
 
+    await t.test('补录和撤销沿用旧获批安排，当前标题和原始服务版本可分别追溯', async () => {
+      const archived = await ledgerActivity(db, o.account_id, '原安排');
+      const day = ledgerDay(20);
+      await db.activity.update({
+        where: { id: archived.id },
+        data: { published_revision: 2, working_revision: 2, revisions: { create: {
+          revision: 2, revision_state: 'approved', created_by: o.account_id, approved_at: new Date(),
+          content: { title: '更新后的安排', schedule: {
+            schedule_type: 'date_range', duration_start_date: ledgerDay(3), duration_end_date: ledgerDay(1),
+          } },
+        } } },
+      });
+      const batch = await preview(owner, archived, [{ student: a, day }], 'new', 1);
+      assert.deepEqual([batch.activity_title, batch.schedule_revision], ['更新后的安排', 1]);
+      const pending = await submit(owner, batch);
+      const key = randomUUID();
+      const approve = () => teacher.write('POST', decision(pending), approved(pending), key);
+      const where = { batch_id_row_number: { batch_id: batch.id, row_number: 2 } };
+      const { detail: original } = await db.hourImportRow.findUniqueOrThrow({ where });
+      const replace = detail => db.hourImportRow.update({ where, data: { detail } });
+      // 旧预览缺少绑定版本或版本超出数据库范围时，应按版本冲突拒绝入账。
+      for (const bound_schedule_revision of [undefined, null, 1.5, 2147483648]) {
+        await replace({ ...original, bound_schedule_revision });
+        const response = await approve();
+        assert.deepEqual([response.status, response.code], [409, 'version_conflict'], String(bound_schedule_revision));
+      }
+      assert.deepEqual(result(await teacher.request(detail(pending)), 200), pending);
+      assert.equal(await db.hourRecord.count({ where: { batch_id: batch.id } }), 0);
+      await replace(original);
+      result(await approve(), 200);
+      const record = (await myDay(alice, day)).items.find(row => row.activity_id === archived.id);
+      assert.deepEqual([record.origin_schedule_revision, record.activity_title], [1, '原安排']);
+      const mixed = await preview(owner, archived, [{ student: a, day }, { student: a, day: ledgerDay(2) }]);
+      const rows = result(await owner.request(detail(mixed) + '/rows'), 200).items;
+      assert.deepEqual(rows.map(row => [row.action, row.bound_schedule_revision]), [['skip_identical', 1], ['add', 2]]);
+      const request = result(await owner.write('POST', '/organizer/hour-records/' + record.id + '/void-requests',
+        { expected_version: record.version, reason: '核对旧版' }), 201);
+      assert.equal(request.activity_title, '原安排');
+      result(await teacher.write('POST', decision(request), approved(request)), 200);
+      assert.ok(!(await myDay(alice, day)).items.some(row => row.id === record.id));
+    });
+
     await t.test('无来源旧账保留原值，不参与查账、导出、当日警告和同键正式入账', async () => {
       const day = ledgerDay(19);
       // 在独立测试库还原新增约束之前已有一条旧记录的升级状态。
@@ -592,30 +654,10 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const day = ledgerDay(14);
       const batch = await submit(owner, await preview(owner, activity, [{ student: a, day }]));
       const account = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
-      const ready = Promise.withResolvers(), release = Promise.withResolvers();
-      const lock = db.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT key FROM hour_ledger_lock WHERE key = ${'hours/day/' + a.id + '/' + day} FOR UPDATE`;
-        ready.resolve();
-        await release.promise;
-      });
-      await ready.promise;
-      const pending = teacher.write('POST', decision(batch), approved(batch));
-      try {
-        let waiting = false;
-        for (let i = 0; i < 80 && !waiting; i++) {
-          const [state] = await db.$queryRaw`
-            SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
-              AND wait_event_type = 'Lock' AND query LIKE '%SELECT key FROM hour_ledger_lock WHERE key = ANY%') AS blocked`;
-          waiting = state.blocked;
-          if (!waiting) await delay(15);
-        }
-        assert.ok(waiting, '审批须等待同一学生日期的账务锁');
-        await db.roleGrant.deleteMany({ where: { account_id: account.id, role: 'reviewer' } });
-      } finally {
-        release.resolve();
-        await lock;
-      }
-      assert.equal((await pending).status, 403);
+      const response = await revokeWhileBlocked(db, account.id, 'reviewer',
+        tx => tx.$executeRaw`SELECT key FROM hour_ledger_lock WHERE key = ${'hours/day/' + a.id + '/' + day} FOR UPDATE`,
+        () => teacher.write('POST', decision(batch), approved(batch)));
+      assert.equal(response.status, 403);
       assert.equal((await myDay(alice, day)).total_hours, '0.0');
       assert.equal((await db.hourImportBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'pending_review');
     });

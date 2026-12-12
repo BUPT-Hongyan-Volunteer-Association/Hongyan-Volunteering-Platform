@@ -9,7 +9,7 @@
 | 审核员 | 从「待办」进入活动和时长审核、异常审核及申诉。从「学生档案」批量建档、查个人台账，按授权办理账号与活动交接。 |
 | 技术管理员 | 从「账号与角色」创建后台账号、管理角色和凭证，在「审计记录」核对变更。 |
 
-产品需求文档在本地维护。仓库提供接口契约、两份 v1.5 导入模板和工程使用说明。[OpenAPI 契约](packages/contracts/openapi_v1.2.5.yaml) · [导入模板](packages/contracts/templates/) · [三端界面规范](DESIGN.md) · [日程范围与分页](docs/timeline.md) · [页面截图](docs/ui-samples/README.md) · [工程协作约定](AGENTS.md)
+产品需求文档 v1.3.13 在本地维护。仓库提供接口契约、两份 v1.5 导入模板和工程使用说明。[OpenAPI 契约](packages/contracts/openapi_v1.2.5.yaml) · [导入模板](packages/contracts/templates/) · [三端界面规范](DESIGN.md) · [日程范围与分页](docs/timeline.md) · [页面截图](docs/ui-samples/README.md) · [工程协作约定](AGENTS.md)
 
 ## 账号与活动团队
 
@@ -67,7 +67,7 @@ macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_
 
 ## 开发检查
 
-完成本地配置后，在仓库根目录运行下列命令。数据库与浏览器回归使用独立测试库，连接账号须有建库权限。
+按角色验证业务时，先查看[测试环境验收清单](docs/acceptance.md)。运行自动回归前，完成本地配置并在仓库根目录执行下列命令。数据库与浏览器回归使用独立测试库，连接账号须有建库权限。
 
 ```sh
 pnpm typecheck
@@ -78,3 +78,9 @@ pnpm --filter @hongyan/api test:pages
 ```
 
 只做页面回归时可直接运行 `pnpm test:pages`，该命令会先构建。浏览器可使用本机 Chrome 或 Edge，也可用 `pnpm exec playwright-core install chromium` 安装 Chromium。单模块命令见 API 包的 `scripts`。PR 的「基础检查」汇总数据库和页面两个作业的结果。[测试命令](apps/api/package.json) · [CI 配置](.github/workflows/pr-ci.yml)
+
+跨浏览器复查可在页面测试命令前指定 `HY_BROWSER=chromium`、`HY_BROWSER=firefox` 或 `HY_BROWSER=webkit`，每次使用一个已安装的引擎。上传重试用例由浏览器原生发送工作簿，收到首次受理响应后再模拟页面丢失结果。
+
+核对[会话与权限](apps/api/src/auth/session.guard.ts)时，先让一个窗口退出，再为同一账号授予新角色。旧会话及其在途请求不能使用后授的角色。只读请求可在同一处理入口合并查询，按每个会话分别匹配身份。写请求单独校验 CSRF，业务事务在获锁后再次核对原会话与角色。[会话交错回归](apps/api/test/account-lifecycle.test.mjs)
+
+核对[活动详情](apps/api/src/activities/public.controller.ts)时，可让已录取、待处理和未报名的学生同时打开同一活动。公开详情按活动合并同一轮事件循环内已到达的读取，每组最多 64 名不同学生。查询开始前即关闭本组，各请求只用本人的报名、入群信息和答卷，独立生成响应编号。本人范围单独查询，报名后再次读取使用新快照。[并发与问卷回归](apps/api/test/recruitment.test.mjs)

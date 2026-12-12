@@ -247,7 +247,7 @@ export class DraftController {
   ) {
     return this.workflow.run(req, { reviewId: id }, 'manage', async (tx, loaded) => {
       const row = loaded!,
-        r = row.reviews.find((r) => r.id === id)!,
+        r = row.reviews[0] ?? invisible(),
         action = validate<ReasonAction>('reason_action', body);
       checkVersion(r.version, action.expected_version);
       if (r.status !== 'pending' || !['published', 'pending_review'].includes(row.status))

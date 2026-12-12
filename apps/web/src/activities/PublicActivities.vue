@@ -15,6 +15,7 @@ import {
 import { dateWindow, validDate, validUnit, windowLabel } from '@hongyan/ui/timeWindow';
 import {
   activityPrimaryStatus,
+  capacityUnit,
   phaseLabels,
   phaseOptions,
 } from '@hongyan/ui/activityDisplay';
@@ -22,7 +23,7 @@ import UiIcon from '@hongyan/ui/UiIcon.vue';
 const ActivityDetail = defineAsyncComponent(() => import('./ActivityDetail.vue'));
 const ServiceCalendar = defineAsyncComponent(() => import('@hongyan/ui/ServiceCalendar.vue'));
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
-import { pageNumber } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
 const props = defineProps<{ profile: Profile }>();
@@ -50,6 +51,8 @@ const visibleDetail = computed(() => detail.value?.id === route.params.id ? deta
 const listChanging = computed(() => busy.value && loadedListPath.value !== route.fullPath);
 const cards = computed(() => rows.value.map(row => ({ row, firstDay: serviceDates(row.schedule).duration_start_date })));
 const page = computed(() => pageNumber(route.query.page));
+onPageOverflow(() => loadedListPath.value === route.fullPath
+  ? { page: page.value, total: total.value, page_size: pageSize.value } : undefined);
 const selectedDay = computed(() => (validDate(route.query.date) ? route.query.date : ''));
 const unit = computed(() => (validUnit(route.query.unit) ? route.query.unit : 'day'));
 const range = computed(() =>
@@ -99,12 +102,16 @@ function onVisibilityChange() {
   if (document.hidden) invalidateReturnRead();
 }
 let scrollPosition = 0;
-const rememberScroll = () => {
+let returnActivity = '';
+const rememberScroll = (id: string) => {
+  returnActivity = id;
   scrollPosition = window.scrollY;
 };
 function filter(changes: LocationQueryRaw) {
   scrollPosition = 0;
-  return router.push({ path: '/', query: { ...listQuery.value, ...changes, page: undefined } });
+  const target = { path: '/', query: { ...listQuery.value, ...changes, page: undefined } };
+  if (router.resolve(target).fullPath !== route.fullPath) return router.push(target);
+  if (pendingPath !== route.fullPath) return load();
 }
 async function load(keepDetail = false) {
   const index = ++serial;
@@ -116,7 +123,12 @@ async function load(keepDetail = false) {
     search.value = String(route.query.q ?? '');
     // Restore against the retained list height before waiting for the network.
     void nextTick(() => {
-      if (index === serial) window.scrollTo(0, route.params.id ? 0 : scrollPosition);
+      if (index !== serial) return;
+      window.scrollTo(0, route.params.id ? 0 : scrollPosition);
+      if (!route.params.id && returnActivity) {
+        document.getElementById('public-' + returnActivity)?.focus({ preventScroll: true });
+        returnActivity = '';
+      }
     });
   }
   try {
@@ -230,7 +242,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
       v-if="visibleDetail"
       :activity="visibleDetail"
       :key="visibleDetail.id" :preview="!detail"
-      :refreshing="busy" :student="profile.student" @refresh="refreshDetail"
+      :refreshing="busy || !!error" :student="profile.student" @refresh="refreshDetail"
       @applied="applied"
       :show-registrations="hasStudentAccess(profile)"
     />
@@ -361,8 +373,9 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
             <div class="activity-entry">
               <div class="activity-title">
                 <RouterLink
+                  :id="'public-' + row.id"
                   :to="{ path: '/activities/' + row.id, query: listQuery }"
-                  @click="rememberScroll"
+                  @click="rememberScroll(row.id)"
                   >{{ row.title }}</RouterLink
                 >
                 <span
@@ -382,7 +395,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
                 <span><UiIcon name="Calendar" />{{ serviceDateText(row.schedule) }}</span>
               </div>
               <div class="entry-foot">
-                <span>名额 {{ row.capacity }} 人</span>
+                <span>录取名额 {{ row.capacity }} {{ capacityUnit(row) }}</span>
               </div>
             </div>
             <UiIcon name="ArrowRight" class="entry-arrow" />

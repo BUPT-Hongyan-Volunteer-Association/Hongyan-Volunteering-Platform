@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, watch } from 'vue';
+import { computed } from 'vue';
+import { onListReturn } from '@hongyan/ui/onPageReturn';
 import { useRoute, useRouter } from 'vue-router';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { roleOptions, accountStatusLabels } from './accountLabels';
 import { listAccounts, type AccountSummary, type RoleGrant } from '@hongyan/contracts';
 import Pager from '@hongyan/ui/Pager.vue';
-import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(), router = useRouter();
 const role = computed(() => String(route.query.role ?? '') as RoleGrant['role'] | '');
@@ -15,17 +16,13 @@ const page = computed(() => pageNumber(route.query.page));
 function filter(key: 'role' | 'status', value: string) {
   void router.replace({ query: { ...route.query, [key]: value || undefined, page: undefined } });
 }
-const { data: rows, error, refresh } = usePageRead(
+const { data: rows, error, loading, refresh } = usePageRead(
   () => [role.value, status.value, page.value],
   async signal => (await listAccounts({ query: { role: role.value || undefined,
     status: status.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true })).data.data,
 );
-watch(rows, async result => {
-  if (result && typeof window.history.state?.returnFocus === 'string') {
-    await nextTick();
-    document.getElementById(window.history.state.returnFocus)?.focus();
-  }
-}, { once: true });
+onPageOverflow(rows);
+onListReturn(rows);
 </script>
 
 <template>
@@ -37,6 +34,7 @@ watch(rows, async result => {
       <label>筛选账号状态 <UiSelect label="筛选账号状态" :model-value="status"
         :options="[{ value: '', label: '全部状态' }, ...Object.entries(accountStatusLabels).map(([value,label]) => ({value,label}))]"
         @update:model-value="filter('status', $event)" /></label>
+      <button v-if="!error" type="button" class="compact" aria-label="刷新账号列表" :disabled="loading" @click="refresh()">刷新</button>
     </div>
     <p v-if="error" role="alert">{{ error }} <button @click="refresh()">重新读取</button></p>
     <p v-else-if="!rows" role="status">正在读取账号…</p>

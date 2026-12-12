@@ -72,7 +72,7 @@ export function inventoryFromCounts(content: ActivityInput | undefined, counts: 
   });
 }
 
-type Change = { item_id: string; status: string; previous?: string; id?: string };
+type Change = { item_id: string; status: string; previous?: string; id?: string; row?: number };
 const active = (status?: string) => activeRegistrationStatuses.some((s) => s === status);
 export function capacityConflict(pool: ReturnType<typeof inventoryFromCounts>[number]) {
   if (pool.accepted_count > pool.capacity) return '录取名额不足';
@@ -91,29 +91,18 @@ export async function checkCapacity(tx: Tx, activity_id: string, content: Activi
     pool.accepted_count += Number(change.status === 'accepted') - Number(change.previous === 'accepted');
     pool.waitlisted_count += Number(change.status === 'waitlisted') - Number(change.previous === 'waitlisted');
   }
-  for (const [id, pool] of byItem) {
+  const conflicts = changes.flatMap((change, index) => {
+    const pool = byItem.get(change.item_id)!;
     const reason = capacityConflict(pool);
-    if (!reason) continue;
-    const message = pool.item_label + ' · ' + reason;
-    throw new BusinessError(
-      409,
-      'capacity_conflict',
-      message,
-      changes.flatMap((change, index) =>
-        change.item_id === id
-          ? [
-              {
-                field: change.id ? 'items' : 'item_ids',
-                row: index + 1,
-                resource_id: change.id ?? id,
-                code: 'capacity_conflict',
-                message,
-              },
-            ]
-          : [],
-      ),
-    );
-  }
+    return reason ? [{
+      field: change.id ? 'items' : 'item_ids',
+      row: change.row ?? index + 1,
+      resource_id: change.id ?? change.item_id,
+      code: 'capacity_conflict',
+      message: pool.item_label + ' · ' + reason,
+    }] : [];
+  });
+  if (conflicts.length) throw new BusinessError(409, 'capacity_conflict', conflicts[0].message, conflicts);
 }
 
 export function checkSelections(content: ActivityInput, ids: string[]) {

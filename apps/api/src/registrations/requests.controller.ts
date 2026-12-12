@@ -158,7 +158,7 @@ export class RecruitmentRequests {
       req,
       { requestId: id },
       withdraw ? 'self' : 'workspace',
-      async (tx, activity, actor) => {
+      async (tx, activity, actor, reauthorize) => {
         const q = await tx.exitRequest.findFirst({ where: { id, kind }, include: { registration: true } });
         if (!q || (withdraw && q.registration.student_id !== studentId(actor))) invisible();
         const input = withdraw
@@ -176,6 +176,7 @@ export class RecruitmentRequests {
           if (kind === 'restoration') {
             const approved = approvedContent(activity!);
             const enabled = await enabledStudents(tx, [r.student_id]);
+            await reauthorize();
             const check = createRequestCheck(activity!.status, approved);
             if (!enabled.size || !check('restoration', r.status, r.item_id)) wrongState();
             await checkCapacity(tx,r.activity_id,approved!,[{item_id:r.item_id,id:r.id,status:'accepted',previous:'exited'}]);

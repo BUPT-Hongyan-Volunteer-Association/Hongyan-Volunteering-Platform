@@ -11,6 +11,7 @@ import type { Prisma, Registration, QuestionnaireResponse, QuestionnaireAnswer }
 import { publishedRevision, registrationPhase, type LoadedActivity } from '../activities/read.js';
 import { wrongState, BusinessError, invalid, isUuid, invisible } from '../http.js';
 import { type Tx } from '../database.js';
+import type { Reauthorize } from '../workflow.js';
 
 import { answerView, checkCapacity, checkReactivation, checkSelections, pools, responseFor, wholeItemId } from './enrollment.js';
 
@@ -245,22 +246,21 @@ export async function apply(
   const withdrawn = selected.filter((row) => row.status === 'withdrawn');
   if (withdrawn.some(row => row.reapplication_used))
     throw new BusinessError(409, 'invalid_state', '该报名项的重新报名机会已用完');
-  const fresh = ids.filter((id) => !byItem.has(id));
+  // 已有有效报名不再占用名额，但后续冲突仍须指向原请求中的报名项。
+  const adding = ids.flatMap((item_id, index) => {
+    const existing = byItem.get(item_id);
+    return !existing || existing.status === 'withdrawn' ? [{ item_id, status: 'submitted', row: index + 1 }] : [];
+  });
   let freshWithoutAnswers: Registration[] | undefined;
-  if (withdrawn.length || fresh.length) {
-    const adding = [...fresh, ...withdrawn.map((row) => row.item_id)];
+  if (adding.length) {
+    const fresh = adding.filter(change => !byItem.has(change.item_id)).map(change => change.item_id);
     checkSelections(approved, [
       ...previous
         .filter((row) => activeRegistrationStatuses.some((s) => s === row.status))
         .map((row) => row.item_id),
-      ...adding,
+      ...adding.map(change => change.item_id),
     ]);
-    await checkCapacity(
-      tx,
-      activity.id,
-      approved,
-      adding.map((item_id) => ({ item_id, status: 'submitted' })),
-    );
+    await checkCapacity(tx, activity.id, approved, adding);
     const response_id = await responseFor(tx, activity.id, student_id, approved.questions ?? [], input);
     const data = {
       status: 'submitted',
@@ -341,7 +341,7 @@ export async function queueGathering(tx: Tx, activity_id: string, rows: Registra
 export async function decideBatch(
   tx: Tx,
   activity: LoadedActivity,
-  actor: string,
+  reauthorize: Reauthorize,
   input: BulkRegistrationDecision,
 ) {
   const ids = input.items.map((item) => item.registration_id.toLowerCase());
@@ -352,6 +352,8 @@ export async function decideBatch(
     tx,
     rows.map((r) => r.student_id),
   );
+  // 学生或账号行锁可能等到办理人已失去权限。
+  const { account_id: actor } = await reauthorize();
   const now = new Date(),
     approved = approvedContent(activity);
   const available = canDecide(activity.status, approved, now.getTime());
@@ -371,8 +373,11 @@ export async function decideBatch(
   });
   if (failures.length) throw new BusinessError(409, failures[0].code, failures[0].message, failures);
   if (input.decision !== 'rejected') {
-    await checkCapacity(tx,activity.id,approved!,rows.map(r => ({id:r.id,item_id:r.item_id,status:input.decision,previous:r.status})));
-    await checkReactivation(tx,activity.id,approved!,rows.filter(row=>row.status==='rejected'));
+    await checkCapacity(tx, activity.id, approved!, ids.map(id => {
+      const row = byId.get(id)!;
+      return { id, item_id: row.item_id, status: input.decision, previous: row.status };
+    }));
+    await checkReactivation(tx, activity.id, approved!, rows.filter(row => row.status === 'rejected'));
   }
   const changed = await tx.registration.updateManyAndReturn({
     where: { id: { in: ids } },

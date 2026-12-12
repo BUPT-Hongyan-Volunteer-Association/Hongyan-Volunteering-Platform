@@ -13,7 +13,7 @@ const props = defineProps<{
   now?: number;
   selected?: string;
 }>();
-const emit = defineEmits<{ choose: [row: TimelineActivity] }>();
+const emit = defineEmits<{ choose: [row: TimelineActivity, event: Event] }>();
 const day = 86400000;
 const scroller = ref<HTMLDivElement>();
 const available = ref(0);
@@ -104,7 +104,7 @@ onUnmounted(() => resize.disconnect());
             <button
               class="name-button"
               :aria-label="row.title"
-              @click="emit('choose', row)"
+              @click="emit('choose', row, $event)"
             >
               <i :style="{ background: timelineColors[row.color_index] }" /><span
                 ><strong>{{ row.title }}</strong
@@ -142,9 +142,9 @@ onUnmounted(() => resize.disconnect());
                 :fill="timelineColors[row.color_index]"
                 :stroke="row.activity_id === selected ? '#F1C64B' : 'none'"
                 stroke-width="2"
-                @click.stop="emit('choose', row)"
-                @keydown.enter.prevent="emit('choose', row)"
-                @keydown.space.prevent="emit('choose', row)"
+                @click.stop="emit('choose', row, $event)"
+                @keydown.enter.prevent="emit('choose', row, $event)"
+                @keydown.space.prevent="emit('choose', row, $event)"
               >
                 <title>
                   {{ row.title }} · {{ serviceDateText(row) }}

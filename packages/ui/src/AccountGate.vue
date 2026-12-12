@@ -27,7 +27,10 @@ const username = ref(''),
   next = ref(''),
   message = ref(''),
   busy = ref(false);
+// A delayed focus check must not restore an earlier role set, even for the same account.
+let identityRead = 0;
 async function restore() {
+  identityRead++;
   stage.value = 'loading';
   profile.value = undefined;
   message.value = '';
@@ -48,9 +51,11 @@ async function restore() {
 provide(formSessionKey, { async recover(): Promise<SessionRecovery> {
   const account = profile.value?.account_id;
   if (!account || stage.value !== 'ready') return 'changed';
+  const request = ++identityRead;
   try {
-    const latest = await recoverSessionProfile(account);
+    const latest = await recoverSessionProfile(account, () => request === identityRead);
     if (stage.value !== 'ready' || profile.value?.account_id !== account) return 'changed';
+    if (request !== identityRead) return 'unavailable';
     if (latest.account_id !== account) {
       await restore();
       return 'changed';
@@ -59,6 +64,7 @@ provide(formSessionKey, { async recover(): Promise<SessionRecovery> {
     await nextTick();
     return 'ready';
   } catch (reason) {
+    if (request !== identityRead) return 'unavailable';
     if (reason instanceof ApiError && (reason.status === 401 || reason.body?.code === 'password_change_required')) {
       if (stage.value === 'ready') await restore();
       return 'changed';
@@ -102,12 +108,14 @@ function expired() {
 }
 async function refreshIdentity() {
   if (stage.value !== 'ready' || busy.value) return;
-  const current = profile.value?.account_id;
+  const request = ++identityRead;
   try {
     const result = (await getProfile({ throwOnError: true })).data.data;
-    if (stage.value === 'ready' && profile.value?.account_id === current) profile.value = result;
+    if (request !== identityRead) return;
+    if (result.account_id !== profile.value?.account_id) await restore();
+    else profile.value = result;
   } catch (e) {
-    if (e instanceof ApiError && e.body?.code === 'password_change_required') await restore();
+    if (request === identityRead && e instanceof ApiError && e.body?.code === 'password_change_required') await restore();
   }
 }
 onMounted(() => {

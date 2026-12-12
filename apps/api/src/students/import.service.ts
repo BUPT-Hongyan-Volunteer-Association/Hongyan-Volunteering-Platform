@@ -261,23 +261,18 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
   }
 
   async commit(req: SessionRequest, id: string, input: CommitInput) {
-    const batch = await this.db.studentImportBatch.findUnique({
-      where: { id },
-      select: {
-        status: true,
-        rows: { where: { action: 'create' }, select: { student_no: true } },
-      },
-    });
+    const select = { status: true, error_count: true, version: true, source_hash: true } as const;
+    const batch = await this.db.studentImportBatch.findUnique({ where: { id }, select });
     if (!batch) invisible();
-    // 已确认批次的相同幂等键由命令回执直接返回，不再重复计算初始密码摘要。
+    // 只为匹配的预览准备密码。幂等回放、版本及摘要错误仍由锁内的最新状态决定。
     const ready = batch.status === 'ready';
-    const planned = ready ? batch.rows.flatMap(row => row.student_no ? [row.student_no] : []) : [];
-    const hashes = await hashAccounts([...new Set(planned)]);
-    return this.workflow.run(req, null, 'review', async (tx) => {
+    const planned = ready && !batch.error_count && batch.version === input.expected_version && batch.source_hash === input.source_hash
+      ? await this.db.studentImportRow.findMany({ where: { batch_id: id, action: 'create' }, select: { student_no: true } })
+      : [];
+    const hashes = await hashAccounts([...new Set(planned.flatMap(row => row.student_no ? [row.student_no] : []))]);
+    return this.workflow.run(req, null, 'review', async (tx, _activity, _actor, reauthorize) => {
       await tx.$queryRaw`SELECT id FROM student_import_batch WHERE id=${id}::uuid FOR UPDATE`;
-      const current = await tx.studentImportBatch.findUnique({
-        where: { id }, select: { status: true, error_count: true, version: true, source_hash: true },
-      });
+      const current = await tx.studentImportBatch.findUnique({ where: { id }, select });
       if (!current) invisible();
       if (!ready || current.status !== 'ready' || current.error_count)
         throw new BusinessError(409, 'invalid_state', '仅已就绪且无错误的批次可以确认');
@@ -296,6 +291,7 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
         SELECT pg_advisory_xact_lock(hashtextextended('student-import:' || student_no, 0))
         FROM unnest(${numbers}::text[]) WITH ORDINALITY AS keys(student_no, ordinal)
         ORDER BY ordinal`;
+      await reauthorize();
       const accounts = await tx.account.findMany({
         where: { username: { in: numbers } }, select: { username: true, display_name: true, student: true },
       });
@@ -364,8 +360,9 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
     const batch = await this.db.studentImportBatch.findUnique({ where: { id }, select: { id: true } });
     if (!batch) invisible();
     let scheduled = false;
-    const response = await this.workflow.run(req, null, 'review', async (tx) => {
+    const response = await this.workflow.run(req, null, 'review', async (tx, _activity, _actor, reauthorize) => {
       await tx.$queryRaw`SELECT id FROM student_import_batch WHERE id=${id}::uuid FOR UPDATE`;
+      await reauthorize();
       const current = await tx.studentImportBatch.findUnique({ where: { id }, select: { status: true, version: true } });
       if (!current) invisible();
       if (current.status !== 'failed')

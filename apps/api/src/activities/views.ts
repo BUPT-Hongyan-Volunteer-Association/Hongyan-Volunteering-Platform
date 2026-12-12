@@ -33,7 +33,7 @@ function differences(
   }
   return [{ field_path, before_value: stable(before ?? null), after_value: stable(after ?? null) }];
 }
-export function reviewView(row: LoadedActivity, r: ActivityReview) {
+function reviewView(row: LoadedActivity, r: ActivityReview) {
   const current = row.revisions.find((v) => v.revision === r.revision)!;
   const before = row.revisions.find((v) => v.revision === r.previous_revision);
   return reviewResponse(r, current, before);

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isUnpublishedDraft, serviceDateText } from '@hongyan/contracts/activity';
 import ActivityLifecycle from '@hongyan/ui/ActivityLifecycle.vue';
+import { useListOrigin } from '@hongyan/ui/onPageReturn';
 import ActivityMemberListView from '@hongyan/ui/ActivityMemberListView.vue';
 import TransferOwner from './TransferOwner.vue';
 import AddCollaborator from './AddCollaborator.vue';
@@ -43,7 +44,7 @@ const groups = [
   { name: '活动设置', links: [['', '活动团队'], ['edit', '编辑与送审']] },
   { name: '人员管理', links: [['roster', '报名名单'], ['requests', '退出与恢复'], ['incidents', '异常登记']] },
   { name: '通知与回执', links: [['notices', '活动通知']] },
-  { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账'], ['corrections', '错帐修复'], ['appeals', '时长反馈']] },
+  { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账'], ['corrections', '错账修复'], ['appeals', '时长反馈']] },
 ] as const;
 let handoff: { purpose: PeoplePurpose; activityId: string; actorId: string; selection: PeopleSelection } | undefined;
 let rosterFilters: RosterFilters | undefined;
@@ -100,6 +101,8 @@ const inaccessible = computed(() => access.value === 'lost' || access.value === 
 const backSchedule = computed(() => !inaccessible.value && scheduleReturn);
 const verifying = ref(false);
 const sourceQuery = computed(() => ({ page: route.query.page, managed_q: route.query.managed_q }));
+const originArea = route.meta.area === 'roster' || route.meta.area === 'incidents' ? route.meta.area : 'managed';
+const returnTop = useListOrigin();
 const gatheringPermissionProp = computed(() => route.name === 'activity-notices' ? 'canPublishGathering' : '');
 const self = computed(() => members.value.find((m) => m.account_id === props.profile.account_id));
 const transferTarget = ref('');
@@ -187,7 +190,8 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <RouterLink class="back-link" :to="backSchedule || { path: '/managed', query: { page: sourceQuery.page, q: sourceQuery.managed_q } }"
+  <RouterLink class="back-link" :to="backSchedule || { path: '/managed', query: { page: sourceQuery.page, q: sourceQuery.managed_q },
+    state: { returnFocus: originArea + '-' + route.params.id, returnTop } }"
     ><UiIcon name="ArrowLeft" />{{ backSchedule ? '返回日程' : '返回我的管理活动' }}</RouterLink
   >
   <p v-if="error" role="alert">{{ error }} <button @click="refresh">重试</button></p>
@@ -205,7 +209,8 @@ onUnmounted(() => {
       ><span><UiIcon name="Calendar" />{{ serviceDateText(activity.schedule) }}</span>
     </p>
     <nav v-if="!editingOnly" class="section-nav" aria-label="活动工作区">
-      <div v-for="group in groups" :key="group.name" class="nav-group" role="group" :aria-label="group.name">
+      <div v-for="group in groups" :key="group.name" class="nav-group" role="group" :aria-label="group.name"
+        :style="{ '--link-count': group.links.length }">
         <span>{{ group.name }}</span>
         <div>
           <RouterLink v-for="[path, label] in group.links" :key="path"
@@ -259,10 +264,35 @@ onUnmounted(() => {
   gap: 12px;
   margin-bottom: 16px;
 }
-.nav-group > span { display: block; font-weight: 650; font-size: 14px; }
-.nav-group > div { display: flex; flex-wrap: wrap; gap: 2px 8px; }
-.nav-group a { padding-inline: 0; }
+.nav-group > span { display: block; color: var(--muted); font-weight: 600; font-size: 13px; }
+.nav-group > div { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.nav-group a { font-size: var(--text-control); }
 @media (max-width: 850px) {
   .section-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .section-nav {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    gap: 0;
+    background: var(--surface);
+  }
+  .nav-group {
+    grid-column: span var(--link-count);
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .nav-group > span { padding-top: 5px; text-align: center; font-size: 12px; font-weight: 500; line-height: 1.35; text-wrap: balance; }
+  .nav-group > div { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; }
+  .nav-group:nth-child(even) { border-left: 1px solid var(--line); }
+  .nav-group:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .nav-group a { justify-content: center; font-size: 13px; color: var(--ink); line-height: 1.3; text-align: center; text-wrap: balance; padding-inline: 2px; }
+  .nav-group a.current { color: var(--brand); background: var(--brand-tint); }
+}
+@media (max-width: 345px) {
+  .nav-group > span { letter-spacing: -0.06em; }
 }
 </style>

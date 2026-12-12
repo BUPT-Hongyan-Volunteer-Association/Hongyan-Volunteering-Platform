@@ -43,12 +43,12 @@ async function submit() {
 }
 </script>
 <template>
-  <HourLedger class="activity-ledger" ref="ledger" :scope="scope" title="时长台账"
+  <HourLedger class="activity-ledger" ref="ledger" :scope="scope" :exports-paused="writesPaused" title="时长台账"
     :batch-base="base + '/batches'" :group-base="base + '/corrections'" @denied="denied">
     <template #actions="{ row }">
       <details v-if="row.status === 'current'"><summary>处理</summary><div class="page-actions">
         <button :disabled="writesPaused || sending" @click="record = row">申请撤销</button>
-        <RouterLink class="button" :to="{ path: base + '/corrections', query: { new: '1', source_date: row.service_date, source_record: row.id } }">申请错帐修复</RouterLink>
+        <RouterLink class="button" :to="{ path: base + '/corrections', query: { new: '1', source_date: row.service_date, source_record: row.id } }">申请错账修复</RouterLink>
       </div></details>
     </template>
   </HourLedger>

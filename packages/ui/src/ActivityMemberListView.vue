@@ -44,14 +44,14 @@ async function remove() {
 </script>
 
 <template>
-  <div class="scroll-table">
+  <div class="scroll-table member-list">
     <table aria-label="活动成员">
       <thead><tr><th scope="col">姓名</th><th scope="col">活动角色</th><th scope="col">学号</th><th v-if="canManage" scope="col">操作</th></tr></thead>
       <tbody><tr v-for="member in team.items" :key="member.account_id">
         <th scope="row">{{ member.display_name }}</th>
-        <td>{{ member.member_role === 'owner' ? '主负责人' : '协作者' }}</td>
-        <td>{{ member.student_no ?? '—' }}</td>
-        <td v-if="canManage"><button v-if="member.member_role === 'collaborator'" class="remove" :disabled="paused"
+        <td class="role">{{ member.member_role === 'owner' ? '主负责人' : '协作者' }}</td>
+        <td class="number">{{ member.student_no ?? '—' }}</td>
+        <td v-if="canManage" class="action"><button v-if="member.member_role === 'collaborator'" class="remove" :disabled="paused"
           :aria-label="'移除协作者 ' + member.display_name" @click="open(member)">移除协作者</button></td>
       </tr></tbody>
     </table>
@@ -66,5 +66,23 @@ async function remove() {
 
 <style scoped>
 .remove { color:var(--danger); }
+@media (max-width: 700px) {
+  .member-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .member-list table, .member-list tbody { display: block; }
+  .member-list tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 12px;
+  }
+  .member-list tr + tr { border-top: 1px solid var(--line); }
+  .member-list tbody tr > * { position: static; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  .member-list .role { color: var(--muted); font-size: var(--text-small); }
+  .member-list .number { grid-column: 1; font-variant-numeric: tabular-nums; }
+  .member-list .number::before { content: '学号 '; color: var(--muted); }
+  .member-list .action { grid-column: 2; grid-row: 1 / span 3; }
+  .remove { padding-inline: 10px; }
+}
 label { display:grid; gap:6px; }
 </style>

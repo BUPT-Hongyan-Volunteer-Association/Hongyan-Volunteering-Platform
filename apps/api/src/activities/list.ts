@@ -75,7 +75,7 @@ export async function activityViews(
   scope: Scope,
   q: Query,
   { studentId, showOwnerAvailability = false, range, outsideWindow }: ListOptions,
-  onView?: (view: View, matches: boolean, row: PageRow) => void,
+  onTimelineActivity?: (view: View, matches: boolean, row: PageRow) => void,
 ) {
   const { page, page_size, skip } = pagination(q);
   const matches = contentFilter(q, range, outsideWindow);
@@ -90,13 +90,19 @@ export async function activityViews(
   }
   const byVersion = !!(q.q || q.campus || q.review_status);
   const byTime = !!(q.registration_phase || q.is_ongoing || range);
-  const filtered = byVersion && !byTime && !onView
+  const filtered = byVersion && !byTime && !onTimelineActivity
     ? await filterVersionPage(tx, where, scope, q, skip, page_size) : undefined;
   if (filtered) where = { id: { in: filtered.ids } };
   const derived = byTime || (byVersion && !filtered);
   const items: View[] = [];
   let total = filtered?.total ?? (derived ? 0 : await tx.activity.count({ where }));
   const take = derived ? 100 : page_size;
+  // 日程和公开摘要不读问卷、入群信息。个人日程仍按已录取的岗位和时段判断重叠。
+  const excluded = ['questions', 'group_join_instructions', 'group_qr_id'];
+  if (!onTimelineActivity || q.scope !== 'mine') excluded.push('registration_items');
+  const content = management && !onTimelineActivity
+    ? Prisma.sql`r.content`
+    : Prisma.sql`r.content - ${excluded}::text[]`;
   let cursor: string | undefined;
   // Simple lists can go straight to the requested page. Derived filters must count every match.
   while (derived || skip < total) {
@@ -127,7 +133,12 @@ export async function activityViews(
         .filter((v) => v !== null)
         .map((revision) => ({ activity_id: row.id, revision }));
     });
-    const snapshots = await tx.activityRevision.findMany({ where: { OR: refs } });
+    const snapshots = await tx.$queryRaw<PageRow['revisions']>`
+      SELECT r.activity_id, r.revision, r.revision_state, ${content} AS content,
+             r.created_by, r.created_at, r.approved_at
+      FROM activity_revision r
+      JOIN jsonb_to_recordset(${JSON.stringify(refs)}::jsonb)
+        AS wanted(activity_id uuid, revision int) USING (activity_id, revision)`;
     const byActivity = new Map<string, typeof snapshots>();
     for (const revision of snapshots) {
       const group = byActivity.get(revision.activity_id);
@@ -145,7 +156,7 @@ export async function activityViews(
       const view = project(data, scope, now);
       if (!view) continue;
       const matched = matches(view);
-      onView?.(view, matched, data);
+      onTimelineActivity?.(view, matched, data);
       if (!matched) continue;
       if (derived) {
         total++;

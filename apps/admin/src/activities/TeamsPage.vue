@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listManagedActivities } from '@hongyan/contracts';
 import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onListReturn } from '@hongyan/ui/onPageReturn';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -19,6 +20,7 @@ const { data: result, error, refresh: load } = usePageRead(() => route.fullPath,
   return data.data;
 });
 onPageOverflow(result, changePage);
+onListReturn(result);
 function search(pending = pendingOnly.value) {
   const target = { path: route.path, query: { q: query.value.trim() || undefined, owner_unavailable: pending ? 'true' : undefined } };
   if (router.resolve(target).fullPath === route.fullPath) void load();
@@ -45,7 +47,7 @@ function changePage(page: number) {
     <p v-if="!result.total">{{ pendingOnly ? '当前筛选范围内没有待接管活动' : '没有找到匹配的活动' }}</p>
     <ul class="activities entry-list">
       <li v-for="item in result.items" :key="item.id">
-        <RouterLink :to="{ path: '/manage/teams/' + item.id, query: route.query }" :aria-label="item.title">
+        <RouterLink :id="'team-' + item.id" :to="{ path: '/manage/teams/' + item.id, query: route.query }" :aria-label="item.title">
           <strong>{{ item.title }}</strong>
           <span class="owner">{{ item.activity_code }} · 主负责人 {{ item.owner_display_name }}</span>
           <span v-if="item.owner_unavailable" class="state-chip attention">待接管</span>
@@ -58,15 +60,17 @@ function changePage(page: number) {
 </template>
 
 <style scoped>
-.search { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
+.search { display:flex; align-items:end; flex-wrap:wrap; gap:8px 12px; margin-bottom:16px; }
+.search label:first-child { flex: 1 1 11rem; min-width: 0; max-width: 26rem; }
+.search input[type=search] { width: 100%; }
 label { display:grid; gap:6px; }
 .pending { display:flex; align-items:center; min-height:44px; }
-.activities { max-width:50rem; padding:0; list-style:none; }
+.activities { max-width:var(--reading-width); margin:0; padding:0; list-style:none; }
 .activities > li > a { display:grid; grid-template-columns:minmax(0,1fr) auto auto; }
 .activities .owner { grid-column:1; }
 .activities .row-end { grid-column:3; grid-row:1 / span 2; }
 .activities .state-chip { grid-column:2; grid-row:1 / span 2; }
-@media(min-width:701px) {
+@media(min-width:900px) {
   .activities > li > a { grid-template-columns:minmax(10em,1fr) auto auto auto; }
   .activities .owner { grid-column:2; }
   .activities .state-chip { grid-column:3; grid-row:1; }

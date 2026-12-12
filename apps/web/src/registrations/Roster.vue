@@ -84,9 +84,9 @@ const selectedExportInput = computed(() => ({
 }));
 const exportScope = ref<'filter' | 'selection'>('filter');
 watch(() => selected.value.size, count => { if (!count) exportScope.value = 'filter'; });
+const matchingTotal = computed(() => Object.values(result.value?.status_counts ?? {}).reduce((sum, count) => sum + count, 0));
 const filterOptions = computed(() => Object.fromEntries(filters.map(key => [
-  key, (key ? labels[key] : '全部') + ' ' + (key ? result.value?.status_counts[key] ?? 0
-    : Object.values(result.value?.status_counts ?? {}).reduce((sum, count) => sum + count, 0)),
+  key, (key ? labels[key] : '全部') + ' ' + (key ? result.value?.status_counts[key] ?? 0 : matchingTotal.value),
 ])));
 const detailHeading = ref<HTMLElement>();
 let opener: HTMLElement | undefined;
@@ -220,6 +220,10 @@ function allowed(decision: Decision, rows: Registration[]) {
   });
 }
 const batch = computed(() => [...snapshots.values()]);
+function entryCount(rows: Registration[]) {
+  return hasItems.value ? rows.length + ' 项（' + new Set(rows.map(row => row.student_id)).size + ' 人）'
+    : rows.length + ' 人';
+}
 const batchActions = computed(() => result.value?.can_decide
   ? (Object.keys(actions) as Decision[]).filter(decision => batch.value.length &&
     batch.value.every(row => canChangeRegistration(row.status, decision)))
@@ -249,7 +253,7 @@ async function decide(decision: Decision, single?: Registration) {
     command.confirmed();
     if (!mounted || activityId !== route.params.id) return;
     if (filterKey !== filterVersion) { await load(); return; }
-    const who = single ? single.student_name : rows.length + ' 人';
+    const who = single ? single.student_name : entryCount(rows);
     notice.value = decision === 'waitlisted' ? '已将' + who + '设为候补'
       : decision === 'accepted' ? '已录取' + who : who + '已标为未录取';
     const remaining = new Set(selected.value);
@@ -342,8 +346,9 @@ onUnmounted(() => {
       <h2>报名名单</h2>
     </div>
     <p v-if="result" class="capacity">
-      <UiIcon name="User" /> 已占
-      <strong>{{ chosenPool?.accepted_count ?? result.accepted_count }} / {{ chosenPool?.capacity ?? result.capacity }}</strong> 人
+      <UiIcon name="User" /> 已录取
+      <strong>{{ chosenPool?.accepted_count ?? result.accepted_count }} / {{ chosenPool?.capacity ?? result.capacity }}</strong>
+      {{ hasItems && !chosenPool ? '人次' : '人' }}
     </p>
   </div>
   <div v-if="result" class="status-filters" aria-label="报名状态">
@@ -373,12 +378,13 @@ onUnmounted(() => {
         :options="[{ value: 'filter', label: '当前筛选全部' }, { value: 'selection', label: '所选人员' }]" />
     </label>
     <ExportButton :input="exportScope === 'selection' ? selectedExportInput : filterExportInput"
-      :disabled="rowsUnavailable || saving || writesPaused || !result" create-label="导出名单" download-label="下载名单文件" @recheck="load()" />
+      :disabled="rowsUnavailable || saving || writesPaused || !result || (exportScope === 'filter' && !result.total)"
+      create-label="导出名单" download-label="下载名单文件" @recheck="load()" />
   </div>
   <div v-if="selected.size" class="page-actions roster-batch" aria-label="批量办理">
     <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('notice')">通知所选学生</button>
     <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('incidents')">为所选学生登记异常</button>
-    <span class="state-chip attention">已选 {{ selected.size }} {{ hasItems ? '项' : '人' }}</span>
+    <span class="state-chip attention">已选 {{ entryCount(batch) }}</span>
     <label v-if="batchActions.length">所选人员的处理说明（选填）<input v-model="batchReason" maxlength="1000" /></label>
     <button v-for="key in batchActions" :key="key" :disabled="paused || !allowed(key, batch)"
       @click="decide(key)">{{ key === 'waitlisted' ? '所选设为候补' : actions[key] + '所选' }}</button>
@@ -414,7 +420,7 @@ onUnmounted(() => {
   <p v-if="readError" role="alert">{{ readError }} <button @click="load()">重新读取名单</button></p>
   <p v-else-if="!result" role="status">正在读取名单…</p>
   <template v-if="result">
-    <div class="scroll-table data-grid" :aria-busy="changingPage" :inert="rowsUnavailable">
+    <div v-if="result.total" class="scroll-table data-grid" :aria-busy="changingPage" :inert="rowsUnavailable">
       <table>
         <thead>
           <tr>
@@ -463,13 +469,17 @@ onUnmounted(() => {
         </tbody>
       </table>
     </div>
-    <p v-if="!result.total && !rowsUnavailable">暂无匹配的报名</p>
-    <div class="roster-pager">
+    <div v-else-if="!rowsUnavailable" class="empty-state" role="status">
+      <p>暂无匹配的报名</p>
+      <button v-if="state && matchingTotal" @click="state = ''">查看全部状态（{{ matchingTotal }}）</button>
+    </div>
+    <div v-if="result.total" class="roster-pager">
       <div>
         <small v-if="hasItems">本页 {{ result.items.length }} 项，共 {{ result.total }} 人次、{{ result.unique_student_count }} 人</small><small v-else>本页 {{ result.items.length }} 人，共 {{ result.total }} 人</small
-        ><small v-if="selected.size > 100">每批最多办理 100 人</small>
+        ><small v-if="selected.size > 100">每批最多办理 100 {{ hasItems ? '项' : '人' }}</small>
       </div>
       <Pager
+        v-if="result.total > result.page_size"
         :page="page"
         :size="result.page_size"
         :total="result.total"
@@ -548,9 +558,7 @@ onUnmounted(() => {
   margin-left: 12px;
 }
 @media (max-width: 700px) {
-  .roster-tools .search-field {
-    width: 100%;
-  }
+  .roster-tools .search-field { flex: 1 1 10rem; }
   .roster-tools .search-field input {
     width: 100%;
   }
@@ -580,12 +588,18 @@ onUnmounted(() => {
   gap: 4px 12px;
 }
 .status-filters {
+  --select-width: 7rem;
   align-items: flex-end;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
-
-.status-filters {
-  --select-width: 7rem;
+.roster-tools :deep(.page-actions) { min-width: 0; }
+@media (max-width: 700px) {
+  .status-filters { gap: 8px; }
+  .status-filters :deep(.status-filter) { width: 100%; }
+  .status-filters :deep(.status-options) { width: 100%; }
+  .status-filters :deep(.status-options button) { padding-inline: 6px; }
+  .empty-state { padding-block: var(--space-8); }
 }
 .roster-batch { padding: 12px; background: var(--surface); border-radius: var(--radius); margin-bottom: 16px; }
 .roster-tools {
@@ -632,10 +646,15 @@ input[type='checkbox'] {
   padding: 0;
   text-align: center;
 }
+.data-grid { scroll-padding-left: 9rem; }
 .data-grid tr > :nth-child(2) {
   position: sticky;
   left: 44px;
   background: white;
+  min-width: 5rem;
+  max-width: 8rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .data-grid thead tr > :nth-child(2) {
   background: var(--surface);

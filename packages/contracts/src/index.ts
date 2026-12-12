@@ -53,11 +53,11 @@ export async function openSession() {
   return { expiresAt: session.expires_at };
 }
 
-/** 仅在同一账号下接纳新令牌，原写请求由用户复核后另行发起。 */
-export async function recoverSessionProfile(expectedAccount: string) {
+/** 仅在同一账号的最新身份核验通过后接纳新令牌。写请求由用户复核后另行发起。 */
+export async function recoverSessionProfile(expectedAccount: string, isCurrent: () => boolean) {
   const session = await sessionCredentials();
   const { data } = await getProfile({ throwOnError: true, cache: 'no-store' });
-  if (data.data.account_id === expectedAccount) csrfToken = session.csrf_token;
+  if (data.data.account_id === expectedAccount && isCurrent()) csrfToken = session.csrf_token;
   return data.data;
 }
 

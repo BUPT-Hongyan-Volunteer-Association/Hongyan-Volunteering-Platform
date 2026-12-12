@@ -3,14 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { servicePeriods } from '../dist/activities/schedule.js';
-import { createApp } from '../dist/app.js';
-import { prepareTestDatabase } from './prepare-test-database.mjs';
-import { Database } from '../dist/database.js';
+import { withFlowAccounts } from './flow-accounts-fixture.mjs';
+import { atTime as at, threeSlotSchedule } from './timeline-fixture.mjs';
 import { browser } from './api-client.mjs';
 
 const day = 86_400_000;
 const iso = (value) => new Date(value).toISOString();
-const at = (date, time) => date + 'T' + time + ':00+08:00';
 const beijing = (value) => new Date(value + 8 * 3600_000).toISOString().slice(0, 10);
 
 function hash(id) {
@@ -36,29 +34,10 @@ test('受限窗口包含上周跨夜服务，保留暂停日和补充安排的�
   assert.equal(periods('2026-12-14', '00:15', '00:45').length, 1);
 });
 
-test('活动日程按范围、版本与窗口返回真实安排', { timeout: 180000 }, async (t) => {
-  const staffPassword = randomUUID();
-  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: staffPassword });
-  let app;
-  try {
-    app = await createApp();
-    await app.listen(0, '127.0.0.1');
-    const db = app.get(Database);
-    const base = (await app.getUrl()) + '/api/v1';
-    const [student, owner, outsider, teacher] = Array.from({ length: 4 }, () => browser(base));
-    await Promise.all([
-      student.signIn('0000000001', '000001', 't1' + randomUUID()),
-      owner.signIn('0000000002', '000002', 't1' + randomUUID()),
-      outsider.signIn('0000000003', '000003', 't1' + randomUUID()),
-      teacher.signIn('demo.teacher', staffPassword),
-    ]);
+test('活动日程按范围、版本与窗口返回真实安排', { timeout: 180000 }, t =>
+  withFlowAccounts(t, async ({ db, base, student, owner, other: outsider, teacher, sample }) => {
     const studentRow = await db.student.findUniqueOrThrow({ where: { student_no: '0000000001' } });
-    const first = await db.activity.findUniqueOrThrow({
-      where: { activity_code: 'P2026-0001' },
-      include: { revisions: true, members: true },
-    });
-    const template = first.revisions[0].content;
-    const ownerId = first.members.find((m) => m.member_role === 'owner').account_id;
+    const { content: template, created_by: ownerId } = sample.revisions[0];
     const now = Date.now();
     const from = now - 2 * day,
       to = now + (demoActivities.pending.serviceDay + 1) * day;
@@ -86,22 +65,13 @@ test('活动日程按范围、版本与窗口返回真实安排', { timeout: 180
         },
       });
 
-    const multi = await create('TL-0001', '多时段演示', {
-      schedule_type: 'custom',
-      duration_start_date: before,
-      duration_end_date: anchor,
-      slots: [
-        { starts_at: at(before, '09:15'), ends_at: at(before, '11:30') },
-        { starts_at: at(anchor, '09:30'), ends_at: at(anchor, '10:45') },
-        { starts_at: at(anchor, '14:15'), ends_at: at(anchor, '15:45') },
-      ],
-    });
+    const multi = await create('TL-0001', '多时段演示', threeSlotSchedule(before, anchor));
     const ongoing = await create('TL-0002', '正在进行演示', {
       schedule_type: 'continuous',
       starts_at: iso(now - 3600_000),
       ends_at: iso(now + 3600_000),
     });
-    const done = await create('TL-0003', '已结束演示', {
+    await create('TL-0003', '已结束演示', {
       schedule_type: 'continuous',
       starts_at: iso(now - day),
       ends_at: iso(now - day + 7200_000),
@@ -590,7 +560,5 @@ test('活动日程按范围、版本与窗口返回真实安排', { timeout: 180
         data: { content: { ...contents, schedule: { ...schedule, slots: [earlier, later] } } } });
       assert.equal((await item('public', student)).is_ongoing, true);
     });
-  } finally {
-    await app?.close();
-  }
-});
+  }),
+);

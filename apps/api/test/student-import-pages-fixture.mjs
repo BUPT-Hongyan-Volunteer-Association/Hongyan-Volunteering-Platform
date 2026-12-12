@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { button, fits, link, settleRender } from './page-environment.mjs';
+import { button, fits, link, loseUploadResponse, settleRender } from './page-environment.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
 
 const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -55,20 +55,14 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   };
   page.on('request', countRows);
   await page.route(pollRoute, holdValidation);
-  const uploadPath = url => url.pathname === '/api/v1/admin/student-imports';
-  let firstKey;
-  await page.route(uploadPath, async route => {
-    firstKey = route.request().headers()['idempotency-key'];
-    const accepted = await route.fetch();
-    assert.equal(accepted.status(), 202);
-    await route.abort('failed');
-  }, { times: 1 });
-  await upload({
+  const uploadPath = '/api/v1/admin/student-imports';
+  const first = await loseUploadResponse(page, uploadPath, () => upload({
     name: '含错误名单.xlsx',
     buffer: invalid,
     mimeType,
-  });
-  const replay = page.waitForRequest(req => uploadPath(new URL(req.url())) && req.method() === 'POST');
+  }));
+  const firstKey = first.headers()['idempotency-key'];
+  const replay = page.waitForRequest(req => new URL(req.url()).pathname === uploadPath && req.method() === 'POST');
   await button('重试上传').click();
   assert.ok(firstKey);
   assert.equal((await replay).headers()['idempotency-key'], firstKey);
@@ -271,6 +265,10 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await pickOption(page, '年级', '全部年级');
   await page.waitForURL(url => !url.searchParams.has('grade'));
   await studentRow.waitFor();
+  const repeatedSearch = page.waitForResponse('**/api/v1/admin/students?*q=0000001201*');
+  await button('查询').click();
+  assert.equal((await repeatedSearch).status(), 200, '相同条件再次查询也应读取最新档案');
+  await studentRow.waitFor();
   await fits(page);
 
   // 教师后台批量导出与跨页勾选
@@ -280,9 +278,16 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await button('下载学生档案').click();
   assert.match((await filterDownload).suggestedFilename(), /学生档案/);
   await page.getByLabel('学号或姓名').fill('0000001202');
+  assert.ok(await button('批量导出').isDisabled());
+  assert.ok(await button('下载学生档案').isDisabled());
+  await page.route(url => url.pathname === '/api/v1/admin/students' && url.searchParams.get('q') === '0000001202',
+    route => route.abort(), { times: 1 });
   await button('查询').click();
-  await page.waitForURL((url) => url.searchParams.get('q') === '0000001202');
+  await button('重试读取').waitFor();
+  assert.ok(await button('批量导出').isDisabled(), '读取失败时暂停批量导出');
   assert.equal(await button('下载学生档案').count(), 0);
+  await button('重试读取').click();
+  await page.getByText('没有匹配的学生档案').waitFor();
 
   for (let index = 0; index < 21; index++) {
     const username = '0000006' + String(index).padStart(3, '0');
@@ -298,12 +303,15 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await page.goto(admin + '/manage/students');
   await page.getByRole('table').waitFor();
   await page.getByLabel(/^选择学生 /).first().check();
+  await page.getByLabel('学号或姓名').fill('未提交的搜索词');
   await button('下一页').click();
   await page.getByRole('navigation', { name: '分页' }).getByText(/^第\s*2\s*\//).waitFor();
   const secondChoice = page.getByLabel(/^选择学生 /).first();
   const secondChoiceLabel = await secondChoice.getAttribute('aria-label');
   await secondChoice.check();
   await button(/^导出所选学生（2）$/).waitFor();
+  assert.equal(await page.getByLabel('学号或姓名').inputValue(), '未提交的搜索词');
+  assert.ok(await button('批量导出').isDisabled());
   const selectedDownload = page.waitForEvent('download');
   await button(/^导出所选学生（2）$/).click();
   await button('下载所选学生').waitFor({ timeout: 30000 });
@@ -321,6 +329,12 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await page.getByRole('heading', { name: '学生档案' }).waitFor();
   await studentRow.waitFor();
   await fits(page);
+  assert.deepEqual(await studentRow.locator('.actions a').allTextContents(), ['核对账号', '修正资料', '查看时长']);
+  assert.ok(await studentRow.evaluate(row => {
+    const table = row.closest('.scroll-table');
+    return table.scrollWidth <= table.clientWidth + 1 &&
+      [...row.querySelectorAll('.actions a')].every(link => link.getBoundingClientRect().height >= 44);
+  }), '手机上可直接核对该学生和办理入口');
   await page.goto(admin + '/manage/imports');
   await page.getByRole('heading', { name: '建档导入' }).waitFor();
   await fits(page);

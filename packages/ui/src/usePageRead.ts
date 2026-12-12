@@ -1,4 +1,5 @@
 import { onScopeDispose, ref, shallowRef, watch, type WatchSource } from 'vue';
+import { useRouter } from 'vue-router';
 import { ApiError } from '@hongyan/contracts';
 
 export const message = (error: unknown) =>
@@ -11,12 +12,17 @@ export function pageCount(page: { total: number; page_size: number }) {
 
 export function onPageOverflow(
   source: WatchSource<{ page: number; total: number; page_size: number } | undefined>,
-  moveTo: (page: number) => void,
+  target: string | ((page: number) => void) = 'page',
 ) {
+  const router = useRouter();
   watch(source, result => {
     if (!result) return;
     const last = pageCount(result);
-    if (result.page > last) moveTo(last);
+    if (result.page <= last) return;
+    if (typeof target === 'function') return target(last);
+    void router.replace({ query: {
+      ...router.currentRoute.value.query, [target]: last > 1 ? String(last) : undefined,
+    } });
   });
 }
 

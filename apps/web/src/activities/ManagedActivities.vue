@@ -5,7 +5,8 @@ import { ApiError, createCommand, deleteActivityDraft, listManagedActivities, ty
 import { useRoute, useRouter } from 'vue-router';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { activityPrimaryStatus } from '@hongyan/ui/activityDisplay';
-import { pageCount, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onListReturn } from '@hongyan/ui/onPageReturn';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -21,7 +22,9 @@ const search = ref(term.value);
 watch(term, value => { search.value = value; });
 const sourceQuery = computed(() => ({ page: page.value > 1 ? page.value : undefined, managed_q: term.value || undefined }));
 function applySearch(q: string) {
-  return router.push({ path: '/managed', query: { q: q.trim() || undefined } });
+  const target = { path: '/managed', query: { q: q.trim() || undefined } };
+  if (router.resolve(target).fullPath === route.fullPath) return load(false);
+  return router.push(target);
 }
 const { data, loading, error, refresh: load } = usePageRead(() => [page.value, term.value], async signal => {
   const q = term.value;
@@ -30,6 +33,8 @@ const { data, loading, error, refresh: load } = usePageRead(() => [page.value, t
   });
   return { ...data.data, term: q };
 }, undefined, { keepPrevious: true });
+onListReturn(data);
+onPageOverflow(data);
 function openDelete(activity: Activity) {
   selected.value = activity;
   failure.value = feedback.value = '';
@@ -60,13 +65,7 @@ function refreshVisible() {
   if (!document.hidden) void load(false);
 }
 watch(data, (rows, _previous, cleanup) => {
-  if (!rows) return;
-  const lastPage = pageCount(rows);
-  if (page.value > lastPage) {
-    void router.replace({ query: { ...route.query, page: lastPage > 1 ? lastPage : undefined } });
-    return;
-  }
-  if (!rows.items.length) return;
+  if (!rows?.items.length) return;
   const evaluated = Date.parse(rows.items[0].state_evaluated_at ?? '');
   const next = rows.items.flatMap(item => {
     const bounds = activityBounds(item.schedule);
@@ -82,12 +81,18 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
 <template>
   <div class="reading-area">
     <div class="page-heading">
-      <h1>我的管理活动</h1>
+      <div class="page-title">
+        <h1>我的管理活动</h1>
+        <span v-if="data && !error" class="state-chip neutral">共 {{ data.total }} 项</span>
+      </div>
     </div>
-    <form class="page-actions" role="search" @submit.prevent="applySearch(search)">
-      <input v-model="search" type="search" aria-label="搜索管理活动" placeholder="活动名称或编号" maxlength="100" />
-      <button>搜索</button>
-      <button v-if="term" type="button" @click="applySearch('')">清除搜索</button>
+    <form class="page-actions managed-search" role="search" @submit.prevent="applySearch(search)">
+      <label class="search-field">
+        <UiIcon name="Search" />
+        <input v-model="search" type="search" aria-label="搜索管理活动" placeholder="活动名称或编号" maxlength="100" />
+      </label>
+      <button class="primary">搜索</button>
+      <button v-if="term" class="quiet" type="button" @click="applySearch('')">清除搜索</button>
     </form>
     <p v-if="feedback" role="status" class="notice">{{ feedback }}</p>
     <p v-if="loading && !data?.items.length" class="notice" role="status">正在读取活动…</p>
@@ -101,7 +106,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
         <div class="managed-info">
           <div class="meta-line">{{ a.activity_code }}</div>
           <div class="page-title">
-            <RouterLink class="row-title" :to="{ path: '/managed/' + a.id + (isUnpublishedDraft(a) ? '/edit' : ''), query: sourceQuery }">
+            <RouterLink :id="'managed-' + a.id" class="row-title" :to="{ path: '/managed/' + a.id + (isUnpublishedDraft(a) ? '/edit' : ''), query: sourceQuery }">
               {{ a.title }}<UiIcon name="ArrowRight" />
             </RouterLink>
             <span class="state-chip" :class="{ attention: a.has_pending_review }">{{
@@ -124,10 +129,11 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
           <button v-if="a.owner_account_id === props.profile.account_id" type="button" class="danger" @click="openDelete(a)">删除</button>
         </div>
         <div v-else class="page-actions">
-          <RouterLink class="button" :to="{ path: '/managed/' + a.id + '/incidents', query: sourceQuery }">
+          <RouterLink :id="'incidents-' + a.id" class="button" :to="{ path: '/managed/' + a.id + '/incidents', query: sourceQuery }">
             <UiIcon name="DocumentChecked" />异常登记
           </RouterLink>
           <RouterLink
+            :id="'roster-' + a.id"
             class="button"
             :to="{ path: '/managed/' + a.id + '/roster', query: sourceQuery }"
             ><UiIcon name="Tickets" />报名名单</RouterLink
@@ -147,6 +153,12 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
   </div>
 </template>
 <style scoped>
+.managed-search {
+  margin-bottom: var(--space-16);
+  gap: var(--space-8);
+}
+.managed-search .search-field { flex: 1; max-width: 26rem; }
+.managed-search .quiet { padding-inline: var(--space-8); }
 .managed-list {
   list-style: none;
   padding: 0;
@@ -154,14 +166,15 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
   border-top: 1px solid var(--line);
 }
 .managed-list li {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px 24px;
-  padding: 18px 2px;
+  gap: var(--space-12) var(--space-24);
+  padding: var(--space-16) 2px;
   border-bottom: 1px solid var(--line);
 }
+.managed-list li:focus-within { background: var(--surface); }
+.managed-info .meta-line > span { min-width: 0; overflow-wrap: anywhere; }
 .managed-info {
   display: grid;
   gap: 6px;
@@ -181,4 +194,9 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
 .row-title:hover { color: var(--brand); background: var(--brand-tint); }
 .row-title .ui-icon { width: 14px; }
 @media (max-width: 700px), (pointer: coarse) { .row-title { min-height: 44px; } }
+@media (max-width: 900px) {
+  .managed-list li { grid-template-columns: minmax(0, 1fr); }
+  .managed-list .page-actions { flex-wrap: nowrap; gap: var(--space-8); }
+  .managed-list .page-actions > * { flex: 1; padding-inline: var(--space-8); }
+}
 </style>

@@ -3,9 +3,10 @@ import { Injectable } from '@nestjs/common';
 import { studentId, type Actor, type SessionRequest } from './auth/session.guard.js';
 import { validRoleAt } from './auth/account-access.js';
 import { Database, json, stable, type Tx } from './database.js';
+import type { Activity } from './generated/prisma/client.js';
 import { BusinessError, denied, envelope, expired, invalid, invisible } from './http.js';
 import { publicActivityStatuses } from './activities/filters.js';
-import { includeView, managedScope, readWorkingActivity, staff, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
+import { managedScope, readWorkingActivity, staff, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
 
 export type Reauthorize = () => Promise<Actor>;
 export type Target =
@@ -112,41 +113,45 @@ export class Workflow {
       } else if (target) {
         const id = 'scopeActivityId' in target ? target.scopeActivityId : await targetActivityId(tx, target);
         // Enrollment, promotion and restoration compete for the same item capacity.
-        const [locked] = await tx.$queryRaw<{ id: string; published_revision: number | null; deleted_at: Date | null }[]>
-          `SELECT id, published_revision, deleted_at FROM activity WHERE id=${id}::uuid FOR UPDATE`;
+        const [locked] = await tx.$queryRaw<Activity[]>
+          `SELECT * FROM activity WHERE id=${id}::uuid FOR UPDATE`;
         if (!locked || (locked.deleted_at && access !== 'deleteDraft')) invisible();
         activityId = locked.id;
-        if ('reviewId' in target) {
-          row = await readWorkingActivity(tx, { id }, target.reviewId);
+        if ('reviewId' in target || 'activityId' in target) {
+          row = await readWorkingActivity(tx, { id }, 'reviewId' in target ? target.reviewId : undefined);
         } else if (!('scopeActivityId' in target)) {
-          const publishedOnly = 'registrationId' in target || 'requestId' in target || 'publishedActivityId' in target;
-          row = await tx.activity.findUnique({ where: { id }, include: publishedOnly ? {
-            ...includeView, revisions: { where: { revision: locked.published_revision ?? -1, revision_state: 'approved' } },
-            reviews: { take: 0 },
-          } : includeView }) ?? invisible();
+          // 报名与异常登记只使用锁定行和获批版本。等锁结束后另取快照，避免读到旧版本。
+          const revisions = locked.published_revision === null ? [] : await tx.activityRevision.findMany({
+            where: { activity_id: locked.id, revision: locked.published_revision, revision_state: 'approved' },
+          });
+          row = { ...locked, revisions, members: [], reviews: [] };
         }
       }
       if (access === 'tech' && !target)
         await tx.$queryRaw`SELECT id FROM account WHERE id=${account_id}::uuid FOR UPDATE`;
       const reauthorize: Reauthorize = async () => {
         const now = new Date();
-        const account = await tx.account.findFirst({
-          where: {
-            id: account_id,
-            active: true,
-            must_change_password: false,
-            sessions: { some: { id_hash: req.sessionHash, expires_at: { gt: now } } },
-          },
-          select: {
-            student: { select: { id: true } },
-            roles: { where: validRoleAt(now), select: { role: true } },
-          },
+        const currentAccount = {
+          id: account_id, active: true, must_change_password: false,
+          sessions: { some: { id_hash: req.sessionHash, expires_at: { gt: now } } },
+        };
+        // 锁后读取最新状态。同一条查询匹配角色和原会话，不能把已失效的会话拼上后授的角色。
+        const grants = await tx.roleGrant.findMany({
+          where: { account_id, ...validRoleAt(now), account: currentAccount },
+          select: { role: true },
         });
-        if (!account) expired();
-        const actor = { ...req.actor, roles: account.roles.map((r) => r.role) };
-        if (access === 'apply' && (studentId(actor) !== account.student?.id || !row?.published_revision || !publicActivityStatuses.includes(row.status)))
-          invisible();
-        if (access === 'self' && studentId(actor) !== account.student?.id) invisible();
+        const actor = { ...req.actor, roles: grants.map(r => r.role) };
+        const personal = access === 'apply' || access === 'self';
+        if (personal || !grants.length) {
+          // 本人操作还须核对档案。无角色时区分失效会话与有效但无权的账号。
+          const account = await tx.account.findFirst({
+            where: currentAccount,
+            select: { id: true, student: personal && { select: { id: true } } },
+          });
+          if (!account) expired();
+          if (personal && studentId(actor) !== account.student?.id) invisible();
+        }
+        if (access === 'apply' && (!row?.published_revision || !publicActivityStatuses.includes(row.status))) invisible();
         if (access === 'deleteDraft' && (!actor.roles.includes('organizer') || row?.members[0]?.account_id !== account_id))
           invisible();
         if (access === 'create' && !actor.roles.includes('organizer')) denied();

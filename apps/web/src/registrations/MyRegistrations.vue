@@ -7,7 +7,7 @@ import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
 import RegistrationAnswers from './RegistrationAnswers.vue';
 import RequestQueue from './RequestQueue.vue';
 import WithdrawRegistration from './WithdrawRegistration.vue';
-import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
@@ -38,6 +38,7 @@ const load = () => refresh(false);
 const lastList = shallowRef<typeof result.value>();
 watch(result, value => { if (value && !item.value) lastList.value = value; }, { flush: 'sync' });
 watch(error, value => { if (value) lastList.value = undefined; }, { flush: 'sync' });
+onPageOverflow(lastList);
 const displayed = computed(() => {
   if (result.value) return result.value.items;
   if (!lastList.value) return;

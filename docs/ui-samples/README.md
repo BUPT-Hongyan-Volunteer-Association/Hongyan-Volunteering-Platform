@@ -4,7 +4,7 @@
 
 ## 学生通知
 
-「校园读书角整理」的地点修订获批后，已录取学生从「通知」查看新旧地点、版本和发布时间。打开详情标记已读，点击「确认收到」写入回执，负责人可在「通知与回执」核对确认时间和待跟进名单。[学生收件箱](../../apps/web/src/notices/MyNotices.vue) · [负责人回执](../../apps/web/src/notices/ActivityNotices.vue)
+「校园读书角整理」的地点修订获批后，已录取学生从活动进入通知，核对新旧地点、版本和发布时间。可点「查看所有活动通知」回到全局收件箱。打开详情标记已读，点击「确认收到」写入回执，负责人可在「通知与回执」核对确认时间和待跟进名单。[学生收件箱](../../apps/web/src/notices/MyNotices.vue) · [负责人回执](../../apps/web/src/notices/ActivityNotices.vue)
 
 ![学生收件箱中的活动地点变更通知](notice-summary.png)
 

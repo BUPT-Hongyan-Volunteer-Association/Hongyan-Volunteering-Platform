@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { loseUploadResponse } from './page-environment.mjs';
 import { prepareHourPreviewFixture } from './hour-preview-fixture.mjs';
 
 export async function checkHourPages(page, web, db, sampleId, { pickOption, fits }) {
@@ -96,12 +97,8 @@ export async function checkHourPages(page, web, db, sampleId, { pickOption, fits
   await db.$executeRaw`ALTER TABLE hour_record RENAME TO test_only_unavailable_hour_record`;
   try {
     // The upload commits, but the organizer loses the response and reopens the form.
-    await page.route('**/organizer/activities/' + fixture.activityId + '/hour-imports', async (route) => {
-      const response = await route.fetch();
-      assert.equal(response.status(), 202);
-      await route.abort('failed');
-    }, { times: 1 });
-    await upload('修正时长表.xlsx', fixture.fixed);
+    await loseUploadResponse(page, '/api/v1/organizer/activities/' + fixture.activityId + '/hour-imports',
+      () => upload('修正时长表.xlsx', fixture.fixed));
     await page.locator('.hour-form [role="alert"]').waitFor();
     await button('收起上传表单').click();
     await button('修正后重传').click();

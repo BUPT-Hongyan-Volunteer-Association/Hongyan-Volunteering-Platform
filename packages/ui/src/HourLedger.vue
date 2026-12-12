@@ -6,14 +6,17 @@ import ActivityDateField from './ActivityDateField.vue';
 import ExportButton from './ExportButton.vue';
 import Pager from './Pager.vue';
 import { beijing } from './hourDisplay';
-import { pageNumber, usePageRead } from './usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
+import { onPageReturn } from './onPageReturn';
 import { useIdSelection } from './useSelection';
 
 const props = defineProps<{ scope: { type: 'my_hours' } | { type: 'activity_hours'; activity_id: string }
-  | { type: 'admin_student_hours'; student_id: string }; title: string; batchBase?: string; groupBase?: string }>();
+  | { type: 'admin_student_hours'; student_id: string }; title: string; batchBase?: string; groupBase?: string; exportsPaused?: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
 const route = useRoute(), router = useRouter();
 const size = 20;
+const activityId = computed(() => props.scope.type === 'activity_hours' ? props.scope.activity_id : '');
+const studentId = computed(() => props.scope.type === 'admin_student_hours' ? props.scope.student_id : '');
 const record = computed(() => typeof route.query.record === 'string' ? route.query.record : undefined);
 const source = computed(() => props.scope.type === 'my_hours' && typeof route.query.source_id === 'string' ? route.query.source_id : undefined);
 const sourceActivity = computed(() => source.value && typeof route.query.activity_id === 'string' ? route.query.activity_id : undefined);
@@ -25,26 +28,30 @@ const filters = computed(() => ({
 }));
 const exportInput = computed(() => ({ ...props.scope, ...filters.value }));
 const from = ref(''), to = ref(''), history = ref(false);
-watch(filters, (current) => {
-  from.value = current.from_date ?? ''; to.value = current.to_date ?? ''; history.value = current.include_history;
-}, { immediate: true });
+const datesChanged = computed(() => from.value !== (filters.value.from_date ?? '') || to.value !== (filters.value.to_date ?? ''));
+const historyChanged = computed(() => history.value !== filters.value.include_history);
 function applyFilters() {
-  return router.replace({ query: { ...route.query, from_date: from.value || undefined, to_date: to.value || undefined,
-    include_history: history.value ? 'true' : undefined, hour_page: undefined } });
+  const query = { ...route.query, from_date: from.value || undefined, to_date: to.value || undefined,
+    include_history: history.value ? 'true' : undefined, hour_page: undefined };
+  if (router.resolve({ query }).fullPath === route.fullPath) return refresh(false);
+  return router.replace({ query });
 }
 function goPage(next: number) {
   void router.push({ query: { ...route.query, hour_page: String(next) } });
 }
 const { data, error, loading, refresh, clear } = usePageRead(
-  () => [props.scope, page.value, filters.value, record.value, source.value, sourceActivity.value], async (signal) => {
+  () => [activityId.value, studentId.value, page.value, filters.value, record.value, source.value, sourceActivity.value], async (signal) => {
     const query = { ...filters.value, record_id: record.value, page: record.value ? 1 : page.value, page_size: size };
     const scope = props.scope;
     const options = { query, signal, throwOnError: true as const };
     if (scope.type === 'my_hours') return (await listMyHours({ ...options, query: { ...query, source_id: source.value, activity_id: sourceActivity.value } })).data.data;
     if (scope.type === 'activity_hours') return (await listActivityHours({ path: { id: scope.activity_id }, ...options })).data.data;
     return (await listStudentHours({ path: { id: scope.student_id }, ...options })).data.data;
-  }, () => emit('denied'),
+  }, () => { clearSelection(); emit('denied'); },
 );
+onPageOverflow(data, 'hour_page');
+onPageReturn(() => { void refresh(false); });
+const exportsBlocked = computed(() => props.exportsPaused || loading.value || !data.value || datesChanged.value);
 const {
   selected,
   pageIds: pageStudents,
@@ -55,7 +62,7 @@ const {
 } = useIdSelection(() => (data.value?.items ?? []).map((row) => row.student_id));
 const summaryExportInput = computed(() => ({
   type: 'activity_hours' as const,
-  activity_id: props.scope.type === 'activity_hours' ? props.scope.activity_id : '',
+  activity_id: activityId.value,
   from_date: filters.value.from_date,
   to_date: filters.value.to_date,
   student_ids: [...selected.value],
@@ -65,9 +72,17 @@ watch(
     () => filters.value.from_date,
     () => filters.value.to_date,
     () => filters.value.include_history,
-    () => props.scope.type === 'activity_hours' ? props.scope.activity_id : '',
+    activityId,
+    studentId,
+    () => props.scope.type,
   ],
-  clearSelection,
+  ([start, end, includeHistory]) => {
+    from.value = start ?? '';
+    to.value = end ?? '';
+    history.value = includeHistory;
+    clearSelection();
+  },
+  { immediate: true },
 );
 const statuses: Record<HourRecord['status'], string> = { current: '有效', superseded: '已更正', voided: '已撤销' };
 defineExpose({ refresh, clear });
@@ -91,6 +106,7 @@ defineExpose({ refresh, clear });
       <label><input type="checkbox" v-model="history" />包含更正与撤销历史</label>
       <button type="submit" class="primary">查询时长</button>
     </form>
+    <p v-if="datesChanged || historyChanged" role="status">筛选条件已修改，请先查询时长再导出{{ datesChanged ? '' : '明细' }}</p>
     <p v-if="error" role="alert">{{ error }} <button @click="refresh()">重读台账</button></p>
     <p v-else-if="loading && !data" role="status">正在读取台账…</p>
     <div v-if="data || loading" class="ledger-summary">
@@ -102,20 +118,20 @@ defineExpose({ refresh, clear });
         <span class="meta-line">已选 {{ selected.size }} 名学生</span>
         <ExportButton
           :input="exportInput"
-          :disabled="loading || !data"
+          :disabled="exportsBlocked || historyChanged"
           create-label="导出全部明细"
           download-label="下载全部明细"
-          @recheck="refresh(false)"
+          @recheck="refresh()"
         />
         <ExportButton
           :input="summaryExportInput"
-          :disabled="loading || !data || !selected.size"
+          :disabled="exportsBlocked || !selected.size"
           create-label="导出所选学生汇总"
           download-label="下载所选学生汇总"
-          @recheck="refresh(false)"
+          @recheck="refresh()"
         />
       </template>
-      <ExportButton v-else-if="!record && !source" :input="exportInput" :disabled="loading || !data" @recheck="refresh(false)" />
+      <ExportButton v-else-if="!record && !source" :input="exportInput" :disabled="exportsBlocked || historyChanged" @recheck="refresh()" />
     </div>
     <template v-if="data">
       <p v-if="!data.items.length">当前条件下没有时长记录</p>

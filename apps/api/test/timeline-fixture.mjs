@@ -1,99 +1,78 @@
+import { randomUUID } from 'node:crypto';
+import { demoActivities } from '../scripts/demo-scenarios.mjs';
+
 const day = 86_400_000;
 
 export const atTime = (date, time) => date + 'T' + time + ':00+08:00';
 
-/**
- * 独立编号前缀与独立日期窗口的日程数据集：同日同时段、按编号升序，正好 `count` 项。
- * `extra` 追加显式编码与安排的尾项（跨午夜分段、结果集移入项等），编码须排在 `count` 项之后。
- * 一次写入活动、版本与负责人，深分页的 1001 项也能在数秒内就绪。
- */
+export function dailySchedule(date, start = '10:00') {
+  return { schedule_type: 'continuous', starts_at: atTime(date, start), ends_at: atTime(date, '12:00') };
+}
+
+export function threeSlotSchedule(before, anchor) {
+  return {
+    schedule_type: 'custom',
+    duration_start_date: before,
+    duration_end_date: anchor,
+    slots: [
+      { starts_at: atTime(before, '09:15'), ends_at: atTime(before, '11:30') },
+      { starts_at: atTime(anchor, '09:30'), ends_at: atTime(anchor, '10:45') },
+      { starts_at: atTime(anchor, '14:15'), ends_at: atTime(anchor, '15:45') },
+    ],
+  };
+}
+
+const firstRevision = (db, activity_code) => db.activityRevision.findFirstOrThrow({
+  where: { activity: { activity_code }, revision: 1 },
+  select: { activity_id: true, content: true },
+});
+
+// 预先分配活动 ID，按表批量写入，确保负责人和版本指向同一项活动。
+export async function publishSchedules(db, ownerUsername, entries) {
+  const { content } = await firstRevision(db, demoActivities.open.code);
+  const owner = await db.account.findUniqueOrThrow({ where: { username: ownerUsername }, select: { id: true } });
+  const rows = entries.map(({ code, title, schedule, ownerId = owner.id }) =>
+    ({ id: randomUUID(), code, title, schedule, ownerId }));
+  await db.$transaction([
+    db.activity.createMany({ data: rows.map(({ id, code }) => ({
+      id, activity_code: code, status: 'published', working_revision: 1, published_revision: 1,
+    })) }),
+    db.activityRevision.createMany({ data: rows.map(({ id, ownerId, title, schedule }) => ({
+      activity_id: id, revision: 1, revision_state: 'approved', approved_at: new Date(),
+      created_by: ownerId, content: { ...content, title, schedule },
+    })) }),
+    db.activityMember.createMany({ data: rows.map(({ id, ownerId }) => ({
+      activity_id: id, account_id: ownerId, member_role: 'owner',
+    })) }),
+  ]);
+}
+
+function numberedEntries(codePrefix, titlePrefix, date, count) {
+  const width = String(count).length;
+  const schedule = dailySchedule(date);
+  return Array.from({ length: count }, (_, i) => {
+    const number = String(i + 1).padStart(width, '0');
+    return { code: codePrefix + number, title: titlePrefix + ' ' + number, schedule };
+  });
+}
+
 export async function createScheduleDataset(
   db,
   { codePrefix, titlePrefix, date, count, ownerUsername = '0000000003', extra = [] },
 ) {
-  const source = await db.activity.findUniqueOrThrow({ where: { activity_code: 'P2026-0001' } });
-  const template = (
-    await db.activityRevision.findFirstOrThrow({
-      where: { activity_id: source.id, revision: 1 },
-    })
-  ).content;
-  const owner = await db.account.findUniqueOrThrow({ where: { username: ownerUsername } });
-  const width = String(count).length;
-  const codes = Array.from(
-    { length: count },
-    (_, index) => codePrefix + String(index + 1).padStart(width, '0'),
-  );
-  const schedule = {
-    schedule_type: 'continuous',
-    starts_at: atTime(date, '10:00'),
-    ends_at: atTime(date, '12:00'),
-  };
-  const entries = [
-    ...codes.map((code) => ({
-      code,
-      title: titlePrefix + ' ' + code.slice(codePrefix.length),
-      schedule,
-    })),
-    ...extra,
-  ];
-  await db.activity.createMany({
-    data: entries.map((entry) => ({
-      activity_code: entry.code,
-      status: 'published',
-      working_revision: 1,
-      published_revision: 1,
-    })),
-  });
-  const rows = await db.activity.findMany({
-    where: { activity_code: { in: entries.map((entry) => entry.code) } },
-    select: { id: true, activity_code: true },
-  });
-  const ids = new Map(rows.map((row) => [row.activity_code, row.id]));
-  await db.activityRevision.createMany({
-    data: entries.map((entry) => ({
-      activity_id: ids.get(entry.code),
-      revision: 1,
-      revision_state: 'approved',
-      approved_at: new Date(),
-      created_by: owner.id,
-      content: { ...template, title: entry.title, schedule: entry.schedule },
-    })),
-  });
-  await db.activityMember.createMany({
-    data: rows.map((row) => ({
-      activity_id: row.id,
-      account_id: owner.id,
-      member_role: 'owner',
-    })),
-  });
-  return { codes };
+  const entries = numberedEntries(codePrefix, titlePrefix, date, count);
+  await publishSchedules(db, ownerUsername, [...entries, ...extra]);
+  return { codes: entries.map(entry => entry.code) };
 }
 
-/** 把一项活动挪到窗口外的某日同时段：只改这一项的获批版本，其余项与 `total` 由服务端跟随。 */
-export async function moveActivityTo(
-  db,
-  { activityCode, date, startsAt = '10:00', endsAt = '12:00' },
-) {
-  const activity = await db.activity.findUniqueOrThrow({ where: { activity_code: activityCode } });
-  const revision = await db.activityRevision.findFirstOrThrow({
-    where: { activity_id: activity.id, revision: 1 },
-  });
+export async function updateScheduleActivity(db, code, changes) {
+  const { activity_id, content } = await firstRevision(db, code);
   return db.activityRevision.update({
-    where: { activity_id_revision: { activity_id: activity.id, revision: 1 } },
-    data: {
-      content: {
-        ...revision.content,
-        schedule: {
-          schedule_type: 'continuous',
-          starts_at: atTime(date, startsAt),
-          ends_at: atTime(date, endsAt),
-        },
-      },
-    },
+    where: { activity_id_revision: { activity_id, revision: 1 } },
+    data: { content: { ...content, ...changes } },
   });
 }
 
-/** 报名关系预置：直接写关系表，绕开尚未合入的真实报名入口。 */
 export async function presetRegistration(db, { activityCode, studentNo, status }) {
   const student = await db.student.findUniqueOrThrow({ where: { student_no: studentNo } });
   const activity = await db.activity.findUniqueOrThrow({ where: { activity_code: activityCode } });
@@ -104,36 +83,14 @@ export async function presetRegistration(db, { activityCode, studentNo, status }
   });
 }
 
-/** 交接预置：把负责人关系挂到单项活动上，或把它摘掉。 */
-export async function setActivityOwner(db, { activityCode, username, attached = true }) {
-  const account = await db.account.findUniqueOrThrow({ where: { username } });
-  const activity = await db.activity.findUniqueOrThrow({ where: { activity_code: activityCode } });
-  const key = { activity_id_account_id: { activity_id: activity.id, account_id: account.id } };
-  if (!attached)
-    return db.activityMember.deleteMany({
-      where: { activity_id: activity.id, account_id: account.id },
-    });
-  return db.activityMember.upsert({
-    where: key,
-    update: {},
-    create: { activity_id: activity.id, account_id: account.id, member_role: 'owner' },
-  });
-}
-
 /**
  * 独立库里的日程演示数据：一项当天正在进行的活动、一项跨两天共三段的多时段活动，
  * 以及 41 项分页演示数据（`TL-9201`–`TL-9241`，第 21 项归首位负责人）。
  * 日期按运行时刻推导，页面回归直接从返回值取窗口，不再依赖写死的示例日期。
  */
 export async function createScheduleDemo(db) {
-  const first = await db.activity.findUniqueOrThrow({ where: { activity_code: 'P2026-0001' } });
-  const template = (
-    await db.activityRevision.findFirstOrThrow({
-      where: { activity_id: first.id, revision: 1 },
-    })
-  ).content;
   // 由另一位负责人管理，避免改变首位负责人的管理列表分页预期。
-  const owner = await db.account.findUniqueOrThrow({ where: { username: '0000000003' } });
+  const owner = await db.account.findUniqueOrThrow({ where: { username: '0000000003' }, select: { id: true, display_name: true } });
   const beijing = new Date(Date.now() + 8 * 3600_000);
   const dateAt = (offset) =>
     new Date(beijing.getTime() + offset * day).toISOString().slice(0, 10);
@@ -142,49 +99,19 @@ export async function createScheduleDemo(db) {
   const anchorOffset = toWednesday < 3 ? toWednesday + 7 : toWednesday;
   const anchor = dateAt(anchorOffset);
   const before = dateAt(anchorOffset - 1);
-  const at = (date, time) => date + 'T' + time + ':00+08:00';
-  const create = (code, title, schedule, ownerId = owner.id) =>
-    db.activity.create({
-      data: {
-        activity_code: code,
-        status: 'published',
-        working_revision: 1,
-        published_revision: 1,
-        members: { create: { account_id: ownerId, member_role: 'owner' } },
-        revisions: {
-          create: {
-            revision: 1,
-            revision_state: 'approved',
-            approved_at: new Date(),
-            created_by: ownerId,
-            content: { ...template, title, schedule },
-          },
-        },
-      },
-    });
-  await create('TL-9001', '校园服务丙', {
-    schedule_type: 'custom',
-    duration_start_date: before,
-    duration_end_date: anchor,
-    slots: [
-      { starts_at: at(before, '09:15'), ends_at: at(before, '11:30') },
-      { starts_at: at(anchor, '09:30'), ends_at: at(anchor, '10:45') },
-      { starts_at: at(anchor, '14:15'), ends_at: at(anchor, '15:45') },
-    ],
-  });
-  await create('TL-9002', '正在进行演示', {
-    schedule_type: 'continuous',
-    starts_at: new Date(Date.now() - 3600_000).toISOString(),
-    ends_at: new Date(Date.now() + 3600_000).toISOString(),
-  });
-  // 第 21 项是乙负责人唯一的分页样例，目标在第 2 页，后面还有第 3 页。
-  const other = await db.account.findUniqueOrThrow({ where: { username: '0000000004' } });
   const paged = dateAt(anchorOffset + 35);
-  const schedule = { schedule_type: 'continuous', starts_at: at(paged, '10:00'), ends_at: at(paged, '12:00') };
-  for (let index = 1; index <= 41; index++) {
-    const number = String(index).padStart(2, '0');
-    await create('TL-92' + number, '分页演示 ' + number, schedule, index === 21 ? owner.id : other.id);
-  }
+  const entries = numberedEntries('TL-92', '分页演示', paged, 41);
+  // 第 21 项是乙负责人唯一的分页样例，目标在第 2 页，后面还有第 3 页。
+  entries[20].ownerId = owner.id;
+  await publishSchedules(db, '0000000004', [
+    { code: 'TL-9001', title: '校园服务丙', ownerId: owner.id, schedule: threeSlotSchedule(before, anchor) },
+    { code: 'TL-9002', title: '正在进行演示', ownerId: owner.id, schedule: {
+      schedule_type: 'continuous',
+      starts_at: new Date(Date.now() - 3600_000).toISOString(),
+      ends_at: new Date(Date.now() + 3600_000).toISOString(),
+    } },
+    ...entries,
+  ]);
   return { anchor, before, paged, pagedOwner: owner };
 }
 
@@ -194,13 +121,8 @@ export async function createScheduleDemo(db) {
  * 两版挂在同一项活动上，驳回与批准各能观察到一版。
  */
 export async function createWeeklyRevisionPair(db, { activityCode, title, date, ownerUsername }) {
-  const source = await db.activity.findUniqueOrThrow({ where: { activity_code: 'P2026-0001' } });
-  const template = (
-    await db.activityRevision.findFirstOrThrow({
-      where: { activity_id: source.id, revision: 1 },
-    })
-  ).content;
-  const owner = await db.account.findUniqueOrThrow({ where: { username: ownerUsername } });
+  const { content: template } = await firstRevision(db, demoActivities.open.code);
+  const owner = await db.account.findUniqueOrThrow({ where: { username: ownerUsername }, select: { id: true } });
   // 审核的是本场周活动，报名窗口随测试锚点移动。
   const previousDay = new Date(Date.parse(date) - day).toISOString().slice(0, 10);
   const content = { ...template, title, registration_opens_at: atTime(previousDay, '09:00'),
@@ -221,7 +143,7 @@ export async function createWeeklyRevisionPair(db, { activityCode, title, date, 
   };
   const pending = {
     ...approved,
-    duration_end_date: new Date(Date.parse(date) + 86400000).toISOString().slice(0, 10),
+    duration_end_date: new Date(Date.parse(date) + day).toISOString().slice(0, 10),
     excluded_dates: [date],
     additional_slots: [{ starts_at: atTime(date, '16:15'), ends_at: atTime(date, '17:15') }],
   };
@@ -254,6 +176,6 @@ export async function createWeeklyRevisionPair(db, { activityCode, title, date, 
   await db.activityReview.create({
     data: { activity_id: activity.id, revision: 2, previous_revision: 1, submitted_by: owner.id },
   });
-  return { activity, approved, pending };
+  return { activity, pending, owner };
 }
 

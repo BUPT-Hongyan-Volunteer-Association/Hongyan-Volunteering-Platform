@@ -9,7 +9,7 @@ import type { HourCorrectionGroup } from '../generated/prisma/client.js';
 import { audit } from '../audit.js';
 import { approvedCoverage, dateText, indexHistory, lockLedger, projectWarnings, readHistory, recordKey, tenths,
   versionConflict, type Projection } from './ledger-data.js';
-import { beijingDay, hours } from './values.js';
+import { beijingDay, hours, validScheduleRevision } from './values.js';
 import { approvedOrigin, hourRecordInclude, hourRecordViews } from './read-ledger.js';
 import { acceptWarnings, warningSnapshot } from './warnings.js';
 import { enqueueHourNotices } from './events.js';
@@ -49,9 +49,21 @@ async function checkGroup(tx: Tx, items: HourRekeyItem[], now: Date, creating: b
   const keys = items.flatMap((item) => [item.source_record, targetKey(item)]);
   await lockLedger(tx, keys);
   await reauthorize();
+  const versions = items.flatMap(({ source_record, target_activity_id, target_schedule_revision }, index) => {
+    if (!validScheduleRevision(source_record.origin_schedule_revision)) versionConflict();
+    if (!validScheduleRevision(target_schedule_revision)) {
+      if (!creating) versionConflict();
+      invalid('items.' + index + '.target_schedule_revision', '目标活动没有对应的获批安排');
+    }
+    return [
+      { activity_id: source_record.activity_id, revision: source_record.origin_schedule_revision },
+      { activity_id: target_activity_id, revision: target_schedule_revision },
+    ];
+  });
   const { existing, daily } = indexHistory(await readHistory(tx, keys));
   const revisions = await tx.activityRevision.findMany({
-    where: { activity_id: { in: activityIds(items) }, revision_state: 'approved' },
+    where: { revision_state: 'approved', OR: versions },
+    select: { activity_id: true, revision: true, revision_state: true, content: true },
   });
   const coverages = new Map(activityIds(items).map((id) =>
     [id, approvedCoverage(revisions.filter((row) => row.activity_id === id))]));
@@ -199,7 +211,7 @@ export async function reviewGroup(tx: Tx, id: string, input: HourReviewDecision,
       });
     }
     await enqueueHourNotices(tx, 'hours_result', id, actor.account_id, [...recipients.values()].map(({ lines, ...recipient }) => ({
-      ...recipient, title: '时长错帐修复结果', body: lines.length > 20
+      ...recipient, title: '时长错账修复结果', body: lines.length > 20
         ? '你的 ' + lines.length + ' 条时长变更已生效，请查看我的时长' : lines.join('\n'),
     })));
   }

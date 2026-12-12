@@ -11,7 +11,7 @@ import { Database } from '../dist/database.js';
 import { StudentImportService } from '../dist/students/import.service.js';
 import { WorkbookCpu } from '../dist/jobs/workbook-cpu.js';
 import { validate } from '../dist/validation.js';
-import { prepareTestDatabase } from './prepare-test-database.mjs';
+import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
 
 const template = readFileSync(
@@ -362,12 +362,14 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       );
       assert.equal(tampered.status, 409);
       assert.equal(tampered.code, 'conflict');
+      const key = randomUUID();
+      const commit = () => teacher.write('POST', '/admin/student-imports/' + batch.id + '/commit', commitBody(batch), key);
+      const blocked = await revokeWhileBlocked(db, (await teacher.request('/me')).data.account_id, 'reviewer',
+        tx => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('student-import:0000000203', 0))`, commit);
+      assert.equal(blocked.status, 403);
+      assert.equal((await waitImport(teacher, batch.id)).status, 'ready');
       assert.equal(await db.student.count({ where: { student_no: '0000000203' } }), 0);
-      const ok = await teacher.write(
-        'POST',
-        '/admin/student-imports/' + batch.id + '/commit',
-        commitBody(batch),
-      );
+      const ok = await commit();
       assert.equal(ok.status, 200);
       assert.equal(ok.data.status, 'committed');
     });
@@ -486,21 +488,16 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal(failed.status, 'failed');
       assert.equal(failed.error_message, '系统处理失败');
       const key = randomUUID();
-      const retried = await teacher.write(
-        'POST',
-        '/admin/student-imports/' + batch.id + '/retry',
-        { expected_version: failed.version },
-        key,
-      );
+      const retry = () => teacher.write('POST', '/admin/student-imports/' + batch.id + '/retry',
+        { expected_version: failed.version }, key);
+      const blocked = await revokeWhileBlocked(db, (await teacher.request('/me')).data.account_id, 'reviewer',
+        tx => tx.$executeRaw`SELECT id FROM student_import_batch WHERE id = ${batch.id}::uuid FOR UPDATE`, retry);
+      assert.equal(blocked.status, 403);
+      assert.equal((await waitImport(teacher, batch.id)).status, 'failed');
+      const retried = await retry();
       assert.equal(retried.status, 202);
       assert.equal(retried.data.status, 'validating');
-      const replay = await teacher.write(
-        'POST',
-        '/admin/student-imports/' + batch.id + '/retry',
-        { expected_version: failed.version },
-        key,
-      );
-      assert.deepEqual(replay, retried);
+      assert.deepEqual(await retry(), retried);
       const ready = await waitImport(teacher, batch.id);
       assert.equal(ready.status, 'ready');
       assert.equal(ready.error_count, 0);

@@ -279,9 +279,9 @@ export class RegistrationController {
       req,
       { registrationId: id },
       'workspace',
-      async (tx, activity) => {
+      async (tx, activity, _actor, reauthorize) => {
         const { expected_version, ...decision } = validate<RegistrationDecision>('registration_decision', body);
-        const result = await decideBatch(tx, activity!, req.actor.account_id, {
+        const result = await decideBatch(tx, activity!, reauthorize, {
           ...decision, items: [{ registration_id: id, expected_version }],
         });
         return result[0];
@@ -293,8 +293,8 @@ export class RegistrationController {
   @Post('organizer/activities/:id/registration-decisions') @HttpCode(200)
   bulk(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string,
        @Body() body: unknown, @Query('scope') scope?: string) {
-    return this.workflow.run(req, { publishedActivityId: id }, 'workspace', async (tx, activity, actor) => {
-      const items = await decideBatch(tx, activity!, actor.account_id, validate<BulkRegistrationDecision>('bulk_registration_decision', body));
+    return this.workflow.run(req, { publishedActivityId: id }, 'workspace', async (tx, activity, _actor, reauthorize) => {
+      const items = await decideBatch(tx, activity!, reauthorize, validate<BulkRegistrationDecision>('bulk_registration_decision', body));
       const accepted_count = await tx.registration.count({ where: { activity_id: id, status: 'accepted' } });
       return { items, affected_count: items.length, accepted_count };
     }, scope);

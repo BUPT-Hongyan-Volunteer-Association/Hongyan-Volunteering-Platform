@@ -7,6 +7,11 @@ export { localDate as beijingDay } from '@hongyan/contracts/activity';
 type Raw = HourInputRow['service_date'];
 const dayMs = 86400000;
 
+// 冻结的预览明细与修复组来自 JSON，版本须能精确对应 PostgreSQL 的正整数列。
+export function validScheduleRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 2147483647;
+}
+
 function scaledInteger(raw: Raw, scale: number, maxDigits: number) {
   if (raw?.type !== 'number') return null;
   const parts = /^\+?(\d*)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(raw.value);

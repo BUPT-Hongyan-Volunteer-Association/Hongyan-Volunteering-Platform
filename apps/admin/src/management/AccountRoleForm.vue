@@ -38,7 +38,8 @@ async function discard() {
   const opener = editing.value === 'remove' ? removeButton : grantButton;
   editing.value = undefined;
   await nextTick();
-  opener.value?.focus();
+  // WebKit 关闭确认框后需要先确认新挂载的按钮已参与布局。
+  if (opener.value?.getClientRects().length) opener.value.focus();
 }
 
 async function submit() {

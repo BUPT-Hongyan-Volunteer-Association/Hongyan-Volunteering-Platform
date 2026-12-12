@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { issueSession, SessionService } from '../dist/auth/session.service.js';
+import { Workflow } from '../dist/workflow.js';
 import { browser } from './api-client.mjs';
+import { changeWhileBlocked } from './prepare-test-database.mjs';
 import { withFlowAccounts } from './flow-accounts-fixture.mjs';
 
 async function raceAdminChanges(base, changes) {
@@ -39,6 +41,50 @@ async function raceAdminChanges(base, changes) {
 test('账号凭证、角色授权与启停', t => withFlowAccounts(t, async ({
   db, base, student, owner, other, teacher, sample, staffPassword, adminPassword, ownerPassword,
 }) => {
+  await t.test('读取身份期间旧会话失效，后授的角色不能用于旧请求或在途草稿', async t => {
+    const { account_id } = (await student.request('/me')).data;
+    const { data, value } = issueSession(account_id);
+    await db.httpSession.create({ data });
+    const Cookie = 'volunteer_session=' + value;
+    const read = () => student.raw('/me', { headers: { Cookie } });
+    const key = randomUUID(), reached = Promise.withResolvers(), resume = Promise.withResolvers();
+    // 让写请求先通过真实守卫，仅在进入业务事务前暂停，原方法仍完整执行。
+    const run = Workflow.prototype.run;
+    t.mock.method(Workflow.prototype, 'run', async function (req, ...args) {
+      if (req.get('Idempotency-Key') === key) {
+        reached.resolve(true);
+        await resume.promise;
+      }
+      return run.call(this, req, ...args);
+    });
+    const total = await db.activity.count();
+    const write = student.raw('/organizer/activities', {
+      method: 'POST', body: JSON.stringify(sample.revisions[0].content),
+      headers: { Cookie, 'Content-Type': 'application/json', 'Idempotency-Key': key, 'X-CSRF-Token': data.csrf_token },
+    });
+    try {
+      assert.ok(await Promise.race([reached.promise, write.then(() => false)]), '写请求未进入业务事务');
+      const { pending } = await changeWhileBlocked(db,
+        tx => tx.$executeRaw`LOCK TABLE role_grant IN ACCESS EXCLUSIVE MODE`,
+        () => { resume.resolve(); return Promise.all([read(), write]); },
+        async tx => {
+          await tx.httpSession.delete({ where: { id_hash: data.id_hash } });
+          await tx.roleGrant.create({ data: { account_id, role: 'organizer' } });
+        }, 2);
+      const [old, draft] = await pending;
+      assert.equal(old.status, 200);
+      assert.deepEqual((await old.json()).data.roles, ['student']);
+      assert.equal(draft.status, 401);
+      assert.equal(await db.activity.count(), total);
+      assert.equal(await db.commandReceipt.count({ where: { account_id, key } }), 0);
+      assert.equal((await read()).status, 401);
+      assert.ok((await student.request('/me')).data.roles.includes('organizer'));
+    } finally {
+      resume.resolve();
+      await write;
+      await db.roleGrant.deleteMany({ where: { account_id, role: 'organizer' } });
+    }
+  });
   await t.test('过期会话立即无效，登录仅清当前窗口，后台删除超期记录', async () => {
     const expires_at = new Date(Date.now() - 10000);
     const account = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });

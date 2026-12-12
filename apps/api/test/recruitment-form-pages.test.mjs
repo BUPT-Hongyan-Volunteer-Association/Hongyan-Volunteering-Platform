@@ -117,8 +117,11 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
       await visible(button(owner,'按答卷筛选'));
     } finally { await editor.close(); }
     await student.goto(web);
+    await visible(student.locator('.activity-list li').filter({ hasText: title }).getByText('录取名额 4 人次', { exact: true }));
     await link(student,title).click();
     await visible(student.getByText('请携带学生证'));
+    assert.deepEqual(await student.locator('dt').filter({ hasText: /^(录取|候补)名额$/ }).locator('+ dd').allTextContents(),
+      ['4 人次', '4 人次']);
     await visible(student.getByText('提前十分钟集合'));
     const signup = student.locator('form.signup');
     await signup.getByRole('checkbox',{name:/讲解岗/}).check();
@@ -145,6 +148,9 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
     await visible(student.getByText('已提交本版问卷，补报时共用这份答卷'));
     await button(student,'申请报名').click();
     await visible(owner.getByText('共 3 人次、1 人',{exact:false}));
+    await owner.getByLabel('选择本页').check();
+    await visible(owner.getByText('已选 3 项（1 人）', { exact: true }));
+    await owner.getByLabel('选择本页').uncheck();
     const studentCount = await db.questionnaireResponse.count({where:{activity_id:activityId}});
     assert.equal(studentCount,1);
     await button(owner,'按答卷筛选').click();
@@ -239,7 +245,12 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
     await button(owner,'保存草稿').click();
     await visible(owner.getByText('草稿已保存',{exact:true}));
     await approve(['仅限周日']);
+    await helper.route('**/api/v1/activities/' + activityId, route => route.abort('failed'), { times: 1 });
     await button(helper,'申请报名').click();
+    await visible(button(helper, '重新读取详情'));
+    assert.ok(await button(helper, '申请报名').isDisabled(), '版本冲突后重新读取失败，不能继续提交旧版问卷');
+    assert.equal(await other.getByRole('textbox',{name:'备注'}).inputValue(), '保留这段内容');
+    await button(helper, '重新读取详情').click();
     await visible(other.getByText('报名项目和问卷已更新，请重新选择变更的项目并复核答案'));
     assert.equal(await other.getByRole('checkbox', {name:/咨询岗/}).isChecked(), false);
     assert.equal(await other.getByRole('checkbox', {name:/讲解岗/}).isChecked(), true);

@@ -55,7 +55,7 @@ const choices = computed(() =>
   vertical-align: middle;
 }
 .platform-select .el-select__wrapper {
-  min-height: var(--control-height);
+  min-height: var(--select-height, var(--control-height));
 }
 .platform-select .el-select__wrapper.is-focused {
   outline: 2px solid var(--brand);

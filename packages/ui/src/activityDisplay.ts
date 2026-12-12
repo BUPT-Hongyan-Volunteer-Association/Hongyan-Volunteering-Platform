@@ -14,6 +14,10 @@ export const phaseLabels = {
   closed: '已截止',
   unavailable: '不适用',
 };
+// 多岗或多时段可由同一人报名，合计名额按报名项计算。
+export const capacityUnit = (activity: { registration_mode?: string }) =>
+  activity.registration_mode === 'batch' ? '人次' : '人';
+
 export function activityPrimaryStatus(activity: {
   status: keyof typeof statusLabels;
   is_ongoing?: boolean;

@@ -5,7 +5,7 @@ defineEmits<{ logout: [] }>();
 </script>
 <template>
   <div class="identity">
-    <span class="identity-name"><UiIcon name="User" />{{ name }}</span>
+    <span class="identity-name"><UiIcon name="User" /><span :title="name">{{ name }}</span></span>
     <button
       class="icon-button logout"
       type="button"

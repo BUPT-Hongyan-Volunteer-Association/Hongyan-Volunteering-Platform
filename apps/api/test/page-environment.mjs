@@ -78,6 +78,27 @@ export async function signIn(browser, origin, username, password, width,
   return page;
 }
 
+// WebKit 的 route.fetch() 会丢失 multipart 文件内容。让浏览器原样上传，只丢弃首次受理响应。
+export async function loseUploadResponse(page, path, upload) {
+  await page.evaluate(path => {
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (new URL(response.url).pathname === path) {
+        window.fetch = original;
+        if (response.status === 202) throw new TypeError('上传响应丢失');
+      }
+      return response;
+    };
+  }, path);
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === path),
+    upload(),
+  ]);
+  assert.equal(response.status(), 202);
+  return response.request();
+}
+
 // Hold one real API response until the newer route has finished rendering.
 export async function holdResponse(page, pattern, overrides = {}) {
   const received = Promise.withResolvers(),
@@ -129,7 +150,7 @@ export async function fits(page) {
   assert.deepEqual(underlined, [], page.url());
 }
 
-export async function withPages(t, run, roles = ['student', 'owner', 'joined', 'helper', 'teacher', 'tech']) {
+export async function withPages(t, run, roles = ['student', 'owner', 'joined', 'helper', 'teacher']) {
   const password = 'T1' + randomUUID();
   const adminPassword = 'A2' + randomUUID();
   await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: password, DEMO_ADMIN_PASSWORD: adminPassword });
@@ -162,8 +183,12 @@ export async function withPages(t, run, roles = ['student', 'owner', 'joined', '
       joined: [web, '0000000003', password, 1440], helper: [web, '0000000004', password, 390],
       teacher: [admin, 'demo.teacher', password, 1440], tech: [admin, 'demo.admin', adminPassword, 1440],
     };
+    // Each login owns a context. Finish in-flight logins before closing the browser on failure.
     const pages = {};
-    for (const role of roles) pages[role] = await signIn(browser, ...accounts[role]);
+    const logins = await Promise.allSettled(roles.map(async role => {
+      pages[role] = await signIn(browser, ...accounts[role]);
+    }));
+    for (const login of logins) if (login.status === 'rejected') throw login.reason;
     const db = api.get(Database);
     const first = await db.activity.findUniqueOrThrow({ where: { activity_code: demoActivities.open.code } });
     const firstStart = (
@@ -172,7 +197,6 @@ export async function withPages(t, run, roles = ['student', 'owner', 'joined', '
       })
     ).content.schedule.starts_at;
     const firstDate = new Date(Date.parse(firstStart) + 8 * 3600_000).toISOString().slice(0, 10);
-
 
     await run({ password, adminPassword, web, admin, api, browser, ...pages, db, first, firstDate });
   } finally {

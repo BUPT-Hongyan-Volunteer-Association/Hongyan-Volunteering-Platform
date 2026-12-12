@@ -11,7 +11,7 @@ import UiIcon from '@hongyan/ui/UiIcon.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ExportButton from '@hongyan/ui/ExportButton.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ writesPaused?: boolean; canPublishGathering: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -75,6 +75,7 @@ const { data: source, error: sourceError, refresh: readSource } = usePageRead(
 
 const {
   data: listing,
+  loading: listingLoading,
   error,
   refresh,
 } = usePageRead(
@@ -104,6 +105,7 @@ const {
   },
   () => emit('denied'),
 );
+onPageOverflow(() => listing.value?.page, 'notice_page');
 const current = computed(() => listing.value?.selected);
 const isGatheringSource = computed(() => current.value?.notice_kind === 'gathering' && !current.value.source_notice_id);
 const receiptScope = computed({
@@ -148,6 +150,7 @@ const {
     void refresh(false);
   },
 );
+onPageOverflow(receipts, 'receipt_page');
 const receiptExportInput = computed<ExportInput>(() => ({
   type: 'notice_receipts',
   notice_id: current.value?.id ?? '',
@@ -251,10 +254,10 @@ async function reloadReceipts() {
                 { value: 'all', label: isGatheringSource ? '本版首发接收人' : '全部接收人' },
               ]"
             />
-            <button :disabled="loading" @click="reloadReceipts">刷新回执</button>
+            <button :disabled="loading || listingLoading" @click="reloadReceipts">刷新回执</button>
             <ExportButton
               :input="receiptExportInput"
-              :disabled="loading || writesPaused || !!receiptError"
+              :disabled="listingLoading || loading || writesPaused || !receipts"
               @recheck="refreshReceipts"
             />
           </div>

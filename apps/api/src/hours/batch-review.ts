@@ -3,7 +3,7 @@ import type { HourBatch, HourBatchReviewDecision, HourBatchSubmit, HourMisconduc
 import { checkVersion, wrongState, BusinessError, denied, invalid, invisible } from '../http.js';
 import { json, type Tx } from '../database.js';
 import { type Reauthorize } from '../workflow.js';
-import type { LoadedActivity } from '../activities/read.js';
+import { approvedTitles, hourRecordInclude } from './read-ledger.js';
 import type { Actor } from '../auth/session.guard.js';
 import type { HourImportBatch, Prisma } from '../generated/prisma/client.js';
 import { audit } from '../audit.js';
@@ -11,7 +11,7 @@ import { batchView, digest, emptySummary, type SourceInfo } from './batch-data.j
 import { withEvidenceFiles } from './evidence.js';
 import { approvedCoverage, dateText, factKey, indexHistory, lockLedger, projectWarnings, readFactReviews,
   readHistory, recordKey, tenths, versionConflict, type LedgerKey } from './ledger-data.js';
-import { beijingDay, hours, normalizeFact } from './values.js';
+import { beijingDay, hours, normalizeFact, validScheduleRevision } from './values.js';
 import { acceptWarnings, warningSnapshot } from './warnings.js';
 import { enqueueHourNotices } from './events.js';
 
@@ -21,9 +21,9 @@ type FrozenRow = HourRow & LedgerKey & {
 };
 const actions = ['add', 'correct', 'review_only', 'void'];
 
-async function batchForUpdate(tx: Tx, id: string) {
+async function batchForUpdate(tx: Tx, id: string, activity_id: string) {
   await tx.$queryRaw`SELECT id FROM hour_import_batch WHERE id = ${id}::uuid FOR UPDATE`;
-  return await tx.hourImportBatch.findUnique({ where: { id } }) ?? invisible();
+  return await tx.hourImportBatch.findUnique({ where: { id, activity_id } }) ?? invisible();
 }
 
 async function writeRows(tx: Tx, batchId: string, rows: FrozenRow[]) {
@@ -43,13 +43,18 @@ async function batchRows(tx: Tx, batch: HourImportBatch) {
   return rows;
 }
 
-async function checkedRows(tx: Tx, batch: HourImportBatch, activity: LoadedActivity, now: Date, reauthorize: Reauthorize) {
+async function checkedRows(tx: Tx, batch: HourImportBatch, now: Date, reauthorize: Reauthorize) {
   const rows = await batchRows(tx, batch);
   await lockLedger(tx, rows);
   await reauthorize();
+  const revisions = [...new Set(rows.map(row => row.bound_schedule_revision))];
+  if (!revisions.every(validScheduleRevision)) versionConflict();
   const { existing, daily } = indexHistory(await readHistory(tx, rows));
   const facts = await readFactReviews(tx, rows);
-  const coverage = approvedCoverage(activity.revisions);
+  const coverage = approvedCoverage(await tx.activityRevision.findMany({
+    where: { activity_id: batch.activity_id, revision: { in: revisions } },
+    select: { revision: true, revision_state: true, content: true },
+  }));
   const today = beijingDay(now);
   const entries = rows.map((row) => {
     const record = existing.get(recordKey(row));
@@ -85,9 +90,9 @@ async function checkedRows(tx: Tx, batch: HourImportBatch, activity: LoadedActiv
 }
 
 export async function submitBatch(
-  tx: Tx, activity: LoadedActivity, id: string, input: HourBatchSubmit, actor: Actor, now: Date, reauthorize: Reauthorize,
+  tx: Tx, activityId: string, id: string, input: HourBatchSubmit, actor: Actor, now: Date, reauthorize: Reauthorize,
 ) {
-  const batch = await batchForUpdate(tx, id);
+  const batch = await batchForUpdate(tx, id, activityId);
   checkVersion(batch.version, input.expected_version);
   if (batch.status !== 'ready') wrongState();
   const summary = batch.summary as unknown as HourBatch;
@@ -98,7 +103,7 @@ export async function submitBatch(
   if (!source || info.source_hash !== input.source_hash || digest(Buffer.from(source.contents)) !== input.source_hash)
     throw new BusinessError(409, 'version_conflict', '原工作簿摘要已变化，请重新上传');
   if (summary.error_count || !summary.valid_count) invalid('rows', '批次须无行错误并包含有效动作');
-  const { entries, warnings } = await checkedRows(tx, batch, activity, now, reauthorize);
+  const { entries, warnings } = await checkedRows(tx, batch, now, reauthorize);
   const missing = entries.filter(({ row, fact }) => row.warnings?.length && !fact);
   if (missing.length) {
     const message = '请在原表第 ' + missing[0].row.row_number + ' 行补充时长警告说明，修正后重传';
@@ -220,9 +225,10 @@ async function applyRows(tx: Tx, batch: HourImportBatch, entries: Entry[], input
 }
 
 export async function reviewBatch(
-  tx: Tx, activity: LoadedActivity, id: string, input: HourBatchReviewDecision, actor: Actor, now: Date, reauthorize: Reauthorize,
+  tx: Tx, activityId: string, id: string, input: HourBatchReviewDecision, actor: Actor, now: Date, reauthorize: Reauthorize,
 ) {
-  const batch = await batchForUpdate(tx, id);
+  const batch = await batchForUpdate(tx, id, activityId);
+  if (input.decision === 'rejected') await reauthorize();
   checkVersion(batch.version, input.expected_version);
   if (batch.status !== 'pending_review') wrongState();
   if (batch.submitted_by === actor.account_id) denied();
@@ -230,7 +236,7 @@ export async function reviewBatch(
   let changes: object[] = [];
   let snapshot;
   if (input.decision === 'approved') {
-    const { entries, warnings } = await checkedRows(tx, batch, activity, now, reauthorize);
+    const { entries, warnings } = await checkedRows(tx, batch, now, reauthorize);
     snapshot = acceptWarnings(input, summary.warning_snapshot_hash, warnings);
     changes = await applyRows(tx, batch, entries, input, actor, now);
   }
@@ -246,14 +252,15 @@ export async function reviewBatch(
 }
 
 export async function requestVoid(
-  tx: Tx, activity: LoadedActivity, id: string, input: ReasonAction, actor: Actor, now: Date, reauthorize: Reauthorize,
+  tx: Tx, activityId: string, id: string, input: ReasonAction, actor: Actor, now: Date, reauthorize: Reauthorize,
 ) {
   const reason = input.reason.trim();
   if (!reason) invalid('reason', '请说明撤销原因');
   const original = await tx.hourRecord.findUnique({
-    where: { id }, include: { student: { include: { account: { select: { display_name: true } } } } },
+    where: { id, activity_id: activityId }, include: hourRecordInclude,
   });
-  if (!original || original.activity_id !== activity.id) invisible();
+  if (!original) invisible();
+  const { activity_code } = original.activity;
   const identity = { student_id: original.student_id, activity_id: original.activity_id, service_date: dateText(original.service_date) };
   await lockLedger(tx, [identity]);
   await reauthorize();
@@ -262,21 +269,20 @@ export async function requestVoid(
   if (await tx.hourImportBatch.findFirst({ where: { void_record_id: id, status: 'pending_review' }, select: { id: true } }))
     throw new BusinessError(409, 'conflict', '该记录已有待审撤销申请');
   const batchId = randomUUID(), previous = original.hours.toFixed(1);
-  const title = activity.revisions.find((row) => row.revision === original.origin_schedule_revision)?.content as
-    { title?: string } | undefined;
+  const title = await approvedTitles(tx, [{ activity_id: activityId, revision: original.origin_schedule_revision }]);
   const row: HourRow = {
     row_number: 2, student_id: original.student_id, student_no: original.student.student_no,
-    student_name: original.student.account.display_name, service_date: identity.service_date, activity_code: activity.activity_code,
+    student_name: original.student.account.display_name, service_date: identity.service_date, activity_code,
     action: 'void', existing_record_id: id, existing_version: original.version, remark: reason, previous_hours: previous,
     credited_hours: '0.0', delta_hours: '-' + previous, bound_schedule_revision: original.origin_schedule_revision,
     misconduct_reported: 'not_provided', previous_misconduct_reported: original.misconduct_reported as HourRow['misconduct_reported'],
     misconduct_requires_review: false, misconduct_version: original.misconduct_version, errors: [], warnings: [],
   };
   const saved = await tx.hourImportBatch.create({ data: {
-    id: batchId, activity_id: activity.id, void_record_id: id, submitted_by: actor.account_id, validation_by: actor.account_id,
+    id: batchId, activity_id: activityId, void_record_id: id, submitted_by: actor.account_id, validation_by: actor.account_id,
     mode: 'void', status: 'pending_review', submitted_at: now,
-    metadata: json({ batch_code: 'H-' + batchId, activity_code: activity.activity_code,
-      activity_title: title?.title ?? activity.activity_code, source_description: reason, submitted_by_name: actor.display_name }),
+    metadata: json({ batch_code: 'H-' + batchId, activity_code,
+      activity_title: title(activityId, original.origin_schedule_revision) ?? activity_code, source_description: reason, submitted_by_name: actor.display_name }),
     summary: json({ ...emptySummary(), progress: 100, row_count: 1, valid_count: 1, skipped_count: 0, error_count: 0,
       template_structure: 'system_void', projected_delta_hours: row.delta_hours, misconduct_review_required_count: 0,
       misconduct_flagged_count: 0, review_only_count: 0 }),
