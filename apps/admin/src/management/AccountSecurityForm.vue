@@ -40,7 +40,8 @@ async function discard() {
   editing.value = verified.value = false;
   temporaryPassword.value = reason.value = '';
   await nextTick();
-  opener.value?.focus();
+  // WebKit 关闭确认框后需要先确认新挂载的按钮已参与布局。
+  if (opener.value?.getClientRects().length) opener.value.focus();
 }
 
 async function saveCredential(account: AccountSummary) {

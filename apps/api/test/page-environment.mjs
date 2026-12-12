@@ -78,6 +78,27 @@ export async function signIn(browser, origin, username, password, width,
   return page;
 }
 
+// WebKit 的 route.fetch() 会丢失 multipart 文件内容。让浏览器原样上传，只丢弃首次受理响应。
+export async function loseUploadResponse(page, path, upload) {
+  await page.evaluate(path => {
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (new URL(response.url).pathname === path) {
+        window.fetch = original;
+        if (response.status === 202) throw new TypeError('上传响应丢失');
+      }
+      return response;
+    };
+  }, path);
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === path),
+    upload(),
+  ]);
+  assert.equal(response.status(), 202);
+  return response.request();
+}
+
 // Hold one real API response until the newer route has finished rendering.
 export async function holdResponse(page, pattern, overrides = {}) {
   const received = Promise.withResolvers(),

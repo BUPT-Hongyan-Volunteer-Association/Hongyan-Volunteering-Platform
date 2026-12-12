@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { button, fits, link, settleRender } from './page-environment.mjs';
+import { button, fits, link, loseUploadResponse, settleRender } from './page-environment.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
 
 const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -55,20 +55,14 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   };
   page.on('request', countRows);
   await page.route(pollRoute, holdValidation);
-  const uploadPath = url => url.pathname === '/api/v1/admin/student-imports';
-  let firstKey;
-  await page.route(uploadPath, async route => {
-    firstKey = route.request().headers()['idempotency-key'];
-    const accepted = await route.fetch();
-    assert.equal(accepted.status(), 202);
-    await route.abort('failed');
-  }, { times: 1 });
-  await upload({
+  const uploadPath = '/api/v1/admin/student-imports';
+  const first = await loseUploadResponse(page, uploadPath, () => upload({
     name: '含错误名单.xlsx',
     buffer: invalid,
     mimeType,
-  });
-  const replay = page.waitForRequest(req => uploadPath(new URL(req.url())) && req.method() === 'POST');
+  }));
+  const firstKey = first.headers()['idempotency-key'];
+  const replay = page.waitForRequest(req => new URL(req.url()).pathname === uploadPath && req.method() === 'POST');
   await button('重试上传').click();
   assert.ok(firstKey);
   assert.equal((await replay).headers()['idempotency-key'], firstKey);
