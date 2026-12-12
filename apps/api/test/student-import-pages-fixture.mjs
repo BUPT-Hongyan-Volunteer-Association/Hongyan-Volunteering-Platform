@@ -271,6 +271,10 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await pickOption(page, '年级', '全部年级');
   await page.waitForURL(url => !url.searchParams.has('grade'));
   await studentRow.waitFor();
+  const repeatedSearch = page.waitForResponse('**/api/v1/admin/students?*q=0000001201*');
+  await button('查询').click();
+  assert.equal((await repeatedSearch).status(), 200, '相同条件再次查询也应读取最新档案');
+  await studentRow.waitFor();
   await fits(page);
 
   // 教师后台批量导出与跨页勾选
@@ -305,13 +309,14 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await page.goto(admin + '/manage/students');
   await page.getByRole('table').waitFor();
   await page.getByLabel(/^选择学生 /).first().check();
+  await page.getByLabel('学号或姓名').fill('未提交的搜索词');
   await button('下一页').click();
   await page.getByRole('navigation', { name: '分页' }).getByText(/^第\s*2\s*\//).waitFor();
   const secondChoice = page.getByLabel(/^选择学生 /).first();
   const secondChoiceLabel = await secondChoice.getAttribute('aria-label');
   await secondChoice.check();
   await button(/^导出所选学生（2）$/).waitFor();
-  await page.getByLabel('学号或姓名').fill('未提交的搜索词');
+  assert.equal(await page.getByLabel('学号或姓名').inputValue(), '未提交的搜索词');
   assert.ok(await button('批量导出').isDisabled());
   const selectedDownload = page.waitForEvent('download');
   await button(/^导出所选学生（2）$/).click();

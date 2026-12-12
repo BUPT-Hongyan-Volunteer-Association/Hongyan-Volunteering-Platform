@@ -59,14 +59,14 @@ const gradeChoices = computed(() => [
 
 watch(appliedSearch, q => { search.value = q; }, { immediate: true });
 function apply() {
-  void router.push({
-    query: {
-      ...(search.value.trim() ? { q: search.value.trim() } : {}),
-      ...(selectedGrade.value !== 'all' ? { grade: selectedGrade.value } : {}),
-      ...(status.value !== 'all' ? { status: status.value } : {}),
-      page: 1,
-    },
-  });
+  const query = {
+    q: search.value.trim() || undefined,
+    grade: selectedGrade.value === 'all' ? undefined : selectedGrade.value,
+    status: status.value === 'all' ? undefined : status.value,
+    page: 1,
+  };
+  if (router.resolve({ query }).fullPath === route.fullPath) return load();
+  return router.push({ query });
 }
 function setFilter(field: 'grade' | 'status', value: string) {
   void router.push({

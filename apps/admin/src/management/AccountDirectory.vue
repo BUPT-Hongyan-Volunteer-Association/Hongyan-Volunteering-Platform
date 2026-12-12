@@ -16,7 +16,7 @@ const page = computed(() => pageNumber(route.query.page));
 function filter(key: 'role' | 'status', value: string) {
   void router.replace({ query: { ...route.query, [key]: value || undefined, page: undefined } });
 }
-const { data: rows, error, refresh } = usePageRead(
+const { data: rows, error, loading, refresh } = usePageRead(
   () => [role.value, status.value, page.value],
   async signal => (await listAccounts({ query: { role: role.value || undefined,
     status: status.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true })).data.data,
@@ -34,6 +34,7 @@ onListReturn(rows);
       <label>筛选账号状态 <UiSelect label="筛选账号状态" :model-value="status"
         :options="[{ value: '', label: '全部状态' }, ...Object.entries(accountStatusLabels).map(([value,label]) => ({value,label}))]"
         @update:model-value="filter('status', $event)" /></label>
+      <button v-if="!error" type="button" class="compact" aria-label="刷新账号列表" :disabled="loading" @click="refresh()">刷新</button>
     </div>
     <p v-if="error" role="alert">{{ error }} <button @click="refresh()">重新读取</button></p>
     <p v-else-if="!rows" role="status">正在读取账号…</p>

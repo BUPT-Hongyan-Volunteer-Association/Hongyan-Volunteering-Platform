@@ -2,6 +2,7 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, createCommand, getStudentByNumber, getStudentImportRows, updateStudent, type Profile } from '@hongyan/contracts';
+import { useListEntry } from '@hongyan/ui/onPageReturn';
 import { message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ profile: Profile }>();
@@ -77,6 +78,7 @@ function sourceValue(field: Field) {
   return raw?.trim() || row[field] || '未填写';
 }
 
+const listOrigin = useListEntry();
 const back = computed(() => {
   if (batchId.value) return {
     path: '/manage/imports/' + batchId.value,
@@ -84,12 +86,13 @@ const back = computed(() => {
     state: { returnFocus: 'import-row-' + route.query.row, importFilename: window.history.state?.importFilename },
   };
   if (student.value && route.query.workspace === student.value.id)
-    return { path: '/manage/students/' + student.value.id + '/detail', query: { students: route.query.students } };
+    return { path: '/manage/students/' + student.value.id + '/detail', query: { students: route.query.students },
+      state: { listOrigin: listOrigin.value } };
   const origin = route.query.students;
   return {
     path: '/manage/students',
     query: typeof origin === 'string' && /^\/manage\/students(?:\?|$)/.test(origin) ? router.resolve(origin).query : {},
-    state: { returnFocus: 'profile-' + studentNo.value },
+    state: listOrigin.value,
   };
 });
 

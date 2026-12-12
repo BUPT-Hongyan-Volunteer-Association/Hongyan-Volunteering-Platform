@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant, type Student } from '@hongyan/contracts';
 import { useFormSession } from '@hongyan/ui/formSession';
 import { noAccess } from '@hongyan/ui/usePageRead';
-import { onPageReturn } from '@hongyan/ui/onPageReturn';
+import { onPageReturn, useListEntry } from '@hongyan/ui/onPageReturn';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { roleLabels as labels, roleOptions } from './accountLabels';
@@ -43,6 +43,7 @@ function reset() {
   busy.value = false;
 }
 
+const origin = props.embeddedAccountId ? undefined : useListEntry();
 const studentsReturn = computed(() => {
   const path = route.query.students;
   return typeof path === 'string' && /^\/manage\/students(?:\?|$)/.test(path) ? path : undefined;
@@ -178,7 +179,7 @@ function saved(roles: AccountRoles, notice: string) {
 
 <template>
   <section class="lookup">
-    <RouterLink v-if="detailId && !embeddedAccountId" class="back-link" :to="{ path: studentsReturn ? '/manage/students' : '/manage/accounts', query: studentsReturn ? router.resolve(studentsReturn).query : route.query, state: { returnFocus: 'account-' + detailId } }">{{ studentsReturn ? '返回学生档案' : '返回账号查询' }}</RouterLink>
+    <RouterLink v-if="detailId && !embeddedAccountId" class="back-link" :to="{ path: studentsReturn ? '/manage/students' : '/manage/accounts', query: studentsReturn ? router.resolve(studentsReturn).query : route.query, state: origin }">{{ studentsReturn ? '返回学生档案' : '返回账号查询' }}</RouterLink>
     <div v-if="!embeddedAccountId" class="page-heading"><h1>账号与角色</h1></div>
     <form v-if="!detailId" class="lookup-form" novalidate @submit.prevent="lookup()">
       <label for="student-lookup">{{ technical ? '登录账号' : '学生学号' }}</label>
