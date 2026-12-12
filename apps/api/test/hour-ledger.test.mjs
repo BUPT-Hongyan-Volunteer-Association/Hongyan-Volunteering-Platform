@@ -615,6 +615,9 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       result(await approve(), 200);
       const record = (await myDay(alice, day)).items.find(row => row.activity_id === archived.id);
       assert.deepEqual([record.origin_schedule_revision, record.activity_title], [1, '原安排']);
+      const mixed = await preview(owner, archived, [{ student: a, day }, { student: a, day: ledgerDay(2) }]);
+      const rows = result(await owner.request(detail(mixed) + '/rows'), 200).items;
+      assert.deepEqual(rows.map(row => [row.action, row.bound_schedule_revision]), [['skip_identical', 1], ['add', 2]]);
       const request = result(await owner.write('POST', '/organizer/hour-records/' + record.id + '/void-requests',
         { expected_version: record.version, reason: '核对旧版' }), 201);
       assert.equal(request.activity_title, '原安排');
