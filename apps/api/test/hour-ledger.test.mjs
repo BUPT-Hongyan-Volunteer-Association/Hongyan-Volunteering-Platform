@@ -28,9 +28,10 @@ function result(response, expected) {
   return response.data;
 }
 
-async function preview(owner, activity, rows, mode = 'new') {
+async function preview(owner, activity, rows, mode = 'new', revision) {
   const form = new FormData();
   form.set('mode', mode);
+  if (revision) form.set('schedule_revision', String(revision));
   form.set('file', new Blob([ledgerWorkbook(activity, rows)]), '结算验收.xlsx');
   const response = await owner.raw(collection(activity), { method: 'POST', body: form, headers: { 'Idempotency-Key': randomUUID() } });
   const uploaded = result({ status: response.status, ...await response.json() }, 202);
@@ -561,6 +562,31 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const row = result(await owner.request(detail(pending) + '/rows'), 200).items[0];
       assert.deepEqual(row.warnings, pending.warnings);
       assert.notEqual(explained.warning_snapshot_hash, pending.warning_snapshot_hash);
+    });
+
+    await t.test('补录和撤销沿用旧获批安排，当前标题和原始服务版本可分别追溯', async () => {
+      const archived = await ledgerActivity(db, o.account_id, '原安排');
+      const day = ledgerDay(20);
+      await db.activity.update({
+        where: { id: archived.id },
+        data: { published_revision: 2, working_revision: 2, revisions: { create: {
+          revision: 2, revision_state: 'approved', created_by: o.account_id, approved_at: new Date(),
+          content: { title: '更新后的安排', schedule: {
+            schedule_type: 'date_range', duration_start_date: ledgerDay(3), duration_end_date: ledgerDay(1),
+          } },
+        } } },
+      });
+      const batch = await preview(owner, archived, [{ student: a, day }], 'new', 1);
+      assert.deepEqual([batch.activity_title, batch.schedule_revision], ['更新后的安排', 1]);
+      const pending = await submit(owner, batch);
+      result(await teacher.write('POST', decision(pending), approved(pending)), 200);
+      const record = (await myDay(alice, day)).items.find(row => row.activity_id === archived.id);
+      assert.deepEqual([record.origin_schedule_revision, record.activity_title], [1, '原安排']);
+      const request = result(await owner.write('POST', '/organizer/hour-records/' + record.id + '/void-requests',
+        { expected_version: record.version, reason: '核对旧版' }), 201);
+      assert.equal(request.activity_title, '原安排');
+      result(await teacher.write('POST', decision(request), approved(request)), 200);
+      assert.ok(!(await myDay(alice, day)).items.some(row => row.id === record.id));
     });
 
     await t.test('无来源旧账保留原值，不参与查账、导出、当日警告和同键正式入账', async () => {

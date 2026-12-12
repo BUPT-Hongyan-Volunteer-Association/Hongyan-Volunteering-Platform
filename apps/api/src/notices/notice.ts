@@ -8,7 +8,6 @@ import type {
   Notice as NoticeRow,
   NoticeReceipt,
   Prisma,
-  NotificationEvent as EventRow,
 } from '../generated/prisma/client.js';
 import { stable } from '../database.js';
 import { serviceDateText } from '@hongyan/contracts/activity';
@@ -134,7 +133,12 @@ export function receiptView(row: ReceiptRow): Receipt {
   };
 }
 
-export function eventView(row: EventRow): NotificationEvent {
+export const eventFields = {
+  id: true, version: true, event_type: true, activity_id: true, resource_id: true,
+  status: true, attempt_count: true, last_error: true, next_retry_at: true, created_at: true,
+} as const;
+
+export function eventView(row: Prisma.NotificationEventGetPayload<{ select: typeof eventFields }>): NotificationEvent {
   return {
     id: row.id,
     version: row.version,

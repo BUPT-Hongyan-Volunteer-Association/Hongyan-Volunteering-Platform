@@ -16,8 +16,8 @@ import type { ActivityPublicationContent, ReviewDecision } from '@hongyan/contra
 import type { SessionRequest } from '../auth/session.guard.js';
 import { Database, type Tx } from '../database.js';
 import { BusinessError, denied, envelope, invalid, invisible, checkVersion, wrongState } from '../http.js';
-import { includeView, pagination, publishedRevision, staff } from './read.js';
-import { reviewResponse, reviewView } from './views.js';
+import { pagination, publishedRevision, staff } from './read.js';
+import { reviewResponse } from './views.js';
 import { Workflow } from '../workflow.js';
 import { content } from './validation.js';
 import { checkRecruitmentRevision } from './recruitment.js';
@@ -127,18 +127,19 @@ export class ReviewController {
   ) {
     return this.workflow.run(req, { reviewId: id }, 'review', async (tx, loaded) => {
       const row = loaded!,
-        r = row.reviews.find((r) => r.id === id)!,
+        r = row.reviews[0] ?? invisible(),
         action = validate<ReviewDecision>('review_decision', body);
       if (req.actor.account_id === r.submitted_by)
         throw new BusinessError(403, 'forbidden', '提交人与审核人必须为不同账号');
       checkVersion(r.version, action.expected_version);
       const frozen = row.revisions.find((v) => v.revision === r.revision);
       if (!frozen || !isCurrentPending(r, row, frozen.revision_state)) wrongState();
-      const approved = action.decision === 'approved',
+      const previous = publishedRevision(row),
+        approved = action.decision === 'approved',
         clock = new Date();
       if (approved) {
         const a = content(frozen.content, true);
-        await checkRecruitmentRevision(tx, row.id, publishedRevision(row)?.content as unknown as ActivityPublicationContent | undefined, a);
+        await checkRecruitmentRevision(tx, row.id, previous?.content as unknown as ActivityPublicationContent | undefined, a);
       }
       const afterPublic = approved ? r.revision : row.published_revision;
       const decided = await tx.activityReview.update({
@@ -151,18 +152,18 @@ export class ReviewController {
           version: { increment: 1 },
         },
       });
-      await tx.activityRevision.update({
+      const revision = await tx.activityRevision.update({
         where: { activity_id_revision: { activity_id: row.id, revision: r.revision } },
         data: { revision_state: action.decision, ...(approved && { approved_at: clock }) },
       });
-      const updated = await tx.activity.update({
+      await tx.activity.update({
         where: { id: row.id },
         data: {
           status: afterPublic ? 'published' : 'draft',
           published_revision: afterPublic,
           version: { increment: 1 },
         },
-        include: includeView,
+        select: { id: true },
       });
       const source = { activity_id: row.id, revision: r.revision };
       await audit(tx, {
@@ -170,7 +171,7 @@ export class ReviewController {
         reason: action.reason, before: { ...source, status: r.status, published_revision: row.published_revision },
         after: { ...source, status: action.decision, published_revision: afterPublic },
       });
-      const result = reviewView(updated, decided);
+      const result = reviewResponse(decided, revision, previous);
       if (approved) await tx.$queryRaw`SELECT pg_notify('registration_changed', ${row.id})::text`;
       if (approved && r.previous_revision !== null) {
         const changed_fields = result.changes

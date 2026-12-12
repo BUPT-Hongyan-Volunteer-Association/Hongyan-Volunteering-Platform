@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { demoActivities } from './demo-scenarios.mjs';
 import { content as validateContent } from '../dist/activities/validation.js';
-import { includeView } from '../dist/activities/read.js';
 import { exportWorkbook } from '../dist/workbook.js';
 import { digest } from '../dist/hours/batch-data.js';
 import { previewActivityHours } from '../dist/hours/preview-context.js';
@@ -61,8 +60,7 @@ async function acceptedRegistration(tx, activityId, student, ownerId, submittedA
   } });
 }
 
-async function creditService(tx, activity, student, owner, reviewer, serviceDay) {
-  const name = activity.revisions[0].content.title;
+async function creditService(tx, activity, student, owner, reviewer, { title: name, serviceDay }) {
   const serviceDate = day(serviceDay);
   const fileName = name + '时长录入.xlsx';
   const contents = exportWorkbook({
@@ -93,8 +91,8 @@ async function creditService(tx, activity, student, owner, reviewer, serviceDay)
     } });
     return actor;
   };
-  const submitted = await submitBatch(tx, activity, id, { expected_version: 1, source_hash }, owner, submittedAt, authorized(owner, 'organizer'));
-  await reviewBatch(tx, activity, id, { expected_version: submitted.version,
+  const submitted = await submitBatch(tx, activity.id, id, { expected_version: 1, source_hash }, owner, submittedAt, authorized(owner, 'organizer'));
+  await reviewBatch(tx, activity.id, id, { expected_version: submitted.version,
     decision: 'approved', reason: '已核对巡查清单及两小时服务记录' }, reviewer, new Date(), authorized(reviewer, 'reviewer'));
 }
 
@@ -145,6 +143,7 @@ try {
         }
         const created = at(serviceDay - 12, '10:00');
         const approved = at(serviceDay - 11, '10:00');
+        const reviewId = randomUUID();
         const activity = await tx.activity.create({ data: {
           activity_code: scene.code, status, working_revision: 1, published_revision: pending ? null : 1,
           members: { create: members }, revisions: { create: {
@@ -152,15 +151,15 @@ try {
             content: activityContent(scene), created_by: owner.account_id,
             created_at: pending ? now : created, approved_at: pending ? null : approved,
           } },
-          reviews: { create: { revision: 1, submitted_by: owner.account_id,
+          reviews: { create: { id: reviewId, revision: 1, submitted_by: owner.account_id,
             created_at: pending ? now : created, status: pending ? 'pending' : 'approved',
             reviewed_by: pending ? null : teacher.account_id, reviewed_at: pending ? null : approved } },
-        }, include: includeView });
+        }, select: { id: true, activity_code: true } });
         if (pending) continue;
         const source = { activity_id: activity.id, revision: 1 };
         await tx.auditEvent.create({ data: {
           actor_id: teacher.account_id, action: 'review_activity', resource_type: 'activity_review',
-          resource_id: activity.reviews[0].id, created_at: approved,
+          resource_id: reviewId, created_at: approved,
           before: { ...source, status: 'pending', published_revision: null },
           after: { ...source, status: 'approved', published_revision: 1 },
         } });
@@ -169,7 +168,7 @@ try {
         });
         await acceptedRegistration(tx, activity.id, student, owner.account_id, at(serviceDay - 9, '10:00'), at(serviceDay - 8, '16:00'));
         if (coreOnly) continue;
-        if (status === 'completed') await creditService(tx, activity, student, owner, teacher, serviceDay);
+        if (status === 'completed') await creditService(tx, activity, student, owner, teacher, scene);
         else await tx.notice.create({ data: {
           activity_id: activity.id, title: '读书角整理集合提醒', body: '请在活动室一层大厅集合，向负责人领取书架清单',
           published_by: owner.account_id, notice_kind: 'other', requires_ack: true,

@@ -75,16 +75,25 @@ export class HourBatchesController {
     const source_file_name = uploadedFileName(file.originalname);
     const source_hash = digest(file.buffer);
     const input = options(body);
-    const response = await this.commands.run(req, { activityId: id }, 'manage', async (tx, activity, actor) => {
-      if (!activity) return invisible();
+    const response = await this.commands.runScopedActivity(req, id, 'manage', async (tx, actor) => {
       const { mode, ...fields } = input;
-      if (fields.previous_batch_id && !await tx.hourImportBatch.findFirst({ where: { id: fields.previous_batch_id, activity_id:id } })) return invisible();
+      if (fields.previous_batch_id && !await tx.hourImportBatch.findFirst({
+        where: { id: fields.previous_batch_id, activity_id: id }, select: { id: true },
+      })) return invisible();
+      const activity = await tx.activity.findUniqueOrThrow({
+        where: { id }, select: { activity_code: true, published_revision: true, working_revision: true },
+      });
       const revision = mode === 'new' ? fields.schedule_revision ?? activity.published_revision : undefined;
-      if (mode === 'new' && !activity.revisions.some((item) => item.revision === revision && item.revision_state === 'approved')) {
+      // 历史补录核对指定的获批安排，批次标题沿用当前展示版本。
+      const displayRevision = activity.published_revision ?? activity.working_revision;
+      const revisions = await tx.activityRevision.findMany({
+        where: { activity_id: id, revision: { in: revision ? [revision, displayRevision] : [displayRevision] } },
+        select: { revision: true, revision_state: true, content: true },
+      });
+      if (mode === 'new' && !revisions.some(item => item.revision === revision && item.revision_state === 'approved')) {
         return invalid('schedule_revision','活动没有对应的获批安排');
       }
-      const display = activity.revisions.find((item) => item.revision === activity.published_revision)
-        ?? activity.revisions.find((item) => item.revision === activity.working_revision);
+      const display = revisions.find(item => item.revision === displayRevision);
       const fileRow = await tx.hourImportFile.create({ data: { activity_id:id, name:source_file_name, size:file.buffer.length,
         purpose:'hour_import_source', contents:new Uint8Array(file.buffer) }, select:{id:true} });
       const batchId = randomUUID();
@@ -163,11 +172,13 @@ export class HourBatchesController {
 
   @Post('hour-imports/:id/submit') @HttpCode(200)
   async submit(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
-    const batch = await this.db.hourImportBatch.findFirst({ where: { id, activity: managedScope(req.actor) } });
+    const batch = await this.db.hourImportBatch.findFirst({
+      where: { id, activity: managedScope(req.actor) }, select: { activity_id: true },
+    });
     if (!batch) invisible();
     const input = validate<HourBatchSubmit>('hour_batch_submit', req.body);
-    return this.commands.run(req, { activityId: batch.activity_id }, 'manage', (tx, activity, actor, reauthorize) =>
-      submitBatch(tx, activity!, id, input, actor, req.receivedAt, reauthorize));
+    return this.commands.runScopedActivity(req, batch.activity_id, 'manage', (tx, actor, reauthorize) =>
+      submitBatch(tx, batch.activity_id, id, input, actor, req.receivedAt, reauthorize));
   }
 
   @Post('admin/hour-imports/:id/decision') @HttpCode(200)
@@ -176,8 +187,8 @@ export class HourBatchesController {
     const batch = await this.db.hourImportBatch.findUnique({ where: { id }, select: { activity_id: true } });
     if (!batch) invisible();
     const input = validate<HourBatchReviewDecision>('hour_batch_review_decision', req.body);
-    return this.commands.run(req, { activityId: batch.activity_id }, 'review', (tx, activity, actor, reauthorize) =>
-      reviewBatch(tx, activity!, id, input, actor, req.receivedAt, reauthorize));
+    return this.commands.runScopedActivity(req, batch.activity_id, 'review', (tx, actor, reauthorize) =>
+      reviewBatch(tx, batch.activity_id, id, input, actor, req.receivedAt, reauthorize));
   }
 
   @Post('organizer/hour-records/:id/void-requests')
@@ -187,8 +198,8 @@ export class HourBatchesController {
     });
     if (!record) invisible();
     const input = validate<ReasonAction>('reason_action', req.body);
-    return this.commands.run(req, { activityId: record.activity_id }, 'manage', (tx, activity, actor, reauthorize) =>
-      requestVoid(tx, activity!, id, input, actor, req.receivedAt, reauthorize));
+    return this.commands.runScopedActivity(req, record.activity_id, 'manage', (tx, actor, reauthorize) =>
+      requestVoid(tx, record.activity_id, id, input, actor, req.receivedAt, reauthorize));
   }
 
   @Post('hour-imports/:id/retry') @HttpCode(202)

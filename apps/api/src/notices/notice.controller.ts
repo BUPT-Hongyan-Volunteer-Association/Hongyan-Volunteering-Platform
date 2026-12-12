@@ -29,7 +29,7 @@ import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { hasAcceptedRegistration } from '../registrations/registration.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
-import { eventView, noticeView, receiptListQuery, receiptView } from './notice.js';
+import { eventFields, eventView, noticeView, receiptListQuery, receiptView } from './notice.js';
 import {
   acceptedRegistration, acceptsConfirmation, activeRegistration, currentGatheringSource, receiptStatus, receiptWhere, studentFollowUp,
 } from './receipts.js';
@@ -232,13 +232,14 @@ export class NoticeController {
 
   @Post('organizer/activities/:id/notices')
   publish(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) activity_id: string, @Body() body: unknown) {
-    return this.workflow.run(req, { activityId: activity_id }, 'manage', async (tx, activity, actor) => {
+    return this.workflow.runScopedActivity(req, activity_id, 'manage', async (tx, actor) => {
       const input = validate<NoticeInput>('notice_input', body);
       const title = input.title.trim(), content = input.body.trim();
       if (!title || !content) invalid(!title ? 'title' : 'body', '请填写通知标题和正文');
       const gathering = input.notice_kind === 'gathering';
       if (gathering) {
-        if (activity!.status !== 'published') wrongState();
+        const activity = await tx.activity.findUniqueOrThrow({ where: { id: activity_id }, select: { status: true } });
+        if (activity.status !== 'published') wrongState();
         if (input.recipient_mode !== 'accepted') invalid('recipient_mode', '集合信息接收人为已录取人员');
       } else if (input.supersedes_id) {
         invalid('supersedes_id', '普通通知不能替代集合信息');
@@ -376,6 +377,7 @@ export class NoticeController {
       [
         this.db.notificationEvent.findMany({
           where,
+          select: eventFields,
           orderBy: [{ created_at: 'desc' }, { id: 'asc' }],
           skip,
           take: page_size,
@@ -394,12 +396,15 @@ export class NoticeController {
       const { expected_version, reason } = validate<ReasonAction>('reason_action', body);
       if (!reason.trim()) invalid('reason', '请填写重试原因');
       await tx.$queryRaw`SELECT 1 FROM notification_event WHERE id = ${id}::uuid FOR UPDATE`;
-      const event = await tx.notificationEvent.findUnique({ where: { id } });
+      const event = await tx.notificationEvent.findUnique({
+        where: { id }, select: { version: true, status: true, activity_id: true, attempt_count: true },
+      });
       if (!event) invisible();
       checkVersion(event.version, expected_version);
       if (event.status !== 'failed') wrongState();
       const updated = await tx.notificationEvent.update({
         where: { id },
+        select: eventFields,
         data: {
           status: 'pending',
           attempt_count: 0,

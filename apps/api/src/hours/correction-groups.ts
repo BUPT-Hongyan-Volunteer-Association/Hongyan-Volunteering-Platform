@@ -51,7 +51,14 @@ async function checkGroup(tx: Tx, items: HourRekeyItem[], now: Date, creating: b
   await reauthorize();
   const { existing, daily } = indexHistory(await readHistory(tx, keys));
   const revisions = await tx.activityRevision.findMany({
-    where: { activity_id: { in: activityIds(items) }, revision_state: 'approved' },
+    where: {
+      revision_state: 'approved',
+      OR: items.flatMap(({ source_record, target_activity_id, target_schedule_revision }) => [
+        { activity_id: source_record.activity_id, revision: source_record.origin_schedule_revision },
+        { activity_id: target_activity_id, revision: target_schedule_revision },
+      ]).filter(key => key.revision <= 2147483647),
+    },
+    select: { activity_id: true, revision: true, revision_state: true, content: true },
   });
   const coverages = new Map(activityIds(items).map((id) =>
     [id, approvedCoverage(revisions.filter((row) => row.activity_id === id))]));
