@@ -1,28 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createApp } from '../dist/app.js';
-import { Database } from '../dist/database.js';
 import { browser } from './api-client.mjs';
-import { prepareTestDatabase } from './prepare-test-database.mjs';
+import { withFlowAccounts } from './flow-accounts-fixture.mjs';
 
-test('现场异常批量登记、撤销、版本与活动权限', async (t) => {
-  const password = 'T1' + randomUUID();
-  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: password });
-  const app = await createApp();
-  try {
-    await app.listen(0, '127.0.0.1');
-    const base = (await app.getUrl()) + '/api/v1';
-    const [student, owner, outsider, helper, teacher] = Array.from({ length: 5 }, () => browser(base));
-    await Promise.all([
-      student.signIn('0000000001', '000001', password),
-      owner.signIn('0000000002', '000002', password),
-      outsider.signIn('0000000003', '000003', password),
-      helper.signIn('0000000004', '000004', password),
-      teacher.signIn('demo.teacher', password),
-    ]);
-    const db = app.get(Database);
-    const approved = await db.activityRevision.findFirstOrThrow({ where: { activity: { activity_code: 'P2026-0001' } } });
+test('现场异常批量登记、撤销、版本与活动权限', t =>
+  withFlowAccounts(t, async ({ db, base, student, owner, other: outsider, teacher, sample }) => {
+    const helper = browser(base);
+    await helper.signIn('0000000004', '000004', 'T1' + randomUUID());
+    const [approved] = sample.revisions;
     const activity_id = approved.activity_id;
     const day = '2026-11-09';
     const schedule = {schedule_type: 'date_range', duration_start_date: day, duration_end_date: day};
@@ -54,12 +40,13 @@ test('现场异常批量登记、撤销、版本与活动权限', async (t) => {
       decision:'confirmed', reason:'自审', expected_version:one.version,
     })).status, 403);
     const own = () => student.request('/me/incidents?view=activity&activity_id=' + activity_id);
-    assert.equal((await own()).data.total, 1);
-    const [summary] = (await own()).data.items;
+    const { data: mine } = await own();
+    assert.equal(mine.total, 1);
+    const [summary] = mine.items;
     assert.equal(summary.activity_title, approved.content.title);
     assert.equal(summary.activity_code, 'P2026-0001');
     assert.equal(summary.service_date, day);
-    assert.equal((await own()).data.items[0].facts, '');
+    assert.equal(summary.facts, '');
     assert.equal((await student.request('/me/incidents')).data.total, 0);
     assert.equal((await outsider.request('/me/incidents?view=activity')).data.total, 0);
     assert.equal((await helper.request(path)).data.items[0].can_edit, false);
@@ -90,7 +77,5 @@ test('现场异常批量登记、撤销、版本与活动权限', async (t) => {
     assert.equal((await owner.write('POST', path, {...unregistered, people: [{...stranger, student_name:'错名'}]})).status, 422);
     assert.equal((await owner.write('POST', path, unregistered)).status, 201);
     assert.equal((await outsider.request('/me/incidents?view=activity')).data.total, 1);
-  } finally {
-    await app.close();
-  }
-});
+  }),
+);

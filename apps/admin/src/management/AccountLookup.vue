@@ -3,15 +3,14 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant } from '@hongyan/contracts';
 import { useFormSession } from '@hongyan/ui/formSession';
+import { noAccess } from '@hongyan/ui/usePageRead';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { roleLabels as labels, roleOptions } from './accountLabels';
 import AccountDirectory from './AccountDirectory.vue';
 import AccountRoleForm from './AccountRoleForm.vue';
-
-import CredentialResetForm from './CredentialResetForm.vue';
-import AccountStatusForm from './AccountStatusForm.vue';
+import AccountSecurityForm from './AccountSecurityForm.vue';
 import StaffAccountForm from './StaffAccountForm.vue';
 
 const props = defineProps<{ profile: Profile; embeddedAccountId?: string }>();
@@ -118,7 +117,7 @@ async function recheck() {
     }
   } catch (failure) {
     if (current !== serial) return;
-    if (failure instanceof ApiError && [401, 403, 404].includes(failure.status ?? 0)) denied(target.account_id);
+    if (noAccess(failure)) denied(target.account_id);
     else checkError.value = '暂时无法核验该账号，办理已暂停';
   } finally {
     if (current === serial) checking.value = false;
@@ -212,9 +211,9 @@ function saved(roles: AccountRoles, notice: string) {
       <details :key="account.account_id + ':' + account.version" class="account-security">
         <summary>账号安全</summary>
         <div class="page-actions">
-          <CredentialResetForm :account="account" :self="account.account_id === profile.account_id"
+          <AccountSecurityForm kind="credential" :account="account" :self="account.account_id === profile.account_id"
             @saved="credentialChanged" @reload="lookup" @denied="denied" @session-mismatch="sessionMismatch" />
-          <AccountStatusForm v-if="technical || account.student_id" :account="account" :self="account.account_id === profile.account_id"
+          <AccountSecurityForm kind="status" v-if="technical || account.student_id" :account="account" :self="account.account_id === profile.account_id"
             @saved="statusSaved" @student-saved="studentStatusSaved" @reload="lookup" @denied="denied" @session-mismatch="sessionMismatch" />
         </div>
       </details>

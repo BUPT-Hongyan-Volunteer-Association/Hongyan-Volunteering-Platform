@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { atTime, createScheduleDataset, createWeeklyRevisionPair, moveActivityTo, presetRegistration, setActivityOwner } from './timeline-fixture.mjs';
+import {
+  atTime, createScheduleDataset, createWeeklyRevisionPair, dailySchedule, presetRegistration,
+  publishSchedules, updateScheduleActivity,
+} from './timeline-fixture.mjs';
 
 import { withPages, shiftDay, link, button, visible, publicSchedulePage, holdResponse, settleRender } from './page-environment.mjs';
 
 test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
-  await withPages(t, async ({ web, admin, api, student, owner, helper, teacher, db, first, firstDate }) => {
+  await withPages(t, async ({ web, admin, student, helper, teacher, db, firstDate }) => {
     // Keep adjacent service days in one week. The seeded activity supplies the retry case.
     const anchor = shiftDay(firstDate, (3 - new Date(firstDate).getUTCDay() + 7) % 7);
     const paged = shiftDay(anchor, 35);
@@ -36,7 +39,6 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     await t.test('日程 1-1 审核改期后返回原日程保留条件并重读', async (t) => {
       const date = anchor;
       const title = '改期审核';
-      const submitter = await db.account.findUniqueOrThrow({ where: { username: '0000000003' } });
       const pair = await createWeeklyRevisionPair(db, {
         activityCode: 'TL-9401',
         title,
@@ -113,7 +115,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
           activity_id: pair.activity.id,
           revision: 3,
           revision_state: 'pending_review',
-          created_by: submitter.id,
+          created_by: pair.owner.id,
           content: { ...submitted, schedule: pair.pending },
         },
       });
@@ -123,7 +125,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
           activity_id: pair.activity.id,
           revision: 3,
           previous_revision: 1,
-          submitted_by: submitter.id,
+          submitted_by: pair.owner.id,
         },
       });
 
@@ -179,44 +181,16 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
 
     await t.test('日程 1-2 报名与交接改变可见范围', async (t) => {
       const date = anchor;
-      const helperAccount = await db.account.findUniqueOrThrow({
-        where: { username: '0000000004' },
+      const username = '0000000004';
+      const schedule = dailySchedule(date);
+      await publishSchedules(db, username, [
+        { code: 'TL-9411', title: '范围变化甲', schedule },
+        { code: 'TL-9412', title: '交接演示甲', schedule },
+        { code: 'TL-9413', title: '交接演示乙', schedule },
+      ]);
+      const removeOwner = activity_code => db.activityMember.deleteMany({
+        where: { activity: { activity_code }, account: { username }, member_role: 'owner' },
       });
-      const template = (
-        await db.activityRevision.findFirstOrThrow({
-          where: { activity_id: first.id, revision: 1 },
-        })
-      ).content;
-      const create = (activity_code, title) =>
-        db.activity.create({
-          data: {
-            activity_code,
-            status: 'published',
-            working_revision: 1,
-            published_revision: 1,
-            members: { create: { account_id: helperAccount.id, member_role: 'owner' } },
-            revisions: {
-              create: {
-                revision: 1,
-                revision_state: 'approved',
-                approved_at: new Date(),
-                created_by: helperAccount.id,
-                content: {
-                  ...template,
-                  title,
-                  schedule: {
-                    schedule_type: 'continuous',
-                    starts_at: atTime(date, '10:00'),
-                    ends_at: atTime(date, '12:00'),
-                  },
-                },
-              },
-            },
-          },
-        });
-      await create('TL-9411', '范围变化甲');
-      await create('TL-9412', '交接演示甲');
-      await create('TL-9413', '交接演示乙');
       t.after(async () => {
         await db.registration.deleteMany({
           where: { activity: { activity_code: { startsWith: 'TL-941' } } },
@@ -253,7 +227,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       const chartRows = helper.locator('.chart tbody tr');
       await visible(chartRows.first());
       assert.equal(await chartRows.count(), 2);
-      await setActivityOwner(db, { activityCode: 'TL-9413', username: '0000000004', attached: false });
+      await removeOwner('TL-9413');
       await helper.evaluate(() => window.dispatchEvent(new Event('focus')));
       await chartRows.filter({ hasText: '交接演示乙' }).waitFor({ state: 'detached' });
       assert.equal(await chartRows.count(), 1);
@@ -266,7 +240,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await managedRows.first().getByRole('button').first().click();
       const detail = helper.getByRole('complementary', { name: '日程详情' });
       await visible(detail.getByRole('heading', { name: '交接演示甲' }));
-      await setActivityOwner(db, { activityCode: 'TL-9412', username: '0000000004', attached: false });
+      await removeOwner('TL-9412');
       await helper.evaluate(() => window.dispatchEvent(new Event('focus')));
       await visible(helper.getByText('所选活动已移出当前日期或筛选范围'));
       assert.equal(await managedRows.count(), 0);
@@ -283,11 +257,6 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
         count: 41,
       });
       t.after(() => db.activity.deleteMany({ where: { activity_code: { startsWith: 'TL-96' } } }));
-      const template = (
-        await db.activityRevision.findFirstOrThrow({
-          where: { activity_id: first.id, revision: 1 },
-        })
-      ).content;
       await student.setViewportSize({ width: 1440, height: 900 });
       const requested = [];
       const record = (request) => {
@@ -303,21 +272,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await visible(student.getByText('41 项（已显示 20）', { exact: false }));
 
       // 排序最靠前的活动移出窗口：已加载页的 total 与新页不一致，只有整段重读能校准。
-      const moved = await db.activity.findUniqueOrThrow({ where: { activity_code: 'TL-9601' } });
-      await db.activityRevision.update({
-        where: { activity_id_revision: { activity_id: moved.id, revision: 1 } },
-        data: {
-          content: {
-            ...template,
-            title: title + ' 01',
-            schedule: {
-              schedule_type: 'continuous',
-              starts_at: atTime(shiftDay(date, 7), '10:00'),
-              ends_at: atTime(shiftDay(date, 7), '12:00'),
-            },
-          },
-        },
-      });
+      await updateScheduleActivity(db, 'TL-9601', { schedule: dailySchedule(shiftDay(date, 7)) });
       requested.length = 0;
       await student.locator('.schedule-more button').click();
       await visible(student.getByText(/^40 项/));
@@ -360,22 +315,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       assert.deepEqual([...requested].sort((a, b) => a - b), [1, 2], '刷新重读已加载的两页');
 
       // 调整当天服务时刻后，侧栏仍指向同一活动。
-      await db.activityRevision.update({
-        where: {
-          activity_id_revision: { activity_id: server[0].items[0].activity_id, revision: 1 },
-        },
-        data: {
-          content: {
-            ...template,
-            title: expected[0],
-            schedule: {
-              schedule_type: 'continuous',
-              starts_at: atTime(date, '11:00'),
-              ends_at: atTime(date, '12:00'),
-            },
-          },
-        },
-      });
+      await updateScheduleActivity(db, server[0].items[0].activity_code, { schedule: dailySchedule(date, '11:00') });
       await student.evaluate(() => window.dispatchEvent(new Event('focus')));
       await visible(detail.getByRole('heading', {name:expected[0]}));
       assert.equal(new URL(student.url()).searchParams.get('item'), server[0].items[0].activity_id);
@@ -544,7 +484,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       const more = student.locator('.schedule-more button');
       await more.click();
       await visible(student.getByText('41 项（已显示 40）', { exact: false }));
-      await moveActivityTo(db, { activityCode: 'TL-97021', date: shiftDay(date, 7) });
+      await updateScheduleActivity(db, 'TL-97021', { schedule: dailySchedule(shiftDay(date, 7)) });
       await createScheduleDataset(db, { codePrefix: 'TL-979', titlePrefix: title + ' 移入', date, count: 1 });
       await more.click();
       await more.waitFor({ state: 'detached' });
@@ -615,11 +555,6 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
     await t.test('日程 1-15 刷新重试整段重读不拼接旧页', async (t) => {
       const date = shiftDay(paged, 56);
       const title = '重试重读演示';
-      const template = (
-        await db.activityRevision.findFirstOrThrow({
-          where: { activity_id: first.id, revision: 1 },
-        })
-      ).content;
       await createScheduleDataset(db, { codePrefix: 'TL-87', titlePrefix: title, date, count: 41 });
       t.after(() => db.activity.deleteMany({ where: { activity_code: { startsWith: 'TL-87' } } }));
       const at = web + '/schedule?date=' + date + '&unit=week&view=list&q=' + encodeURIComponent(title);
@@ -634,21 +569,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await visible(student.getByText('41 项（已显示 40）', { exact: false }));
 
       // 第 1 页换成新标题、第 2 页这一轮失败：旧页集合原样保留。
-      const changed = await db.activity.findUniqueOrThrow({ where: { activity_code: 'TL-8701' } });
-      await db.activityRevision.update({
-        where: { activity_id_revision: { activity_id: changed.id, revision: 1 } },
-        data: {
-          content: {
-            ...template,
-            title: title + ' 01 改',
-            schedule: {
-              schedule_type: 'continuous',
-              starts_at: atTime(date, '10:00'),
-              ends_at: atTime(date, '12:00'),
-            },
-          },
-        },
-      });
+      await updateScheduleActivity(db, 'TL-8701', { title: title + ' 01 改' });
       const requested = [];
       const record = (request) => {
         const url = new URL(request.url());
@@ -744,5 +665,5 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await visible(student.locator('.schedule-list li').first());
       assert.equal(await alert.count(), 0);
     });
-  }, ['student', 'owner', 'helper', 'teacher']);
+  }, ['student', 'helper', 'teacher']);
 });

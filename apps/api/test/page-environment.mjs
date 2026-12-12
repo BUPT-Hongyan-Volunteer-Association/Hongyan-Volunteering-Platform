@@ -129,7 +129,7 @@ export async function fits(page) {
   assert.deepEqual(underlined, [], page.url());
 }
 
-export async function withPages(t, run, roles = ['student', 'owner', 'joined', 'helper', 'teacher', 'tech']) {
+export async function withPages(t, run, roles = ['student', 'owner', 'joined', 'helper', 'teacher']) {
   const password = 'T1' + randomUUID();
   const adminPassword = 'A2' + randomUUID();
   await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: password, DEMO_ADMIN_PASSWORD: adminPassword });
@@ -162,8 +162,12 @@ export async function withPages(t, run, roles = ['student', 'owner', 'joined', '
       joined: [web, '0000000003', password, 1440], helper: [web, '0000000004', password, 390],
       teacher: [admin, 'demo.teacher', password, 1440], tech: [admin, 'demo.admin', adminPassword, 1440],
     };
+    // Each login owns a context. Finish in-flight logins before closing the browser on failure.
     const pages = {};
-    for (const role of roles) pages[role] = await signIn(browser, ...accounts[role]);
+    const logins = await Promise.allSettled(roles.map(async role => {
+      pages[role] = await signIn(browser, ...accounts[role]);
+    }));
+    for (const login of logins) if (login.status === 'rejected') throw login.reason;
     const db = api.get(Database);
     const first = await db.activity.findUniqueOrThrow({ where: { activity_code: demoActivities.open.code } });
     const firstStart = (
@@ -172,7 +176,6 @@ export async function withPages(t, run, roles = ['student', 'owner', 'joined', '
       })
     ).content.schedule.starts_at;
     const firstDate = new Date(Date.parse(firstStart) + 8 * 3600_000).toISOString().slice(0, 10);
-
 
     await run({ password, adminPassword, web, admin, api, browser, ...pages, db, first, firstDate });
   } finally {

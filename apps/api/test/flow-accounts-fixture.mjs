@@ -3,6 +3,7 @@ import { createApp } from '../dist/app.js';
 import { Database } from '../dist/database.js';
 import { prepareTestDatabase } from './prepare-test-database.mjs';
 import { browser } from './api-client.mjs';
+import { demoActivities } from '../scripts/demo-scenarios.mjs';
 
 export async function withFlowAccounts(t, exercise) {
   const staffPassword = randomUUID();
@@ -23,7 +24,7 @@ export async function withFlowAccounts(t, exercise) {
       teacher.signIn('demo.teacher', staffPassword),
     ]);
     const sample = await db.activity.findUniqueOrThrow({
-      where: { activity_code: 'P2026-0001' },
+      where: { activity_code: demoActivities.open.code },
       include: { revisions: true },
     });
     await exercise({ db, base, student, owner, other, teacher, sample, staffPassword, adminPassword, ownerPassword });

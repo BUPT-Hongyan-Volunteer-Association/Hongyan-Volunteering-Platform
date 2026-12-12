@@ -2,14 +2,13 @@ import test from 'node:test';
 import { demoActivities } from '../scripts/demo-scenarios.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { createScheduleDataset, createScheduleDemo } from './timeline-fixture.mjs';
 
 import { withPages, lostTeamMessage, link, button, accountSecurity, visible, openOptions, chooseDate, pickOption, holdResponse, settleRender, capture, fits } from './page-environment.mjs';
 
 test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 }, async t => {
-  await withPages(t, async ({ password, web, admin, api, browser, student, owner, joined, helper, teacher, tech, db, first, firstDate }) => {
+  await withPages(t, async ({ password, web, admin, api, browser, student, owner, joined, helper, teacher, db, first, firstDate }) => {
     // The cross-page roster below contains 48 active applications before further students apply.
     await db.$executeRaw`UPDATE activity_revision SET content = jsonb_set(content, '{waitlist_capacity}', '30')
       WHERE activity_id = ${first.id}::uuid AND revision = ${first.published_revision}`;
