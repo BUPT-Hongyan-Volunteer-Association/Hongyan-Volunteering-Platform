@@ -45,9 +45,7 @@ const { data: group, error: detailError, loading: detailLoading, refresh: loadGr
     return result;
   },
 );
-onPageOverflow(() => id.value || creating.value ? undefined : queue.value, last => {
-  void router.replace({ query: { ...route.query, group_page: last > 1 ? String(last) : undefined } });
-});
+onPageOverflow(() => id.value || creating.value ? undefined : queue.value, 'group_page');
 const listQuery = computed(() => ({ page: route.query.page, group_page: route.query.group_page, group_status: route.query.group_status }));
 function saved(next: HourCorrectionGroup) {
   savedMessage.value = '修复组已提交审核';

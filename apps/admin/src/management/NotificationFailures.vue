@@ -24,9 +24,7 @@ const { data: queue, error, refresh: load } = usePageRead(() => [status.value, p
 const { data: event, loading: detailLoading, error: detailError, refresh: read } = usePageRead(id, async signal => id.value
   ? (await listNotificationEvents({ query: { id: id.value, page_size: 1 }, signal, throwOnError: true })).data.data.items[0]
   : undefined);
-onPageOverflow(queue, last => {
-  void router.replace({ query: { ...route.query, page: last > 1 ? last : undefined } });
-});
+onPageOverflow(queue);
 const reason = ref(''), feedback = ref(''), problem = ref(''), saving = ref(false), heading = ref<HTMLElement>();
 const command = createCommand();
 watch([id, status], ([selected, filter], [, previousFilter]) => {

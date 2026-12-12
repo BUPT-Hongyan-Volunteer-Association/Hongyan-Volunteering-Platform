@@ -92,9 +92,7 @@ const {
   },
   revokeInbox, { keepPrevious: true },
 );
-onPageOverflow(listing, last => {
-  void router.replace({ query: { ...route.query, page: last > 1 ? String(last) : undefined } });
-});
+onPageOverflow(listing);
 const attention = computed(() => listDenied.value ? { attention: 0 }
   : listing.value?.global ? listing.value.inbox_counts : undefined);
 watchEffect(onCleanup => {

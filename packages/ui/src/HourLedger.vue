@@ -6,7 +6,7 @@ import ActivityDateField from './ActivityDateField.vue';
 import ExportButton from './ExportButton.vue';
 import Pager from './Pager.vue';
 import { beijing } from './hourDisplay';
-import { pageNumber, usePageRead } from './usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 import { useIdSelection } from './useSelection';
 
 const props = defineProps<{ scope: { type: 'my_hours' } | { type: 'activity_hours'; activity_id: string }
@@ -49,6 +49,7 @@ const { data, error, loading, refresh, clear } = usePageRead(
     return (await listStudentHours({ path: { id: scope.student_id }, ...options })).data.data;
   }, () => { clearSelection(); emit('denied'); },
 );
+onPageOverflow(data, 'hour_page');
 const exportsBlocked = computed(() => props.exportsPaused || loading.value || !data.value || datesChanged.value);
 const {
   selected,

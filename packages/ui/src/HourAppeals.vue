@@ -46,9 +46,7 @@ const { data: selected, error: detailError, loading: detailLoading, refresh: loa
     return result.items[0];
   }, accessChanged,
 );
-onPageOverflow(() => id.value ? undefined : items.value, last => {
-  void router.replace({ query: { ...route.query, appeal_page: last > 1 ? String(last) : undefined } });
-});
+onPageOverflow(() => id.value ? undefined : items.value, 'appeal_page');
 defineExpose({ refresh: loadList });
 function setQuery(field: string, value: string) {
   void router.push({ path: route.path, query: { ...listQuery.value, ...(field === 'appeal_status' && { appeal_page: undefined }), [field]: value } });

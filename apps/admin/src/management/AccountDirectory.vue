@@ -7,7 +7,7 @@ import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { roleOptions, accountStatusLabels } from './accountLabels';
 import { listAccounts, type AccountSummary, type RoleGrant } from '@hongyan/contracts';
 import Pager from '@hongyan/ui/Pager.vue';
-import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(), router = useRouter();
 const role = computed(() => String(route.query.role ?? '') as RoleGrant['role'] | '');
@@ -21,6 +21,7 @@ const { data: rows, error, refresh } = usePageRead(
   async signal => (await listAccounts({ query: { role: role.value || undefined,
     status: status.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true })).data.data,
 );
+onPageOverflow(rows);
 onListReturn(rows);
 </script>
 

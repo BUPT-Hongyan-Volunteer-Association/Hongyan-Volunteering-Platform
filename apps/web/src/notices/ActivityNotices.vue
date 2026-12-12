@@ -149,9 +149,7 @@ const {
     void refresh(false);
   },
 );
-onPageOverflow(receipts, last => {
-  void router.replace({ query: { ...route.query, receipt_page: last > 1 ? String(last) : undefined } });
-});
+onPageOverflow(receipts, 'receipt_page');
 const receiptExportInput = computed<ExportInput>(() => ({
   type: 'notice_receipts',
   notice_id: current.value?.id ?? '',

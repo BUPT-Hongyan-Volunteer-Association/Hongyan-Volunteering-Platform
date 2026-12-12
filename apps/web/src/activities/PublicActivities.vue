@@ -22,7 +22,7 @@ import UiIcon from '@hongyan/ui/UiIcon.vue';
 const ActivityDetail = defineAsyncComponent(() => import('./ActivityDetail.vue'));
 const ServiceCalendar = defineAsyncComponent(() => import('@hongyan/ui/ServiceCalendar.vue'));
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
-import { pageNumber } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
 const props = defineProps<{ profile: Profile }>();
@@ -50,6 +50,8 @@ const visibleDetail = computed(() => detail.value?.id === route.params.id ? deta
 const listChanging = computed(() => busy.value && loadedListPath.value !== route.fullPath);
 const cards = computed(() => rows.value.map(row => ({ row, firstDay: serviceDates(row.schedule).duration_start_date })));
 const page = computed(() => pageNumber(route.query.page));
+onPageOverflow(() => loadedListPath.value === route.fullPath
+  ? { page: page.value, total: total.value, page_size: pageSize.value } : undefined);
 const selectedDay = computed(() => (validDate(route.query.date) ? route.query.date : ''));
 const unit = computed(() => (validUnit(route.query.unit) ? route.query.unit : 'day'));
 const range = computed(() =>

@@ -7,7 +7,7 @@ import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ExportButton from '@hongyan/ui/ExportButton.vue';
 import { useIdSelection } from '@hongyan/ui/useSelection';
-import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import { listStudents } from '@hongyan/contracts';
 
 const route = useRoute(),
@@ -84,6 +84,7 @@ watch(
 function goPage(next: number) {
   void router.push({ query: { ...route.query, page: next } });
 }
+onPageOverflow(data);
 </script>
 
 <template>
