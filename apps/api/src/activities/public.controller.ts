@@ -1,4 +1,4 @@
-import { setImmediate, setTimeout } from 'node:timers/promises';
+import { collectReads } from '../collect-reads.js';
 import { parseActivityFilters, publicActivityStatuses, publishedActivityFilter } from './filters.js';
 import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req } from '@nestjs/common';
 import { Database } from '../database.js';
@@ -10,8 +10,6 @@ import { questionnaireVersion, registrationInventory } from '../registrations/en
 import { registrationView, includeResponse } from '../registrations/registration.js';
 import { includeView, project } from './read.js';
 
-const maxGroup = 64;
-
 function readScope(scope = 'public') {
   if (scope !== 'public' && scope !== 'mine') invalid('scope', '公开查询范围无效');
   return scope;
@@ -19,10 +17,7 @@ function readScope(scope = 'public') {
 
 @Controller('activities')
 export class PublicController {
-  private readonly pending = new Map<string, {
-    students: Set<string>;
-    read: ReturnType<PublicController['snapshot']>;
-  }>();
+  private readonly collect = collectReads((id: string, students) => this.snapshot(id, 'public', students));
 
   constructor(private db: Database) {}
 
@@ -35,6 +30,7 @@ export class PublicController {
     const where = publishedActivityFilter(scope, q.status, studentId);
     return envelope(await activityPage(this.db, where, 'public', q, { studentId, range }));
   }
+
   @Get(':id')
   @Header('Cache-Control', 'private, no-store')
   async detail(
@@ -52,25 +48,6 @@ export class PublicController {
     const view = project({ ...activity, registrations }, 'public-detail', new Date());
     if (!view) invisible();
     return envelope(inventory ? { ...view, ...inventory, my_registrations: registrations.map(registrationView) } : view);
-  }
-
-  // 仅合并已逐请求鉴权的公开详情。开始读库前移除本批，后到请求不能复用旧快照。
-  private collect(id: string, studentId: string) {
-    let batch = this.pending.get(id);
-    if (!batch) {
-      const students = new Set<string>();
-      const read = setImmediate().then(async () => {
-        // 普通单人读取不等定时器。只有多人同时打开这一活动时，才给其余请求一小段合并时间。
-        if (students.size > 1 && students.size < maxGroup) await setTimeout(2);
-        if (this.pending.get(id)?.students === students) this.pending.delete(id);
-        return this.snapshot(id, 'public', [...students]);
-      });
-      batch = { students, read };
-      this.pending.set(id, batch);
-    }
-    batch.students.add(studentId);
-    if (batch.students.size === maxGroup) this.pending.delete(id);
-    return batch.read;
   }
 
   private snapshot(id: string, scope: 'public' | 'mine', students: string[]) {

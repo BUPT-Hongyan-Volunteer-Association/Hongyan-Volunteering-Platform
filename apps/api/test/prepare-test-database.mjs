@@ -34,19 +34,25 @@ export async function prepareTestDatabase(t, seedEnvironment, { fullDemo = false
   });
 }
 
-// 仅在确认本请求被当前事务阻塞后撤回角色。提交时同时释放锁，响应返回后恢复测试账号。
-export async function revokeWhileBlocked(db, account_id, role, lock, write) {
+// 当前事务持锁。确认请求进入等待队列后再变更数据，提交时一并放行。
+export async function changeWhileBlocked(db, lock, request, change, expected = 1) {
   let pending;
-  const grant = await db.$transaction(async tx => {
+  const changed = await db.$transaction(async tx => {
     await lock(tx);
     const [{ pid }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`;
-    pending = write();
+    pending = request();
     await pollUntil(() => db.$queryRaw`
       SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
         AND ${pid}::int = ANY(pg_blocking_pids(pid))`,
-      rows => rows.length > 0, '等待写请求进入锁队列', 3000);
-    return tx.roleGrant.delete({ where: { account_id_role: { account_id, role } } });
+      rows => rows.length >= expected, '等待请求进入锁队列', 3000);
+    return change(tx);
   });
+  return { pending, changed };
+}
+
+export async function revokeWhileBlocked(db, account_id, role, lock, write) {
+  const { pending, changed: grant } = await changeWhileBlocked(db, lock, write,
+    tx => tx.roleGrant.delete({ where: { account_id_role: { account_id, role } } }));
   try { return await pending; }
   finally { await db.roleGrant.create({ data: grant }); }
 }

@@ -131,23 +131,27 @@ export class Workflow {
         await tx.$queryRaw`SELECT id FROM account WHERE id=${account_id}::uuid FOR UPDATE`;
       const reauthorize: Reauthorize = async () => {
         const now = new Date();
-        const account = await tx.account.findFirst({
-          where: {
-            id: account_id,
-            active: true,
-            must_change_password: false,
-            sessions: { some: { id_hash: req.sessionHash, expires_at: { gt: now } } },
-          },
-          select: {
-            student: (access === 'apply' || access === 'self') && { select: { id: true } },
-            roles: { where: validRoleAt(now), select: { role: true } },
-          },
+        const currentAccount = {
+          id: account_id, active: true, must_change_password: false,
+          sessions: { some: { id_hash: req.sessionHash, expires_at: { gt: now } } },
+        };
+        // 锁后读取最新状态。同一条查询匹配角色和原会话，不能把已失效的会话拼上后授的角色。
+        const grants = await tx.roleGrant.findMany({
+          where: { account_id, ...validRoleAt(now), account: currentAccount },
+          select: { role: true },
         });
-        if (!account) expired();
-        const actor = { ...req.actor, roles: account.roles.map((r) => r.role) };
-        if (access === 'apply' && (studentId(actor) !== account.student?.id || !row?.published_revision || !publicActivityStatuses.includes(row.status)))
-          invisible();
-        if (access === 'self' && studentId(actor) !== account.student?.id) invisible();
+        const actor = { ...req.actor, roles: grants.map(r => r.role) };
+        const personal = access === 'apply' || access === 'self';
+        if (personal || !grants.length) {
+          // 本人操作还须核对档案。无角色时区分失效会话与有效但无权的账号。
+          const account = await tx.account.findFirst({
+            where: currentAccount,
+            select: { id: true, student: personal && { select: { id: true } } },
+          });
+          if (!account) expired();
+          if (personal && studentId(actor) !== account.student?.id) invisible();
+        }
+        if (access === 'apply' && (!row?.published_revision || !publicActivityStatuses.includes(row.status))) invisible();
         if (access === 'deleteDraft' && (!actor.roles.includes('organizer') || row?.members[0]?.account_id !== account_id))
           invisible();
         if (access === 'create' && !actor.roles.includes('organizer')) denied();

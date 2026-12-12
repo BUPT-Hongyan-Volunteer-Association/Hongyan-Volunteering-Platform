@@ -81,4 +81,6 @@ pnpm --filter @hongyan/api test:pages
 
 跨浏览器复查可在页面测试命令前指定 `HY_BROWSER=chromium`、`HY_BROWSER=firefox` 或 `HY_BROWSER=webkit`，每次使用一个已安装的引擎。上传重试用例由浏览器原生发送工作簿，收到首次受理响应后再模拟页面丢失结果。
 
-核对[活动详情](apps/api/src/activities/public.controller.ts)时，可让已录取、待处理和未报名的学生同时打开同一活动。服务端逐请求核验身份。多人同时访问公开详情时，额外收集 2 毫秒内的请求，每组最多 64 名不同学生，开始查询前即封闭本组。各请求分别按本人记录决定报名状态、入群信息和可见答卷，独立生成响应编号。本人范围单独查询。报名提交后的再次读取使用新的数据库快照。[并发与问卷回归](apps/api/test/recruitment.test.mjs)
+核对[会话与权限](apps/api/src/auth/session.guard.ts)时，先让一个窗口退出，再为同一账号授予新角色。旧会话及其在途请求不能使用后授的角色。只读请求可在同一处理入口合并查询，按每个会话分别匹配身份。写请求单独校验 CSRF，业务事务在获锁后再次核对原会话与角色。[会话交错回归](apps/api/test/account-lifecycle.test.mjs)
+
+核对[活动详情](apps/api/src/activities/public.controller.ts)时，可让已录取、待处理和未报名的学生同时打开同一活动。公开详情按活动合并同一轮事件循环内已到达的读取，每组最多 64 名不同学生。查询开始前即关闭本组，各请求只用本人的报名、入群信息和答卷，独立生成响应编号。本人范围单独查询，报名后再次读取使用新快照。[并发与问卷回归](apps/api/test/recruitment.test.mjs)
