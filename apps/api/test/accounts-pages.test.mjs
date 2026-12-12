@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { demoActivities } from '../scripts/demo-scenarios.mjs';
 import {
-  withPages, loginFailureMessage, link, button, accountSecurity, visible, chooseDate, pickOption, signIn, fits,
+  withPages, loginFailureMessage, link, button, accountSecurity, visible, chooseDate, pickOption, signIn, fits, holdResponse, settleRender,
 } from './page-environment.mjs';
 
 test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_000 }, async t => {
@@ -293,11 +293,21 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await visible(button(teacher, '调整有效期'));
         await student.goto(web + '/managed');
         await visible(student.getByRole('heading', {name:'我的管理活动'}));
-        await button(teacher, '收回负责人资格').click();
-        await visible(teacher.getByText(/学生身份和历史记录保留/));
-        await teacher.getByLabel('办理原因').fill('合成授权结束');
-        await button(teacher, '确认收回资格').click();
-        await visible(teacher.getByText('已收回负责人资格，学生身份保留'));
+        const old = await holdResponse(student, '**/api/v1/me');
+        const focus = () => student.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await focus();
+        await old.received;
+        try {
+          await button(teacher, '收回负责人资格').click();
+          await visible(teacher.getByText(/学生身份和历史记录保留/));
+          await teacher.getByLabel('办理原因').fill('合成授权结束');
+          await button(teacher, '确认收回资格').click();
+          await visible(teacher.getByText('已收回负责人资格，学生身份保留'));
+          await focus();
+          await visible(student.getByText('当前账号无活动管理权限'));
+        } finally { await old.release(); }
+        await settleRender(student);
+        assert.equal(await student.getByRole('heading', {name:'我的管理活动'}).count(), 0, '较早的身份响应不能恢复被收回的入口');
       }
       await student.reload();
       await visible(student.getByText('当前账号无活动管理权限'));

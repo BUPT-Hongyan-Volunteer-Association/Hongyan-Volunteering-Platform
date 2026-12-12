@@ -230,7 +230,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
       v-if="visibleDetail"
       :activity="visibleDetail"
       :key="visibleDetail.id" :preview="!detail"
-      :refreshing="busy" :student="profile.student" @refresh="refreshDetail"
+      :refreshing="busy || !!error" :student="profile.student" @refresh="refreshDetail"
       @applied="applied"
       :show-registrations="hasStudentAccess(profile)"
     />

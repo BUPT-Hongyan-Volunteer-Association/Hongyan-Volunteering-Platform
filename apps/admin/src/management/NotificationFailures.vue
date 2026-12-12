@@ -7,7 +7,7 @@ import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { pageCount, message, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { onPageOverflow, message, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(), router = useRouter();
 const labels = { failed: '投递失败', pending: '等待投递', running: '投递中', delivered: '已投递', superseded: '已被替代' };
@@ -24,14 +24,15 @@ const { data: queue, error, refresh: load } = usePageRead(() => [status.value, p
 const { data: event, loading: detailLoading, error: detailError, refresh: read } = usePageRead(id, async signal => id.value
   ? (await listNotificationEvents({ query: { id: id.value, page_size: 1 }, signal, throwOnError: true })).data.data.items[0]
   : undefined);
-watch(queue, data => {
-  if (!data || id.value || data.page <= 1 || data.items.length) return;
-  const last = pageCount(data);
+onPageOverflow(queue, last => {
   void router.replace({ query: { ...route.query, page: last > 1 ? last : undefined } });
 });
 const reason = ref(''), feedback = ref(''), problem = ref(''), saving = ref(false), heading = ref<HTMLElement>();
 const command = createCommand();
-watch(id, () => { reason.value = feedback.value = problem.value = ''; });
+watch([id, status], ([selected, filter], [, previousFilter]) => {
+  reason.value = problem.value = '';
+  if (selected || filter !== previousFilter) feedback.value = '';
+});
 watch(() => event.value?.id, async selected => { if (selected) { await nextTick(); heading.value?.focus(); } });
 async function retry() {
   if (!event.value || event.value.status !== 'failed' || !reason.value.trim() || saving.value) return;
@@ -59,6 +60,7 @@ function setFilter(value: string) {
 
 <template>
   <h1>通知失败队列</h1>
+  <p v-if="feedback" role="status">{{ feedback }}</p>
   <RecordWorkspace :selected="!!id">
     <template #list>
       <StatusFilter label="投递状态" :options="labels" :model-value="status" @update:model-value="setFilter" />
@@ -93,7 +95,7 @@ function setFilter(value: string) {
         <button @click="read(false); load(false)">刷新投递状态</button>
       </template>
       <p v-else>未读取到通知事件</p>
-      <p v-if="feedback" role="status">{{ feedback }}</p><p v-if="problem" role="alert">{{ problem }}</p>
+      <p v-if="problem" role="alert">{{ problem }}</p>
     </template>
   </RecordWorkspace>
 </template>

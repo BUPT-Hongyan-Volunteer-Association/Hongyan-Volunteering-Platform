@@ -239,7 +239,12 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
     await button(owner,'保存草稿').click();
     await visible(owner.getByText('草稿已保存',{exact:true}));
     await approve(['仅限周日']);
+    await helper.route('**/api/v1/activities/' + activityId, route => route.abort('failed'), { times: 1 });
     await button(helper,'申请报名').click();
+    await visible(button(helper, '重新读取详情'));
+    assert.ok(await button(helper, '申请报名').isDisabled(), '版本冲突后重新读取失败，不能继续提交旧版问卷');
+    assert.equal(await other.getByRole('textbox',{name:'备注'}).inputValue(), '保留这段内容');
+    await button(helper, '重新读取详情').click();
     await visible(other.getByText('报名项目和问卷已更新，请重新选择变更的项目并复核答案'));
     assert.equal(await other.getByRole('checkbox', {name:/咨询岗/}).isChecked(), false);
     assert.equal(await other.getByRole('checkbox', {name:/讲解岗/}).isChecked(), true);

@@ -341,9 +341,15 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         resource_id: randomUUID(), status: 'failed', last_error: '源通知读取失败', attempt_count: 6,
         payload: { source_notice_id: randomUUID(), student_id: participant.id, registration_version: 1 },
       } });
+      const firstPage = Array.from({ length: 20 }, () => ({
+        id: randomUUID(), event_key: randomUUID(), resource_id: randomUUID(), event_type: 'gathering_supplement',
+        status: 'failed', payload: {}, created_at: new Date(event.created_at.getTime() + 1000),
+      }));
+      await db.notificationEvent.createMany({ data: firstPage });
       try {
-        await teacher.goto(admin + '/manage/failures');
-        await teacher.locator('.entry-list a').first().click();
+        await teacher.goto(admin + '/manage/failures?status=failed');
+        await button(teacher, '下一页').click();
+        await teacher.getByRole('link', { name: new RegExp(event.id.slice(0, 8)) }).click();
         await visible(teacher.getByText('源通知读取失败'));
         const trigger = button(teacher, '重新排队');
         assert.ok(await trigger.isDisabled());
@@ -355,9 +361,13 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         await visible(teacher.locator('dd').filter({hasText:'已被替代'}));
         assert.equal(await db.notice.count({where:{source_event_id: event.id}}), 0);
         await link(teacher, '返回通知队列').click();
-        await visible(teacher.getByText('当前条件下没有通知事件'));
+        await teacher.waitForURL(url => url.pathname === '/manage/failures' && !url.searchParams.has('page'));
+        assert.equal(new URL(teacher.url()).search, '?status=failed', '末页清空后恢复有效页码并保留筛选');
+        await visible(teacher.locator('.entry-list a'));
+        assert.equal(await teacher.locator('.entry-list a').count(), 20);
+        await visible(teacher.getByText('事件已重新排队'));
       } finally {
-        await db.notificationEvent.delete({where: {id: event.id}});
+        await db.notificationEvent.deleteMany({where: {id: {in: [event.id, ...firstPage.map(row => row.id)]}}});
       }
     });
 
@@ -691,6 +701,36 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       const openedNotice = helper.getByRole('heading', { name: '请带志愿者证件', exact: true }).locator('..');
       await visible(openedNotice.getByText('已读未确认', { exact: true }));
       await visible(badge.getByText('1', { exact: true }));
+      const personal = { account: { username: '0000000004' }, role: { in: ['student', 'organizer'] } };
+      const grants = await db.roleGrant.findMany({ where: personal });
+      await db.roleGrant.deleteMany({ where: personal });
+      try {
+        const late = await holdResponse(helper, url => ['/api/v1/me', '/api/v1/me/notices'].includes(url.pathname));
+        const failed = helper.waitForResponse(response => response.url().endsWith('/ack'));
+        await button(helper, '确认收到').click();
+        assert.equal((await failed).status(), 403);
+        await late.received;
+        try {
+          await settleRender(helper);
+          assert.equal(await openedNotice.count(), 0, '身份复核尚未返回时，失权通知正文应立即清除');
+          assert.equal(await helper.locator('.notice-queue a').count(), 0);
+          assert.equal(await badge.count(), 0);
+        } finally { await late.release(); }
+      } finally {
+        await db.roleGrant.createMany({ data: grants });
+      }
+      await helper.reload();
+      await visible(openedNotice.getByText('已读未确认', { exact: true }));
+
+      // 同人重新登录轮换会话，原标签需核对后手动确认。
+      const csrf = await helper.request.get(web + '/api/v1/auth/csrf');
+      const rotated = await helper.request.post(web + '/api/v1/auth/login', {
+        headers: { 'X-CSRF-Token': (await csrf.json()).data.csrf_token }, data: { username: '0000000004', password },
+      });
+      assert.equal(rotated.status(), 200);
+      await button(helper, '确认收到').click();
+      await visible(helper.getByText('会话已更新，请核对后重试'));
+      assert.ok(await openedNotice.getByText('已读未确认', { exact: true }).isVisible());
       await link(helper, '返回通知').click();
       await link(helper, '全部 2').click();
       const releaseAck = Promise.withResolvers();
