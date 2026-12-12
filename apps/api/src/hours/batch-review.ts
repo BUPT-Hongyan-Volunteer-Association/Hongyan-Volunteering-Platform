@@ -47,9 +47,11 @@ async function checkedRows(tx: Tx, batch: HourImportBatch, now: Date, reauthoriz
   const rows = await batchRows(tx, batch);
   await lockLedger(tx, rows);
   await reauthorize();
+  const revisions = [...new Set(rows.map(row => row.bound_schedule_revision))];
+  // 旧预览明细是 JSON，缺失或超出 PostgreSQL integer 范围的版本不能交给 Prisma 查询。
+  if (revisions.some(rev => !Number.isInteger(rev) || rev < 1 || rev > 2147483647)) versionConflict();
   const { existing, daily } = indexHistory(await readHistory(tx, rows));
   const facts = await readFactReviews(tx, rows);
-  const revisions = [...new Set(rows.map(row => row.bound_schedule_revision))];
   const coverage = approvedCoverage(await tx.activityRevision.findMany({
     where: { activity_id: batch.activity_id, revision: { in: revisions } },
     select: { revision: true, revision_state: true, content: true },

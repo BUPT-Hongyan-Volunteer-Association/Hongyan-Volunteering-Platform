@@ -579,7 +579,21 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const batch = await preview(owner, archived, [{ student: a, day }], 'new', 1);
       assert.deepEqual([batch.activity_title, batch.schedule_revision], ['更新后的安排', 1]);
       const pending = await submit(owner, batch);
-      result(await teacher.write('POST', decision(pending), approved(pending)), 200);
+      const key = randomUUID();
+      const approve = () => teacher.write('POST', decision(pending), approved(pending), key);
+      const where = { batch_id_row_number: { batch_id: batch.id, row_number: 2 } };
+      const { detail: original } = await db.hourImportRow.findUniqueOrThrow({ where });
+      const replace = detail => db.hourImportRow.update({ where, data: { detail } });
+      // 旧预览缺少绑定版本或版本超出数据库范围时，应按版本冲突拒绝入账。
+      for (const bound_schedule_revision of [undefined, null, 1.5, 2147483648]) {
+        await replace({ ...original, bound_schedule_revision });
+        const response = await approve();
+        assert.deepEqual([response.status, response.code], [409, 'version_conflict'], String(bound_schedule_revision));
+      }
+      assert.deepEqual(result(await teacher.request(detail(pending)), 200), pending);
+      assert.equal(await db.hourRecord.count({ where: { batch_id: batch.id } }), 0);
+      await replace(original);
+      result(await approve(), 200);
       const record = (await myDay(alice, day)).items.find(row => row.activity_id === archived.id);
       assert.deepEqual([record.origin_schedule_revision, record.activity_title], [1, '原安排']);
       const request = result(await owner.write('POST', '/organizer/hour-records/' + record.id + '/void-requests',

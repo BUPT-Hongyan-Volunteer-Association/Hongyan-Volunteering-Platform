@@ -204,16 +204,24 @@ export class HourBatchesController {
 
   @Post('hour-imports/:id/retry') @HttpCode(202)
   async retry(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
-    const batch = await this.db.hourImportBatch.findFirst({where:{id,activity:managedScope(req.actor)},select:{activity_id:true}});
-    if (!batch) return invisible();
-    const response = await this.commands.runScopedActivity(req, batch.activity_id, 'manage', async (tx) => {
-      const {expected_version} = validate<VersionAction>('version_action',req.body);
-      const current = await tx.hourImportBatch.findUniqueOrThrow({where:{id},select:{version:true}});
-      checkVersion(current.version,expected_version);
-      const changed = await tx.hourImportBatch.updateMany({ where:{id,status:'failed',version:expected_version}, data:{status:'validating',
-        retry_count:{increment:1},version:{increment:1},validation_by:req.actor.account_id,summary:emptySummary()} });
-      if (!changed.count) return wrongState();
-      return batchView(await tx.hourImportBatch.findUniqueOrThrow({ where: { id }, include: withEvidenceFiles }));
+    const batch = await this.db.hourImportBatch.findFirst({
+      where: { id, activity: managedScope(req.actor) }, select: { activity_id: true },
+    });
+    if (!batch) invisible();
+    const response = await this.commands.runScopedActivity(req, batch.activity_id, 'manage', async (tx, _actor, reauthorize) => {
+      const { expected_version } = validate<VersionAction>('version_action', req.body);
+      const [current] = await tx.$queryRaw<{ version: number; status: string }[]>`
+        SELECT version, status FROM hour_import_batch
+        WHERE id = ${id}::uuid AND activity_id = ${batch.activity_id}::uuid FOR UPDATE`;
+      const actor = await reauthorize();
+      if (!current) invisible();
+      checkVersion(current.version, expected_version);
+      if (current.status !== 'failed') wrongState();
+      return batchView(await tx.hourImportBatch.update({
+        where: { id }, include: withEvidenceFiles,
+        data: { status: 'validating', retry_count: { increment: 1 }, version: { increment: 1 },
+          validation_by: actor.account_id, summary: emptySummary() },
+      }));
     });
     this.worker.wake();
     return response;

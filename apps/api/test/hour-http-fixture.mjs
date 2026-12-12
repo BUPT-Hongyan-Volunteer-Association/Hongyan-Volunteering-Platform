@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { pollUntil } from './poll-until.mjs';
+import { revokeWhileBlocked } from './prepare-test-database.mjs';
 import { strFromU8, unzipSync } from 'fflate';
 import { validate } from '../dist/validation.js';
 
@@ -78,6 +79,11 @@ export async function checkHourHttp(db,{activityId,bytes,fixed,ownerId,legacyWor
   }
   const retryKey = randomUUID();
   await result(await retry(failed,randomUUID(),failed.version-1),409);
+  const blocked = await revokeWhileBlocked(db, ownerId, 'organizer',
+    tx => tx.$executeRaw`SELECT id FROM hour_import_batch WHERE id = ${failed.id}::uuid FOR UPDATE`,
+    () => retry(failed, retryKey));
+  await result(blocked, 403);
+  assert.deepEqual(await settled(failed.id, 'failed'), failed);
   const replay = await Promise.all([retry(failed,retryKey),retry(failed,retryKey)]);
   assert.deepEqual(await result(replay[0],202),await result(replay[1],202));
   const ready = await settled(failed.id,'ready');
