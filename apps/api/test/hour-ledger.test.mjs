@@ -245,6 +245,10 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const own = result(await owner.request('/organizer/activities/' + activity.id + '/appeals'), 200);
       assert.deepEqual(new Set(own.items.map((row) => row.id)), new Set([wrong.id, missing.id]));
       const data = { items: [pair(source, b, activity, day)], reason: '已核对学生记录', appeal_id: wrong.id };
+      const oversized = await owner.write('POST', groupPath, {
+        ...data, items: [{ ...data.items[0], target_schedule_revision: 2147483648 }],
+      });
+      assert.equal(oversized.status, 422);
       crossRepair = validate('hour_correction_group', result(await owner.write('POST', groupPath, data), 201));
       assert.equal((await bob.request('/hour-correction-groups/' + crossRepair.id)).status, 404);
       assert.equal((await myDay(alice, day)).total_hours, '2.0');
@@ -259,6 +263,21 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.equal((await owner.request(rekeyPath)).status, 403);
       assert.equal(result(await teacher.request(rekeyPath), 200).total, 0);
       assert.equal((await close(wrong, 'rekey_hours')).status, 422);
+      const replacePair = item => db.hourCorrectionGroup.update({
+        where: { id: crossRepair.id }, data: { items: [item] },
+      });
+      const [savedPair] = crossRepair.items;
+      for (const item of [
+        { ...savedPair, target_schedule_revision: null },
+        { ...savedPair, target_schedule_revision: '1' },
+        { ...savedPair, source_record: { ...savedPair.source_record, origin_schedule_revision: 1.5 } },
+      ]) {
+        await replacePair(item);
+        const attempt = await teacher.write('POST', groupDecision(crossRepair), approved(crossRepair));
+        assert.deepEqual([attempt.status, attempt.code], [409, 'version_conflict']);
+      }
+      assert.equal(await db.hourRecord.count({ where: { correction_group_id: crossRepair.id } }), 0);
+      await replacePair(savedPair);
       const repaired = result(await teacher.write('POST', groupDecision(crossRepair), approved(crossRepair)), 200);
       assert.equal(repaired.status, 'approved');
       const eligible = result(await teacher.request(rekeyPath), 200);

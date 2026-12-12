@@ -9,7 +9,7 @@ import type { HourCorrectionGroup } from '../generated/prisma/client.js';
 import { audit } from '../audit.js';
 import { approvedCoverage, dateText, indexHistory, lockLedger, projectWarnings, readHistory, recordKey, tenths,
   versionConflict, type Projection } from './ledger-data.js';
-import { beijingDay, hours } from './values.js';
+import { beijingDay, hours, validScheduleRevision } from './values.js';
 import { approvedOrigin, hourRecordInclude, hourRecordViews } from './read-ledger.js';
 import { acceptWarnings, warningSnapshot } from './warnings.js';
 import { enqueueHourNotices } from './events.js';
@@ -49,15 +49,20 @@ async function checkGroup(tx: Tx, items: HourRekeyItem[], now: Date, creating: b
   const keys = items.flatMap((item) => [item.source_record, targetKey(item)]);
   await lockLedger(tx, keys);
   await reauthorize();
+  const versions = items.flatMap(({ source_record, target_activity_id, target_schedule_revision }, index) => {
+    if (!validScheduleRevision(source_record.origin_schedule_revision)) versionConflict();
+    if (!validScheduleRevision(target_schedule_revision)) {
+      if (!creating) versionConflict();
+      invalid('items.' + index + '.target_schedule_revision', '目标活动没有对应的获批安排');
+    }
+    return [
+      { activity_id: source_record.activity_id, revision: source_record.origin_schedule_revision },
+      { activity_id: target_activity_id, revision: target_schedule_revision },
+    ];
+  });
   const { existing, daily } = indexHistory(await readHistory(tx, keys));
   const revisions = await tx.activityRevision.findMany({
-    where: {
-      revision_state: 'approved',
-      OR: items.flatMap(({ source_record, target_activity_id, target_schedule_revision }) => [
-        { activity_id: source_record.activity_id, revision: source_record.origin_schedule_revision },
-        { activity_id: target_activity_id, revision: target_schedule_revision },
-      ]).filter(key => key.revision <= 2147483647),
-    },
+    where: { revision_state: 'approved', OR: versions },
     select: { activity_id: true, revision: true, revision_state: true, content: true },
   });
   const coverages = new Map(activityIds(items).map((id) =>

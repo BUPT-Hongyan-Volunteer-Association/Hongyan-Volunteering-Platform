@@ -11,7 +11,7 @@ import { batchView, digest, emptySummary, type SourceInfo } from './batch-data.j
 import { withEvidenceFiles } from './evidence.js';
 import { approvedCoverage, dateText, factKey, indexHistory, lockLedger, projectWarnings, readFactReviews,
   readHistory, recordKey, tenths, versionConflict, type LedgerKey } from './ledger-data.js';
-import { beijingDay, hours, normalizeFact } from './values.js';
+import { beijingDay, hours, normalizeFact, validScheduleRevision } from './values.js';
 import { acceptWarnings, warningSnapshot } from './warnings.js';
 import { enqueueHourNotices } from './events.js';
 
@@ -48,8 +48,7 @@ async function checkedRows(tx: Tx, batch: HourImportBatch, now: Date, reauthoriz
   await lockLedger(tx, rows);
   await reauthorize();
   const revisions = [...new Set(rows.map(row => row.bound_schedule_revision))];
-  // 旧预览明细是 JSON，缺失或超出 PostgreSQL integer 范围的版本不能交给 Prisma 查询。
-  if (revisions.some(rev => !Number.isInteger(rev) || rev < 1 || rev > 2147483647)) versionConflict();
+  if (!revisions.every(validScheduleRevision)) versionConflict();
   const { existing, daily } = indexHistory(await readHistory(tx, rows));
   const facts = await readFactReviews(tx, rows);
   const coverage = approvedCoverage(await tx.activityRevision.findMany({

@@ -15,6 +15,7 @@ import { validate } from '../validation.js';
 import { batchSummaries, batchView, digest, emptySummary, mime } from './batch-data.js';
 import { HourValidationWorker } from './validation-worker.js';
 import { requestVoid, reviewBatch, submitBatch } from './batch-review.js';
+import { validScheduleRevision } from './values.js';
 
 const maxSize = 5242880;
 const statuses = ['validating','invalid','ready','pending_review','approved','rejected','failed'];
@@ -41,7 +42,7 @@ function options(body: Record<string,unknown>) {
   const mode = choice(body.mode,'mode',['new','correction']);
   const revision = body.schedule_revision;
   if (revision !== undefined && (mode !== 'new' || typeof revision !== 'string' || !/^[1-9]\d*$/.test(revision)
-    || !Number.isSafeInteger(Number(revision)) || Number(revision) > 2147483647)) invalid('schedule_revision','仅新增模式可指定正整数安排版本');
+    || !validScheduleRevision(Number(revision)))) invalid('schedule_revision','仅新增模式可指定正整数安排版本');
   const previous = body.previous_batch_id, description = body.source_description;
   if (previous !== undefined && !isUuid(previous)) return invalid('previous_batch_id','批次 ID 无效');
   if (description !== undefined && (typeof description !== 'string' || !description.trim() || [...description].length > 2000)) return invalid('source_description','说明须为 1 至 2000 字');
