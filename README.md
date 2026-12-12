@@ -9,7 +9,7 @@
 | 审核员 | 从「待办」进入活动和时长审核、异常审核及申诉。从「学生档案」批量建档、查个人台账，按授权办理账号与活动交接。 |
 | 技术管理员 | 从「账号与角色」创建后台账号、管理角色和凭证，在「审计记录」核对变更。 |
 
-产品需求文档在本地维护。仓库提供接口契约、两份 v1.5 导入模板和工程使用说明。[OpenAPI 契约](packages/contracts/openapi_v1.2.5.yaml) · [导入模板](packages/contracts/templates/) · [三端界面规范](DESIGN.md) · [日程范围与分页](docs/timeline.md) · [页面截图](docs/ui-samples/README.md) · [工程协作约定](AGENTS.md)
+产品需求文档 v1.3.13 在本地维护。仓库提供接口契约、两份 v1.5 导入模板和工程使用说明。[OpenAPI 契约](packages/contracts/openapi_v1.2.5.yaml) · [导入模板](packages/contracts/templates/) · [三端界面规范](DESIGN.md) · [日程范围与分页](docs/timeline.md) · [页面截图](docs/ui-samples/README.md) · [工程协作约定](AGENTS.md)
 
 ## 账号与活动团队
 
@@ -67,7 +67,7 @@ macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_
 
 ## 开发检查
 
-完成本地配置后，在仓库根目录运行下列命令。数据库与浏览器回归使用独立测试库，连接账号须有建库权限。
+按角色验证业务时，先查看[测试环境验收清单](docs/acceptance.md)。运行自动回归前，完成本地配置并在仓库根目录执行下列命令。数据库与浏览器回归使用独立测试库，连接账号须有建库权限。
 
 ```sh
 pnpm typecheck
