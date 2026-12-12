@@ -30,9 +30,6 @@ const exportInput = computed(() => ({ ...props.scope, ...filters.value }));
 const from = ref(''), to = ref(''), history = ref(false);
 const datesChanged = computed(() => from.value !== (filters.value.from_date ?? '') || to.value !== (filters.value.to_date ?? ''));
 const historyChanged = computed(() => history.value !== filters.value.include_history);
-watch(filters, (current) => {
-  from.value = current.from_date ?? ''; to.value = current.to_date ?? ''; history.value = current.include_history;
-}, { immediate: true });
 function applyFilters() {
   const query = { ...route.query, from_date: from.value || undefined, to_date: to.value || undefined,
     include_history: history.value ? 'true' : undefined, hour_page: undefined };
@@ -76,8 +73,16 @@ watch(
     () => filters.value.to_date,
     () => filters.value.include_history,
     activityId,
+    studentId,
+    () => props.scope.type,
   ],
-  clearSelection,
+  ([start, end, includeHistory]) => {
+    from.value = start ?? '';
+    to.value = end ?? '';
+    history.value = includeHistory;
+    clearSelection();
+  },
+  { immediate: true },
 );
 const statuses: Record<HourRecord['status'], string> = { current: '有效', superseded: '已更正', voided: '已撤销' };
 defineExpose({ refresh, clear });

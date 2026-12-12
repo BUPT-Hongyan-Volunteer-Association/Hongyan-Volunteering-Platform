@@ -294,6 +294,10 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await button(owner, '清除起始日期').click();
   assert.ok(await button(owner, '导出所选学生汇总').isDisabled());
   assert.ok(await summary.isDisabled());
+  await button(owner, '上一页').click();
+  await owner.getByRole('navigation', { name: '分页' }).getByText(/^第\s*1\s*\//).waitFor();
+  assert.equal(await history.isChecked(), false, '翻页须保留尚未查询的历史选项');
+  assert.ok(await summary.isDisabled(), '翻页后仍有未应用的日期，不能下载原范围的汇总');
   await chooseDate(owner, '起始日期', day);
   await history.check();
   const summaryDownload = owner.waitForEvent('download');

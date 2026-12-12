@@ -708,13 +708,14 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       const grants = await db.roleGrant.findMany({ where: personal });
       await db.roleGrant.deleteMany({ where: personal });
       try {
-        const late = await holdResponse(helper, url => ['/api/v1/me', '/api/v1/me/notices'].includes(url.pathname));
+        const late = await holdResponse(helper, '**/api/v1/me');
         const failed = helper.waitForResponse(response => response.url().endsWith('/ack'));
         await button(helper, '确认收到').click();
         assert.equal((await failed).status(), 403);
         await late.received;
         try {
           await settleRender(helper);
+          assert.ok(await helper.getByRole('heading', { name: '通知', exact: true }).isVisible());
           assert.equal(await openedNotice.count(), 0, '身份复核尚未返回时，失权通知正文应立即清除');
           assert.equal(await helper.locator('.notice-queue a').count(), 0);
           assert.equal(await badge.count(), 0);

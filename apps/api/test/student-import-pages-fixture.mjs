@@ -330,6 +330,7 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await page.getByRole('heading', { name: '学生档案' }).waitFor();
   await studentRow.waitFor();
   await fits(page);
+  assert.deepEqual(await studentRow.locator('.actions a').allTextContents(), ['核对账号', '修正资料', '查看时长']);
   assert.ok(await studentRow.evaluate(row => {
     const table = row.closest('.scroll-table');
     return table.scrollWidth <= table.clientWidth + 1 &&
