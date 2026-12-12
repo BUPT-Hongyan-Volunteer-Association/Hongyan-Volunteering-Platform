@@ -53,7 +53,7 @@ function setQuery(field: string, value: string) {
 }
 
 const actions: Record<string, string> = {
-  correct_hours: '同一笔时长已更正', void_hours: '整笔时长已撤销', rekey_hours: '错帐修复已批准',
+  correct_hours: '同一笔时长已更正', void_hours: '整笔时长已撤销', rekey_hours: '错账修复已批准',
   add_missing_hours: '漏记时长已补记', revoke_incident: '异常已正式撤销',
 };
 const action = ref<AppealDecision['resolution_action']>('none');
@@ -211,7 +211,7 @@ async function decide(decision: AppealDecision['decision']) {
             </select>
           </label>
           <label v-if="action === 'add_missing_hours'">结果来源
-            <select v-model="originKind"><option value="batch">时长批次</option><option value="group">错帐修复</option></select>
+            <select v-model="originKind"><option value="batch">时长批次</option><option value="group">错账修复</option></select>
           </label>
           <label v-if="origin">已批准的结果
             <select v-model="originId"><option value="">选择批准记录</option>

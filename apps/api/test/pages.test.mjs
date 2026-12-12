@@ -209,7 +209,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           '时长批次',
           '时长台账',
           '时长反馈',
-          '错帐修复',
+          '错账修复',
         ]) {
           const nav = owner.getByRole('navigation', { name: '活动工作区' });
           await link(nav, tab).click();
@@ -239,7 +239,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           const empty = {
             退出与恢复: '暂无符合条件的退出申请',
             时长反馈: '当前没有反馈',
-            错帐修复: '当前没有修复申请',
+            错账修复: '当前没有修复申请',
             时长台账: '当前条件下没有时长记录',
           }[tab];
           await visible(owner.getByText(empty, { exact: true }));
@@ -253,7 +253,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         const inboxTitleSize = await teacher.getByRole('heading', { level: 1, name: '待办' })
           .evaluate((el) => getComputedStyle(el).fontSize);
         for (const section of [
-          '错帐修复',
+          '错账修复',
           '异常审核',
           '申诉与更正',
           '账号与角色',
@@ -269,7 +269,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
             const title = teacher.getByRole('heading', { level: 1, name: '异常审核', exact: true });
             assert.equal(await title.evaluate((el) => getComputedStyle(el).fontSize), inboxTitleSize);
           }
-          if (section === '错帐修复') {
+          if (section === '错账修复') {
             const filter = teacher.getByRole('group', { name: '审核状态' });
             const pending = button(filter, '待审核');
             const all = button(filter, '全部');
@@ -286,7 +286,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
             assert.equal(await all.getAttribute('aria-pressed'), 'true');
           }
           const empty = {
-            错帐修复: '当前没有修复申请',
+            错账修复: '当前没有修复申请',
             异常审核: '没有异常记录',
             申诉与更正: '当前没有反馈',
             通知失败队列: '当前条件下没有通知事件',

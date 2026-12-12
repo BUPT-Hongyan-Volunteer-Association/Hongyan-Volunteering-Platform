@@ -205,7 +205,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
     await shown(text(page, '筛选范围内累计 ' + total + ' 小时'));
   }
 
-  await link(teacher, '错帐修复').click();
+  await link(teacher, '错账修复').click();
   await link(teacher, new RegExp(groupId.slice(0, 8))).click();
   await shown(text(teacher, /目标账/));
   await button(teacher, '批准整组').click();

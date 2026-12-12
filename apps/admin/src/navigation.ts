@@ -4,7 +4,7 @@ export const navigation = {
   teams: { to: '/manage/teams', label: '活动团队', icon: 'User' },
   reviews: { to: '/reviews', label: '活动审核', icon: 'DocumentChecked' },
   hours: { to: '/hours', label: '时长审核', icon: 'Clock' },
-  corrections: { to: '/manage/corrections', label: '错帐修复', icon: 'CopyDocument' },
+  corrections: { to: '/manage/corrections', label: '错账修复', icon: 'CopyDocument' },
   incidents: { to: '/manage/incidents', label: '异常审核', icon: 'Warning' },
   appeals: { to: '/manage/appeals', label: '申诉与更正', icon: 'ChatLineSquare' },
   students: { to: '/manage/students', label: '学生档案', icon: 'User' },

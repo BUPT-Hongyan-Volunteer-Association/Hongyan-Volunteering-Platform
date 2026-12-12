@@ -15,6 +15,7 @@ import {
 import { dateWindow, validDate, validUnit, windowLabel } from '@hongyan/ui/timeWindow';
 import {
   activityPrimaryStatus,
+  capacityUnit,
   phaseLabels,
   phaseOptions,
 } from '@hongyan/ui/activityDisplay';
@@ -394,7 +395,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
                 <span><UiIcon name="Calendar" />{{ serviceDateText(row.schedule) }}</span>
               </div>
               <div class="entry-foot">
-                <span>名额 {{ row.capacity }} 人</span>
+                <span>录取名额 {{ row.capacity }} {{ capacityUnit(row) }}</span>
               </div>
             </div>
             <UiIcon name="ArrowRight" class="entry-arrow" />

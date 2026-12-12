@@ -3,7 +3,7 @@ import { registrationItemLabel, serviceDateText } from '@hongyan/contracts/activ
 import { computed, ref } from 'vue';
 import UiIcon, { type IconName } from '@hongyan/ui/UiIcon.vue';
 import ActivitySignup from './ActivitySignup.vue';
-import { activityPrimaryStatus, localDateTime as date } from '@hongyan/ui/activityDisplay';
+import { activityPrimaryStatus, capacityUnit, localDateTime as date } from '@hongyan/ui/activityDisplay';
 import {
   listMyNotices,
   type Activity, type Student,
@@ -100,8 +100,8 @@ const conditions: [keyof Activity, string, IconName][] = [
             </dd>
           </template>
           <dt><UiIcon name="User" />录取名额</dt>
-          <dd>{{ activity.capacity }} 人</dd>
-          <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} 人</dd>
+          <dd>{{ activity.capacity }} {{ capacityUnit(activity) }}</dd>
+          <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} {{ capacityUnit(activity) }}</dd>
           <template v-if="activity.registration_phase === 'open' && activity.registration_mode !== 'batch' && activity.item_availability?.[0]">
             <dt>剩余可报</dt><dd>{{ activity.item_availability[0].remaining }} 人<span v-if="activity.waitlist_capacity">（含候补）</span></dd>
           </template>

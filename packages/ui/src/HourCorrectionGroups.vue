@@ -123,7 +123,7 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
 </script>
 <template>
   <section class="corrections">
-    <h1>错帐修复</h1>
+    <h1>错账修复</h1>
     <p v-if="savedMessage" role="status">{{ savedMessage }}</p>
     <template v-if="creating">
       <RouterLink class="back-link" :to="{ path: base, query: listQuery }">返回修复列表</RouterLink>
@@ -143,7 +143,7 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
         <div v-else class="entry-list">
           <RouterLink v-for="item in queue.items" :key="item.id" :to="{ path: base + '/' + item.id, query: listQuery }"
             :class="{ selected: item.id === id }">
-            <div><strong>{{ item.items.length }} 对错帐修复</strong><small>{{ beijing(item.created_at) }} · {{ item.id.slice(0, 8) }}</small></div>
+            <div><strong>{{ item.items.length }} 对错账修复</strong><small>{{ beijing(item.created_at) }} · {{ item.id.slice(0, 8) }}</small></div>
             <span class="state-chip">{{ labels[item.status] }}</span>
           </RouterLink>
         </div>
@@ -189,7 +189,7 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
               <button v-if="canWithdraw" :disabled="paused" @click="openWithdrawal">撤回修复组</button>
             </div>
             <ConfirmAction v-if="canWithdraw" :key="group.id + ':' + group.version" ref="withdrawDialog"
-              title="撤回修复组" :description="`确定撤回修复组 ${group.id.slice(0, 8)}？组内 ${group.items.length} 对错帐将退出审核，台账保留原记录。`"
+              title="撤回修复组" :description="`确定撤回修复组 ${group.id.slice(0, 8)}？组内 ${group.items.length} 对错账将退出审核，台账保留原记录。`"
               confirm-label="确认撤回修复组" :busy="busy" :disabled="paused || !withdrawalReason.trim()" :discard-changes="!!withdrawalReason" :error="problem" @confirm="act('withdrawn')">
               <label class="correction-reason">撤回原因<textarea v-model="withdrawalReason" maxlength="2000" rows="3" required :disabled="busy" /></label>
             </ConfirmAction>

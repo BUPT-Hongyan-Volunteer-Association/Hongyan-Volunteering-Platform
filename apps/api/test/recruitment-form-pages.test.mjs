@@ -117,8 +117,11 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
       await visible(button(owner,'按答卷筛选'));
     } finally { await editor.close(); }
     await student.goto(web);
+    await visible(student.locator('.activity-list li').filter({ hasText: title }).getByText('录取名额 4 人次', { exact: true }));
     await link(student,title).click();
     await visible(student.getByText('请携带学生证'));
+    assert.deepEqual(await student.locator('dt').filter({ hasText: /^(录取|候补)名额$/ }).locator('+ dd').allTextContents(),
+      ['4 人次', '4 人次']);
     await visible(student.getByText('提前十分钟集合'));
     const signup = student.locator('form.signup');
     await signup.getByRole('checkbox',{name:/讲解岗/}).check();

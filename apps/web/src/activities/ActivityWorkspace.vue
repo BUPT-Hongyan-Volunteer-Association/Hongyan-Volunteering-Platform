@@ -44,7 +44,7 @@ const groups = [
   { name: '活动设置', links: [['', '活动团队'], ['edit', '编辑与送审']] },
   { name: '人员管理', links: [['roster', '报名名单'], ['requests', '退出与恢复'], ['incidents', '异常登记']] },
   { name: '通知与回执', links: [['notices', '活动通知']] },
-  { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账'], ['corrections', '错帐修复'], ['appeals', '时长反馈']] },
+  { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账'], ['corrections', '错账修复'], ['appeals', '时长反馈']] },
 ] as const;
 let handoff: { purpose: PeoplePurpose; activityId: string; actorId: string; selection: PeopleSelection } | undefined;
 let rosterFilters: RosterFilters | undefined;
