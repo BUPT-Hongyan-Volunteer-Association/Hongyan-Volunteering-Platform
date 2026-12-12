@@ -7,6 +7,9 @@ import { createScheduleDataset, createScheduleDemo } from './timeline-fixture.mj
 
 import { withPages, lostTeamMessage, link, button, accountSecurity, visible, openOptions, chooseDate, pickOption, holdResponse, settleRender, capture, fits } from './page-environment.mjs';
 
+// Firefox 分别换算边界和尺寸时，相同位置可能相差十万分之几 CSS 像素。
+const layoutPrecision = 0.001;
+
 test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 }, async t => {
   await withPages(t, async ({ password, web, admin, api, browser, student, owner, joined, helper, teacher, db, first, firstDate }) => {
     // The cross-page roster below contains 48 active applications before further students apply.
@@ -110,7 +113,15 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       assert.equal(await roster.inputValue(), '');
     });
     const demo = await createScheduleDemo(db);
-    await t.test('宽屏正文铺满侧栏以外的空间，收起侧栏后随之扩展', async () => {
+    function restoreViewports(t) {
+      for (const page of [student, owner, teacher]) {
+        const original = page.viewportSize();
+        t.after(() => page.setViewportSize(original));
+      }
+    }
+
+    await t.test('宽屏正文铺满侧栏以外的空间，收起侧栏后随之扩展', async t => {
+      restoreViewports(t);
       for (const page of [student, owner, teacher]) {
         await page.setViewportSize({ width: 1920, height: 1080 });
       }
@@ -143,7 +154,8 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await button(teacher, '展开导航').click();
     });
 
-    await t.test('两种宽度从首页抵达个人页、活动工作区、后台和日程', async () => {
+    await t.test('两种宽度从首页抵达个人页、活动工作区、后台和日程', async t => {
+      restoreViewports(t);
       for (const width of [390, 1440]) {
         for (const p of [student, owner, teacher]) await p.setViewportSize({ width, height: 900 });
         await student.goto(web);
@@ -219,7 +231,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
             const group = nav.getByRole('group', { name: '通知与回执', exact: true });
             const heading = await group.getByText('通知与回执', { exact: true }).boundingBox();
             const entry = await link(group, tab).boundingBox();
-            assert.ok(heading && entry && entry.y >= heading.y + heading.height);
+            assert.ok(heading && entry && entry.y + layoutPrecision >= heading.y + heading.height);
             await visible(owner.getByText(/本活动还没有发出过通知/));
             await fits(owner);
             continue;
@@ -536,7 +548,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await capture(helper, 'notice-summary');
       const readingWidth = (await inbox.boundingBox()).width;
       await helper.setViewportSize({ width: 1920, height: 1080 });
-      assert.equal((await inbox.boundingBox()).width, readingWidth);
+      assert.ok(Math.abs((await inbox.boundingBox()).width - readingWidth) < layoutPrecision);
       await fits(helper);
       await link(helper, '未读 1').click();
       const search = helper.getByRole('searchbox', { name: '搜索通知' });
@@ -1415,7 +1427,9 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           count,
         );
       }
-      assert.deepEqual(await scale.getByRole('button').allTextContents(), ['周', '月']);
+      const scaleLabels = await scale.evaluate(group =>
+        Array.from(group.querySelectorAll('button'), button => button.textContent));
+      assert.deepEqual(scaleLabels, ['周', '月']);
       const segment = student.locator('.chart tr').filter({ hasText: '校园服务丙' }).locator('rect[role=button]');
       await segment.focus();
       await student.keyboard.press('Enter');
