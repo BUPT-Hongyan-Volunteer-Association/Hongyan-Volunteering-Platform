@@ -1,4 +1,10 @@
-import { commonPasswordStems } from './common-passwords.js';
+import { commonPasswords } from './common-passwords.js';
+
+// 词表只保留已满足长度与字母数字要求的条目；再从中派生去掉尾随数字的词干，
+// 用来识别 Password123 这类在常见词后加数字的变体。
+const commonPasswordBases = new Set(
+  [...commonPasswords].map(password => password.replace(/\d+$/, '')).filter(stem => stem.length >= 4),
+);
 
 export interface PasswordIdentity {
   username: string;
@@ -27,7 +33,7 @@ function isCommonPassword(password: string) {
   }
   for (const variant of [...variants]) variants.add(variant.replace(/^[^a-z]+|[^a-z]+$/g, ''));
   for (const variant of [...variants]) variants.add(deLeet(variant));
-  return [...variants].some(variant => commonPasswordStems.has(variant));
+  return [...variants].some(variant => commonPasswords.has(variant) || commonPasswordBases.has(variant));
 }
 
 const keyboardSequences = [
