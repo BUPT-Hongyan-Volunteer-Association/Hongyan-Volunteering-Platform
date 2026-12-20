@@ -7329,7 +7329,7 @@ components:
           minLength: 1
         new_password:
           type: string
-          description: 至少 8 个字符，同时包含英文字母和数字。字母大小写均可，特殊符号可选。首次用初始密码或临时凭证登录时，新密码还须与当前凭证不同。
+          description: 至少 8 个字符，同时包含英文字母和数字。字母大小写均可，特殊符号可选。不得使用常见弱密码、重复或连续的字符等可预测组合，也不得包含自己的用户名、学号或姓名；新密码还须与当前密码不同，首次用初始密码或临时凭证登录时即当前凭证。
           format: password
           minLength: 8
           pattern: ^(?=.*[A-Za-z])(?=.*[0-9]).{8,}$
@@ -7970,7 +7970,7 @@ components:
           minLength: 24
           maxLength: 128
           pattern: '^(?=.*[a-zA-Z])(?=.*[0-9])[!-~]+$'
-          description: 办理端安全随机生成，仅在签发待领取凭证时提交。
+          description: 办理端安全随机生成，仅在签发待领取凭证时提交。不得使用常见弱密码、可预测的字符组合，也不得包含账号的用户名、学号或姓名。
         reason:
           type: string
           minLength: 1

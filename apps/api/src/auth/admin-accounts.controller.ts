@@ -1,4 +1,5 @@
 import { hashPassword } from './password.js';
+import { isWeakPassword, weakPasswordMessage } from './password-policy.js';
 import { guardPermanentAdminLoss, managedAccountScope, validRoleAt } from './account-access.js';
 import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { AccountStatusPatch, CredentialResetWritable, RoleReplacement, StaffAccountInput } from '@hongyan/contracts/types';
@@ -110,7 +111,8 @@ export class AdminAccountsController {
   resetPassword(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const checkAccess = async (tx: Tx, actor: Actor) => {
       const target = await tx.account.findFirst({ where: { id, ...managedAccountScope(actor) },
-        select: { version: true, password_hash: true } });
+        select: { version: true, password_hash: true, username: true, display_name: true,
+          student: { select: { student_no: true } } } });
       if (!target) return actor.roles.includes('tech_admin') ? invisible() : denied();
       return target;
     };
@@ -125,6 +127,8 @@ export class AdminAccountsController {
       if (pending !== issuing)
         throw new BusinessError(409, 'invalid_state', pending ? '该账号已待发放，请核对后签发凭证' : '请先办理凭证重置');
       if (!issuing) await guardPermanentAdminLoss(tx, id);
+      if (issuing && isWeakPassword(temporary_password, { username: account.username, display_name: account.display_name, student_no: account.student?.student_no }))
+        invalid('temporary_password', weakPasswordMessage);
       const password_hash = issuing ? await hashPassword(temporary_password) : null;
       const { version } = await tx.account.update({ where: { id },
         data: { password_hash, must_change_password: true, version: { increment: 1 } }, select: { version: true } });

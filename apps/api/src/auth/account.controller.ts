@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { Database } from '../database.js';
 import { BusinessError, envelope, expired, invalid } from '../http.js';
 import { hashPassword, matches } from './password.js';
+import { isWeakPassword, samePassword, weakPasswordMessage } from './password-policy.js';
 import { clearCookie, issueSession, setCookie } from './session.service.js';
 import { SessionAccess, type SessionRequest } from './session.guard.js';
 import { validRoleAt } from './account-access.js';
@@ -85,14 +86,19 @@ export class AccountController {
     if (typeof next !== 'string' || !/^(?=.*[a-zA-Z])(?=.*[0-9]).{8,}$/u.test(next))
       invalid('new_password', '密码至少 8 个字符，并包含英文字母和数字');
     const id = req.actor.account_id;
-    const account = await this.db.account.findUniqueOrThrow({ where: { id } });
+    const account = await this.db.account.findUniqueOrThrow({
+      where: { id },
+      select: { username: true, display_name: true, password_hash: true, student: { select: { student_no: true } } },
+    });
     if (
       !account.password_hash || typeof body.current_password !== 'string' ||
       !(await matches(body.current_password, account.password_hash))
     )
       invalid('current_password', '当前密码不正确');
-    if (account.must_change_password && next === body.current_password)
-      invalid('new_password', '新密码须与初始或临时凭证不同');
+    if (samePassword(body.current_password, next))
+      invalid('new_password', '新密码不能与当前密码相同');
+    if (isWeakPassword(next, { username: account.username, display_name: account.display_name, student_no: account.student?.student_no }))
+      invalid('new_password', weakPasswordMessage);
     const password_hash = await hashPassword(next);
     const issued = issueSession(id);
     await this.db.$transaction(async (tx) => {

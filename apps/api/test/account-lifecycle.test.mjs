@@ -577,3 +577,47 @@ test('账号凭证、角色授权与启停', t => withFlowAccounts(t, async ({
     assert.equal((await changed.request('/me')).status, 401);
   });
 }));
+
+test('改密和签发临时凭证拒绝弱密码', t => withFlowAccounts(t, async ({ base, student, teacher }) => {
+  const id = (await student.request('/me')).data.account_id;
+  const path = '/admin/accounts/' + id;
+  const original = (await teacher.request(path)).data;
+  const reset = await teacher.write('POST', path + '/password-reset', {
+    expected_version: original.version, reason: '弱密码规则回归：重置旧凭证',
+  });
+  assert.equal(reset.status, 200);
+  const pending = { expected_version: reset.data.version, reason: '弱密码规则回归：签发临时凭证' };
+  for (const temporary_password of ['Password1'.repeat(3), 'xY1234560000000001abcdefgh']) {
+    const rejected = await teacher.write('POST', path + '/password-reset', { ...pending, temporary_password });
+    assert.equal(rejected.status, 422, temporary_password);
+    assert.equal(rejected.code, 'validation_error');
+    assert.equal(rejected.details[0].field, 'temporary_password');
+  }
+  assert.equal((await teacher.request(path)).data.credential_pending, true);
+
+  const temporary = 'T9' + randomUUID();
+  const issued = await teacher.write('POST', path + '/password-reset', { ...pending, temporary_password: temporary });
+  assert.equal(issued.status, 200);
+  const fresh = browser(base);
+  const loggedIn = await fresh.signIn('0000000001', temporary);
+  assert.equal(loggedIn.data.must_change_password, true);
+  const change = new_password => fresh.request('/auth/change-password', { method: 'POST',
+    body: { current_password: temporary, new_password } });
+  for (const weak of ['Password123', 'a12345678', 'aaaa1111', 'A9' + '0000000001']) {
+    const rejected = await change(weak);
+    assert.equal(rejected.status, 422, weak);
+    assert.equal(rejected.code, 'validation_error');
+    assert.equal(rejected.details[0].field, 'new_password');
+  }
+  const same = await change(temporary.toUpperCase());
+  assert.equal(same.status, 422);
+  assert.match(same.message, /不能与当前密码相同/);
+
+  const next = 'S9' + randomUUID();
+  assert.equal((await change(next)).status, 200);
+  await fresh.request('/auth/csrf');
+  assert.equal((await fresh.request('/me')).status, 200);
+  const again = browser(base);
+  await again.signIn('0000000001', next);
+  assert.equal((await again.request('/me')).status, 200);
+}));
