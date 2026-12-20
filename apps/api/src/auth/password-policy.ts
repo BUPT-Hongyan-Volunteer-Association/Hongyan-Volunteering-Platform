@@ -1,4 +1,4 @@
-import { commonPasswords } from './common-passwords.js';
+import { commonPasswordStems } from './common-passwords.js';
 
 export interface PasswordIdentity {
   username: string;
@@ -27,7 +27,7 @@ function isCommonPassword(password: string) {
   }
   for (const variant of [...variants]) variants.add(variant.replace(/^[^a-z]+|[^a-z]+$/g, ''));
   for (const variant of [...variants]) variants.add(deLeet(variant));
-  return [...variants].some(variant => commonPasswords.has(variant));
+  return [...variants].some(variant => commonPasswordStems.has(variant));
 }
 
 const keyboardSequences = [
