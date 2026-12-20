@@ -3,7 +3,10 @@
 //
 // 词干用于识别加了数字或符号后的变体（例如 zhangwei1990 中的 zhangwei），不要求自身通过长度与字母数字规则；
 // commonPasswords 是其中可直接匹配的候选：已满足至少 8 位且包含英文字母和数字。
-export const commonPasswordStems = new Set([
+// SecLists 榜单未收录的近期常见词干单独补充。
+const supplementalCommonPasswordStems = ['sixseven'];
+
+const chinesePasswordStems = [
   "!@#$%^", "!@#$%^&*()", "******", "---123456", "......", "0.0.0.", "0.0.0.0.", "0.123456",
   "0.123456789", "000...", "00000.", "000000", "000000.", "000000..", "0000000", "00000000",
   "000000000", "0000000000", "0000000000000000", "00000000a", "0000000a", "0000001", "000000123", "000000a",
@@ -1251,8 +1254,10 @@ export const commonPasswordStems = new Set([
   "zxcasdqwe", "zxccxz", "zxcv123", "zxcv1234", "zxcv123456", "zxcvb123", "zxcvbn", "zxcvbnm",
   "zxcvbnm,./", "zxcvbnm1", "zxcvbnm123", "zxcvbnm123456", "zxcvbnm123456789", "zxcvzxcv", "zxczxc", "zxczxczxc",
   "zxzxzx", "zy123456", "zy5201314", "zz123123", "zz123456", "zzxxcc", "zzz000", "zzz111",
-  "zzz123", "zzz123456", "zzzxxx", "zzzzzz", "zzzzzzz", "zzzzzzzz", "״̬:�ް�",
-]);
+  "zzz123", "zzz123456", "zzzxxx", "zzzzzz", "zzzzzzz", "zzzzzzzz",
+];
+
+export const commonPasswordStems = new Set([...chinesePasswordStems, ...supplementalCommonPasswordStems]);
 
 export const commonPasswords = new Set(
   [...commonPasswordStems].filter(password => password.length >= 8 && /[a-z]/.test(password) && /[0-9]/.test(password)),

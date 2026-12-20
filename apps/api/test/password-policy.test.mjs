@@ -10,7 +10,7 @@ test('弱密码规则拒绝常见词、可预测串和当前账号信息', () =>
   for (const password of [
     'Password123', 'P@ssw0rd!', 'p@ssw0rd2024', 'abc12345', '123456abc', 'woaini1314',
     'zhangwei1990', 'wangwei520', 'woailaopo1314', 'beijing2008', 'zxcvbnm123', 'woaini5201314',
-    'aaaa1111', 'abcabcabc', 'a1b2c3d4', 'qwerty123', '11223344',
+    'sixseven1', 'SixSeven123', 'sixseven2026', 'aaaa1111', 'abcabcabc', 'a1b2c3d4', 'qwerty123', '11223344',
   ]) assert.equal(isWeakPassword(password, owner), true, password);
   for (const password of ['2023123456a', 'Xy9!2023123456', 'Xy9!123456', '张三Ab9'])
     assert.equal(isWeakPassword(password, owner), true, password);
@@ -36,6 +36,7 @@ test('中文常见弱密码词干覆盖加数字变体，直接词表只保留�
   assert.equal(isWeakPassword('zhangwei1990', owner), true);
   assert.equal(isWeakPassword('zhangwei2024', owner), true);
   assert.ok(commonPasswords.has('woaini1314'));
+  assert.ok(commonPasswordStems.has('sixseven'));
   assert.ok(commonPasswords.size > 600);
   for (const password of commonPasswords)
     assert.ok(password.length >= 8 && /[a-z]/.test(password) && /\d/.test(password), password);
