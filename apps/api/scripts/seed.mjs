@@ -9,7 +9,7 @@ import { digest } from '../dist/hours/batch-data.js';
 import { previewActivityHours } from '../dist/hours/preview-context.js';
 import { reviewBatch, submitBatch } from '../dist/hours/batch-review.js';
 import { warningSnapshot } from '../dist/hours/warnings.js';
-import { Database } from '../dist/database.js';
+import { Database, databaseTarget } from '../dist/database.js';
 import { permanentAdmins, validRoleAt } from '../dist/auth/account-access.js';
 import { hashPassword } from '../dist/auth/password.js';
 
@@ -185,9 +185,8 @@ if (import.meta.main) {
   const db = new Database();
   try {
     await db.$transaction(async tx => {
-      const [{ name, local }] = await tx.$queryRaw`
-        SELECT current_database() AS name, inet_server_addr() IN ('127.0.0.1', '::1') AS local`;
-      if (!target || name !== target || name.startsWith('hy_trial_') || (!local && !/^hy_test_[a-f0-9]{32}$/.test(name)))
+      const { name, local, trial } = await databaseTarget(tx);
+      if (!target || name !== target || trial || (!local && !/^hy_test_[a-f0-9]{32}$/.test(name)))
         throw Error('仅允许向 HY_DEMO_DATABASE 指定的本机体验库或独立回归库装载');
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('hongyan-demo-seed'))`;
       await seedScenarios(tx, { existingAccounts, coreOnly, staffPassword, adminPassword });

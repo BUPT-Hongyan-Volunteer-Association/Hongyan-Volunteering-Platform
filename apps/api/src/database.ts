@@ -5,8 +5,23 @@ import { PrismaClient, type Prisma } from './generated/prisma/client.js';
 // 查询权限范围、总数与分页记录时共用一个数据库快照。写事务仍按各业务的锁顺序执行。
 export const readSnapshot = { isolationLevel: 'RepeatableRead' } as const;
 
+export const trialName = /^hy_trial_[a-z0-9_]+$/;
+export async function databaseTarget(tx: Tx) {
+  const [target] = await tx.$queryRaw<{ name: string; marked: boolean; local: boolean; standard: boolean }[]>`
+    SELECT datname::text AS name, current_schema() = 'public' AS standard,
+      COALESCE(shobj_description(oid, 'pg_database') = 'hongyan:trial', false) AS marked,
+      inet_server_addr() IN ('127.0.0.1', '::1') AS local
+    FROM pg_database WHERE datname = current_database()`;
+  const trial = target.marked && target.standard && trialName.test(target.name);
+  if (!trial && (target.marked || target.name.startsWith('hy_trial_')))
+    throw new Error('实际连接的库名、标记或模式不符合指定测试库');
+  return { name: target.name, local: target.local, trial };
+}
+
 @Injectable()
 export class Database extends PrismaClient implements OnModuleInit, OnApplicationShutdown {
+  trial = false;
+
   constructor() {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('需要配置 DATABASE_URL');
@@ -19,8 +34,8 @@ export class Database extends PrismaClient implements OnModuleInit, OnApplicatio
   }
 
   async onModuleInit() {
-    // 首条查询建立真实连接，不让仅创建了连接池的进程提前监听端口。
-    await this.$queryRaw`SELECT 1`;
+    // 实际连接决定登录横幅和导出标识，直接启动 API 也不会把试用库当成普通库。
+    this.trial = (await databaseTarget(this)).trial;
   }
 
   async onApplicationShutdown() {

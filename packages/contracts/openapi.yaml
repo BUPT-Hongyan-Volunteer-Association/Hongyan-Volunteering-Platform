@@ -534,6 +534,7 @@ paths:
           $ref: '#/components/responses/ActivityPageResponse'
     post:
       operationId: create_activity
+      x-json-limit: &activityJsonLimit 7mb
       summary: 创建活动草稿
       description: 创建者自动成为唯一owner。有标题即可暂存，送审时校验完整内容。生成不复用的activity_code，容量为平台总录取名额。
       tags:
@@ -616,6 +617,7 @@ paths:
         '422': {$ref: '#/components/responses/ValidationError'}
     patch:
       operationId: update_activity_draft
+      x-json-limit: *activityJsonLimit
       summary: 修改活动草稿版本
       description: 仅draft、pending_review或published的活动可维护草稿。主负责人、协作者及后台按授权操作。待审版本不可静默编辑，须先撤回。已发布内容保持展示，改动产生新工作版本。仅传 expected_version 时返回当前版本，版本号不变。cancelled、completed、archived拒绝日程或招募修改。已发生服务与时长保留原历史安排依据。
       tags:
@@ -3165,6 +3167,7 @@ paths:
   /admin/hour-imports/{id}/decision:
     post:
       operationId: review_hour_batch
+      x-json-limit: 64mb
       summary: 批准或驳回时长批次
       description: 仅pending_review且审核人不是提交者。同一审核页展示时长、违纪标记、备注、已有核实结果。批准时misconduct_reviews恰好覆盖misconduct_requires_review=true的所有行，每项确认属实或不成立且填写意见，缺项、重复、额外项、空意见返回422
         validation_error。驳回整批不改变时长或异常记录。事务内按固定顺序锁定学生日期、时长业务键和违纪元信息，检查授权、获批安排、时长版本、misconduct_version及可选关联异常版本。new新增，correction替代，void撤销，review_only仅保存违纪元信息，原时长ID和累计不变。任何冲突整批回滚并返回409
@@ -6041,6 +6044,7 @@ paths:
   /organizer/hour-correction-groups:
     post:
       operationId: create_hour_correction_group
+      x-json-limit: 4mb
       summary: 提交业务键错账修复组
       description: 一次1—100对旧记录与目标数据，直接进入pending_review并冻结快照。负责人必须同时有所有源及目标活动管理权，不具备时由后台接手。源记录须current且版本匹配，每个源只能有一个待审修复组。目标姓名学号一致，日期属于目标获批历史版本且非未来，时长为正数、整数部分最多三位且最多一位小数，以录入单为准，同组目标键唯一。目标键曾被使用则409
         target_key_conflict，不自动合并或恢复，留给独立更正处理。源目标键必须不同。提交不改累计。

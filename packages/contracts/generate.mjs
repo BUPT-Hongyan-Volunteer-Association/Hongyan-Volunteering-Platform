@@ -9,12 +9,17 @@ const output = 'src/generated';
 const bodies = new Map();
 const { schemas, parameters } = spec.components;
 const sources = { ...schemas };
-const query = {}, routes = {};
+const query = {}, routes = {}, bodyLimits = [];
 const apiPath = spec.servers[0].url;
 if (!/^\/(?!\/)/.test(apiPath)) throw new Error('接口必须使用同源相对路径');
 for (const [route, path] of Object.entries(spec.paths)) {
-  for (const operation of Object.values(path)) {
-    routes[operation.operationId] = apiPath + route;
+  for (const [method, operation] of Object.entries(path)) {
+    const url = apiPath + route;
+    routes[operation.operationId] = url;
+    if (operation['x-json-limit']) {
+      const pattern = url.split('{id}').map(RegExp.escape).join('[a-f0-9-]+');
+      bodyLimits.push({ method: method.toUpperCase(), pattern, limit: operation['x-json-limit'] });
+    }
     for (const param of operation.parameters ?? []) {
       if (param.in === 'query') (query[operation.operationId] ??= {})[param.name] = param;
     }
@@ -32,6 +37,7 @@ const server = [
   'export type RequestBodies = {',
   ...Array.from(bodies, ([name, type]) => `  ${name}: Api.${type}['body'];`),
   '};',
+  'export const bodyLimits = ' + JSON.stringify(bodyLimits) + ' as const;',
   'export const components: object = ' + JSON.stringify(spec.components) + ';',
   '',
 ];

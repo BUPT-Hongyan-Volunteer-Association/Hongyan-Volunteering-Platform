@@ -86,6 +86,7 @@ test('空库仅初始化一次，独立测试库明确装载并停服重置', as
     assert.equal(await db.activity.count(), 0);
 
     await assert.rejects(trial('load'), /标记/);
+    await assert.rejects(db.onModuleInit(), /标记/);
     await db.$executeRawUnsafe("COMMENT ON DATABASE " + name + " IS 'hongyan:trial'");
     await assert.rejects(trial('load', name + '_other'), /标记/);
     await assert.rejects(trial('reset'), /装载记录/);
@@ -93,6 +94,8 @@ test('空库仅初始化一次，独立测试库明确装载并停服重置', as
       { stdio: 'pipe', env: { ...process.env, HY_DEMO_DATABASE: name } }), /本机体验库/);
     assert.equal(await db.account.count(), 1);
     await trial('load');
+    await db.onModuleInit();
+    assert.equal(db.trial, true);
     await assert.rejects(trial('load'), /已有进度/);
     assert.equal(await db.account.count({ where: { password_hash: null, must_change_password: true } }), 6);
     assert.equal(await db.student.count({ where: { student_no: { startsWith: '99' } } }), 4);

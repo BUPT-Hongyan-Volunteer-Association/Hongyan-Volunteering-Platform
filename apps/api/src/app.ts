@@ -1,3 +1,4 @@
+import { bodyLimits } from '@hongyan/contracts/validation';
 import { apiPath, fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -135,22 +136,15 @@ export async function createApp() {
     req.receivedAt = new Date();
     next();
   });
-  app.useBodyParser('json', {
-    limit: '64mb',
-    type: req => !!req.headers['content-type']?.startsWith('application/json') && req.method === 'POST' &&
-      /^\/api\/v1\/admin\/hour-imports\/[a-f0-9-]+\/decision\/?(?:\?|$)/i.test(req.url ?? ''),
-  });
-  app.useBodyParser('json', {
-    limit: '4mb',
-    type: req => !!req.headers['content-type']?.startsWith('application/json') && req.method === 'POST' &&
-      /^\/api\/v1\/organizer\/hour-correction-groups\/?(?:\?|$)/i.test(req.url ?? ''),
-  });
-  app.useBodyParser('json', {
-    limit: '7mb',
-    type: req => !!req.headers['content-type']?.startsWith('application/json') &&
-      /^(POST|PATCH)$/.test(req.method ?? '') &&
-      /^\/api\/v1\/organizer\/activities(?:\/[a-f0-9-]+)?\/?(?:\?|$)/i.test(req.url ?? ''),
-  });
+  // 只有契约明确声明的大表单放宽上限，其余请求沿用通用限制。
+  for (const { method, pattern, limit } of bodyLimits) {
+    const path = new RegExp('^' + pattern + '/?(?:[?]|$)', 'i');
+    app.useBodyParser('json', {
+      limit,
+      type: req => req.method === method && !!req.headers['content-type']?.startsWith('application/json')
+        && path.test(req.url ?? ''),
+    });
+  }
   app.useBodyParser('json', { limit: '100kb' });
   app.useGlobalGuards(app.get(SessionGuard));
   app.setGlobalPrefix(apiPath.slice(1));

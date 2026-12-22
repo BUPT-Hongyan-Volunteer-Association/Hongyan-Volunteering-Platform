@@ -2,10 +2,10 @@ import { escapeIdentifier } from 'pg';
 import { Prisma } from '../dist/generated/prisma/client.js';
 import { localServices } from '../dist/local.js';
 import { audit } from '../dist/audit.js';
-import { Database } from '../dist/database.js';
+import { Database, databaseTarget, trialName } from '../dist/database.js';
 
 const [command, name] = process.argv.slice(2);
-if (process.argv.length !== 4 || !['start', 'load', 'reset'].includes(command) || !/^hy_trial_[a-z0-9_]+$/.test(name))
+if (process.argv.length !== 4 || !['start', 'load', 'reset'].includes(command) || !trialName.test(name))
   throw Error('请明确指定本轮独立测试库 hy_trial_<轮次>');
 
 async function load(tx) {
@@ -37,10 +37,8 @@ async function reset(tx) {
 const db = new Database();
 try {
   await db.$transaction(async tx => {
-    const [target] = await tx.$queryRaw`
-      SELECT 1 FROM pg_database WHERE datname = current_database() AND datname::text = ${name}
-        AND shobj_description(oid, 'pg_database') = 'hongyan:trial' AND current_schema() = 'public'`;
-    if (!target) throw Error('实际连接的库名、标记或模式不符合指定测试库');
+    const target = await databaseTarget(tx);
+    if (!target.trial || target.name !== name) throw Error('实际连接的库名、标记或模式不符合指定测试库');
     if (command === 'start') return;
     await tx.$executeRaw`LOCK TABLE account IN SHARE ROW EXCLUSIVE MODE`;
     if (command === 'load') await load(tx);
@@ -51,7 +49,6 @@ try {
 }
 
 if (command === 'start') {
-  process.env.HY_TRIAL = '1';
   const { createApp } = await import('../dist/app.js');
   const { previewSite } = await import('../../../config/vite.shared.ts');
   const services = localServices(true);
