@@ -93,7 +93,9 @@ pnpm --filter @hongyan/api test:database
 pnpm --filter @hongyan/api test:pages
 ```
 
-只做页面回归时可直接运行 `pnpm test:pages`，该命令会先构建。浏览器可使用本机 Chrome 或 Edge，也可用 `pnpm exec playwright-core install chromium` 安装 Chromium。单模块命令见 API 包的 `scripts`。PR 的「基础检查」汇总数据库和页面两个作业的结果。[测试命令](apps/api/package.json) · [CI 配置](.github/workflows/pr-ci.yml)
+只做页面回归时可直接运行 `pnpm test:pages`，该命令会先构建。浏览器可使用本机 Chrome 或 Edge，也可用 `pnpm exec playwright-core install chromium` 安装 Chromium。单个或多份用例用 `pnpm --filter @hongyan/api test:file test/notice-flow.test.mjs`，同一命令可追加文件名。它会先编译一次 API。
+
+`pnpm typecheck:frontend` 统一核对两个前端、共享组件、Vite 配置和契约。页面 CI 用这条命令配合 `pnpm test:pages`，API 只编译一次。PR 的「基础检查」汇总数据库和页面两个作业的结果。[测试命令](apps/api/package.json) · [CI 配置](.github/workflows/pr-ci.yml)
 
 跨浏览器复查可在页面测试命令前指定 `HY_BROWSER=chromium`、`HY_BROWSER=firefox` 或 `HY_BROWSER=webkit`，每次使用一个已安装的引擎。上传重试用例由浏览器原生发送工作簿，收到首次受理响应后再模拟页面丢失结果。
 

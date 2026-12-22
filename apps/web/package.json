@@ -4,7 +4,6 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "typecheck": "vue-tsc -p tsconfig.json --noEmit",
     "build": "vite build"
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 {
-  "extends": "./tsconfig.base.json",
+  "extends": "./config/tsconfig.base.json",
   "compilerOptions": {
     "module": "ESNext",
     "moduleResolution": "Bundler",
@@ -14,5 +14,12 @@
     ],
     "noEmit": true,
     "isolatedModules": true
-  }
+  },
+  "include": [
+    "apps/web/src/**/*",
+    "apps/admin/src/**/*",
+    "apps/*/vite.config.ts",
+    "packages/*/src/**/*",
+    "config/vite.shared.ts"
+  ]
 }

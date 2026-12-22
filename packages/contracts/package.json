@@ -10,8 +10,7 @@
     "./validation": "./src/generated/validation.gen.ts"
   },
   "scripts": {
-    "generate": "node generate.mjs",
-    "typecheck": "tsc -p tsconfig.json"
+    "generate": "node generate.mjs"
   },
   "devDependencies": {
     "@hey-api/openapi-ts": "0.99.0",
