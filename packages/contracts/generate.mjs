@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createClient, toCase } from '@hey-api/openapi-ts';
 import { parse } from 'yaml';
 
-const spec = parse(await readFile('openapi_v1.2.5.yaml', 'utf8'));
+const spec = parse(await readFile('openapi.yaml', 'utf8'));
 const output = 'src/generated';
 
 // 从实际请求取 body 类型，保留生成器对只读、只写字段的区分。

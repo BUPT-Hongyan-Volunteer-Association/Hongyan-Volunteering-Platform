@@ -9,7 +9,7 @@
 | 审核员 | 从「待办」进入活动和时长审核、异常审核及申诉。从「学生档案」批量建档、查个人台账，按授权办理账号与活动交接。 |
 | 技术管理员 | 从「账号与角色」创建后台账号、管理角色和凭证，在「审计记录」核对变更。 |
 
-产品需求文档 v1.3.13 在本地维护。仓库提供接口契约、两份 v1.5 导入模板和工程使用说明。[OpenAPI 契约](packages/contracts/openapi_v1.2.5.yaml) · [导入模板](packages/contracts/templates/) · [三端界面规范](DESIGN.md) · [日程范围与分页](docs/timeline.md) · [页面截图](docs/ui-samples/README.md) · [工程协作约定](AGENTS.md)
+产品需求文档在本地维护。仓库提供 OpenAPI 1.3.0 接口契约、两份 v1.5 导入模板和工程使用说明。[OpenAPI 契约](packages/contracts/openapi.yaml) · [导入模板](packages/contracts/templates/) · [三端界面规范](DESIGN.md) · [日程范围与分页](docs/timeline.md) · [页面截图](docs/ui-samples/README.md) · [工程协作约定](AGENTS.md)
 
 ## 账号与活动团队
 
@@ -19,7 +19,7 @@
 
 ## 本地运行
 
-准备 Node.js 24、pnpm 10.32.1 和 PostgreSQL 18.7。新建专用数据库，复制 [环境变量示例](apps/api/.env.example) 为 `apps/api/.env`，填写 `DATABASE_URL`。在仓库根目录运行以下命令。Windows PowerShell 可使用 `pnpm.cmd`。独立试用时把最后一步换成 `HY_TRIAL=1 pnpm build`（Bash 或 zsh），两个前端会显示测试标识。
+准备 Node.js 24、pnpm 10.32.1 和 PostgreSQL 18.7。新建专用数据库，复制 [环境变量示例](apps/api/.env.example) 为 `apps/api/.env`，填写 `DATABASE_URL`。在仓库根目录运行以下命令。Windows PowerShell 可使用 `pnpm.cmd`。两个前端共用同一套构建命令。通过独立试用入口启动时，前端会随会话显示测试标识，导出文件名也会注明测试用途。
 
 ```sh
 pnpm install --frozen-lockfile

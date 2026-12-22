@@ -50,7 +50,7 @@ export async function openSession() {
   csrfToken = undefined;
   const session = await sessionCredentials();
   csrfToken = session.csrf_token;
-  return { expiresAt: session.expires_at };
+  return { expiresAt: session.expires_at, testEnvironment: session.test_environment === true };
 }
 
 /** 仅在同一账号的最新身份核验通过后接纳新令牌。写请求由用户复核后另行发起。 */

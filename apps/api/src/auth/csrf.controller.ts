@@ -17,6 +17,7 @@ export class CsrfController {
   ) {
     const session = await this.sessions.open(cookieHeader, response);
     return envelope({
+      ...(process.env.HY_TRIAL === '1' && { test_environment: true }),
       csrf_token: session.csrf_token,
       expires_at: session.expires_at.toISOString(),
     });

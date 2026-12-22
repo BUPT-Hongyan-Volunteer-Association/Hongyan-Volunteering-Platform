@@ -9,7 +9,7 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
   app, db, newSession, student, owner, other, teacher, sample,
 }) => {
   await t.test('契约中的每个请求都匹配到对应的方法和路由', () => {
-    const file = new URL('../../../packages/contracts/openapi_v1.2.5.yaml', import.meta.url);
+    const file = new URL('../../../packages/contracts/openapi.yaml', import.meta.url);
     const contract = parse(readFileSync(file, 'utf8'));
     const layers = app.getHttpAdapter().getInstance().router.stack.filter(layer => layer.route);
     const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];

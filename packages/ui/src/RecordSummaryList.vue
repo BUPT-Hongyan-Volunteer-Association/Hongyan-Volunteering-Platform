@@ -38,7 +38,7 @@ defineProps<{ records: T[] }>();
         <span v-if="row.summary">{{ row.summary }}</span>
         <slot name="action" :row="row" />
       </div>
-      <time :datetime="row.date"><template v-if="row.datePrefix">{{ row.datePrefix }} </template>{{ localDateTime(row.date) }}</time>
+      <time :datetime="row.date">{{ row.datePrefix && row.date ? row.datePrefix + ' ' : '' }}{{ localDateTime(row.date) }}</time>
     </li>
   </ul>
 </template>

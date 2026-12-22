@@ -32,11 +32,6 @@ export function frontend(port: number) {
     plugins: [
       vue(),
       (isPreview || process.env.HY_LOCAL_HTTPS === '1') && basicSsl(),
-      process.env.HY_TRIAL === '1' && {
-        name: 'trial-label',
-        transformIndexHtml: html => html.replace('<title>', '<title>【测试】').replace('<body>',
-          '<body><div style="text-align:center;background:#FFF7D6;color:#17243A">独立测试环境 · 仅使用模拟数据</div>'),
-      },
     ],
     server: {
       host: 'localhost',

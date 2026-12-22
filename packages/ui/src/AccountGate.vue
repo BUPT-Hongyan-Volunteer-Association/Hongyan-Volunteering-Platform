@@ -18,6 +18,8 @@ import BrandName from './BrandName.vue';
 import AccountIdentity from './AccountIdentity.vue';
 import UiIcon from './UiIcon.vue';
 
+const title = document.title;
+const trial = ref(false);
 const showPassword = ref(false);
 const props = defineProps<{ admin?: boolean }>();
 const stage = ref<'loading' | 'failed' | 'login' | 'change' | 'ready'>('loading');
@@ -35,7 +37,8 @@ async function restore() {
   profile.value = undefined;
   message.value = '';
   try {
-    await openSession();
+    trial.value = (await openSession()).testEnvironment;
+    document.title = trial.value ? '【测试】' + title : title;
     profile.value = (await getProfile({ throwOnError: true })).data.data;
     stage.value = 'ready';
   } catch (e) {
@@ -132,6 +135,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <div v-if="trial" class="trial-notice" role="note">独立测试环境 · 仅使用模拟数据</div>
   <template v-if="stage === 'ready' && profile">
     <template
       v-if="props.admin && !profile.roles.some((r) => r === 'reviewer' || r === 'tech_admin')"
@@ -269,6 +273,14 @@ onUnmounted(() => {
   </div>
 </template>
 <style scoped>
+.trial-notice {
+  text-align: center;
+  padding: var(--space-4) var(--space-8);
+  background: var(--yellow-tint);
+  color: var(--ink);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
 .auth-page {
   min-height: 100vh;
   border-top: 4px solid var(--brand);

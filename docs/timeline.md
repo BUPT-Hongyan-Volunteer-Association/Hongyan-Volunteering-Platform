@@ -4,7 +4,7 @@
 
 ## 谁能看到哪些安排
 
-四种范围共用 `GET /api/v1/timeline`。服务端在每次读取时重新判断权限与报名关系。[接口契约](../packages/contracts/openapi_v1.2.5.yaml) · [日程查询](../apps/api/src/timeline/timeline.ts)
+四种范围共用 `GET /api/v1/timeline`。服务端在每次读取时重新判断权限与报名关系。[接口契约](../packages/contracts/openapi.yaml) · [日程查询](../apps/api/src/timeline/timeline.ts)
 
 | 范围 | 活动与展示版本 |
 | --- | --- |
