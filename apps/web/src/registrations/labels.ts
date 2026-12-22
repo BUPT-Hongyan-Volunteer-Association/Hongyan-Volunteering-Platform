@@ -1,6 +1,5 @@
 import type { Registration } from '@hongyan/contracts';
 import { registrationLabels } from '@hongyan/contracts/activity';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 
 export const requestKinds = { exit: '退出申请', restoration: '恢复申请' } as const;
 export type RequestKind = keyof typeof requestKinds;
@@ -14,7 +13,6 @@ export function registrationSummary(row: Registration) {
     title: row.activity_title || row.item_label || '整项活动',
     status: registrationLabels[row.status],
     date: row.submitted_at,
-    dateLabel: localDateTime(row.submitted_at),
     summary: [
       row.activity_status === 'cancelled' && '活动已取消',
       row.activity_status === 'completed' && '活动已结束',

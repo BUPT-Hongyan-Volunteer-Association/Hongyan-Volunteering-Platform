@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue';
 import ScheduleDatePicker from './timeline/ScheduleDatePicker.vue';
-import { localDate } from './activityDisplay';
+import { localDate } from '@hongyan/contracts/activity';
 const ActivityTimePicker = defineAsyncComponent(() => import('./ActivityTimePicker.vue'));
 const props = defineProps<{
   modelValue: string;

@@ -13,7 +13,8 @@ import StatusFilter from './StatusFilter.vue';
 import RecordWorkspace from './RecordWorkspace.vue';
 import HourCorrectionForm from './HourCorrectionForm.vue';
 import HourWarnings from './HourWarnings.vue';
-import { beijing, useReviewWarnings } from './hourDisplay';
+import { localDateTime } from './activityDisplay';
+import { useReviewWarnings } from './hourDisplay';
 import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 
 const props = defineProps<{ admin?: boolean; profile?: Profile; writesPaused?: boolean; activityId?: string; accountId?: string }>();
@@ -135,7 +136,7 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
         <div v-else class="entry-list">
           <RouterLink v-for="item in queue.items" :key="item.id" :to="{ path: base + '/' + item.id, query: listQuery }"
             :id="'correction-' + item.id" :aria-current="item.id === id ? 'true' : undefined">
-            <div><strong>{{ item.items.length }} 对错账修复</strong><small>{{ beijing(item.created_at) }} · {{ item.id.slice(0, 8) }}</small></div>
+            <div><strong>{{ item.items.length }} 对错账修复</strong><small>{{ localDateTime(item.created_at) }} · {{ item.id.slice(0, 8) }}</small></div>
             <span class="state-chip">{{ labels[item.status] }}</span>
           </RouterLink>
         </div>
@@ -152,7 +153,7 @@ async function act(decision: 'approved' | 'rejected' | 'withdrawn') {
           <RouterLink v-if="$route.query.appeal_id || (group.appeal_id && (admin || group.appeal_activity_id))" class="back-link"
             :to="{ path: (admin ? '/manage/appeals/' : '/managed/' + ($route.query.appeal_id ? activityId : group.appeal_activity_id) + '/appeals/') + ($route.query.appeal_id || group.appeal_id),
               query: { appeal_page: $route.query.appeal_page, appeal_status: $route.query.appeal_status } }">返回关联反馈</RouterLink>
-          <p>送审 {{ beijing(group.created_at) }} · 共 {{ group.items.length }} 对</p>
+          <p>送审 {{ localDateTime(group.created_at) }} · 共 {{ group.items.length }} 对</p>
           <p>{{ group.reason }}</p>
           <p v-if="group.decision_reason">处理意见：{{ group.decision_reason }}</p>
           <ol class="repair-pairs">

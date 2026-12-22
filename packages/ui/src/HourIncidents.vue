@@ -11,7 +11,8 @@ import DiscardFormButton from './DiscardFormButton.vue';
 import IncidentEvidencePublication from './IncidentEvidencePublication.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
-import { beijing, incidentKinds } from './hourDisplay';
+import { localDateTime } from './activityDisplay';
+import { incidentKinds } from './hourDisplay';
 import { message, noAccess, onPageOverflow, usePageRead } from './usePageRead';
 
 const props = defineProps<{ mode: 'self' | 'organizer' | 'admin'; activityId?: string; serviceDate?: string; history?: boolean; paused?: boolean }>();
@@ -146,7 +147,7 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
         <p v-if="row.student_summary">本人可见说明：{{ row.student_summary }}</p>
         <p v-if="row.revoke_reason">撤销原因：{{ row.revoke_reason }}</p>
         <div v-if="mode === 'admin' && row.revoked_at" class="meta-line">
-          <span>撤销时间 {{ beijing(row.revoked_at) }}</span><span v-if="row.revoked_by">撤销人 {{ row.revoked_by }}</span>
+          <span>撤销时间 {{ localDateTime(row.revoked_at) }}</span><span v-if="row.revoked_by">撤销人 {{ row.revoked_by }}</span>
         </div>
         <section v-if="row.evidence_file_ids?.length">
           <h3>{{ mode === 'self' ? '本人可见材料' : '异常原件' }}</h3>

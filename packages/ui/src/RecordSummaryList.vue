@@ -1,6 +1,20 @@
+<script lang="ts">
+interface SummaryRecord {
+  to?: import('vue-router').RouteLocationRaw;
+  id: string;
+  title: string;
+  status: string;
+  context?: string;
+  summary: string;
+  date?: string;
+  unread?: boolean;
+}
+</script>
+
 <script setup lang="ts" generic="T extends SummaryRecord">
 import UiIcon from './UiIcon.vue';
-import type { SummaryRecord } from './records';
+import { localDateTime } from './activityDisplay';
+
 defineProps<{ records: T[] }>();
 </script>
 
@@ -9,17 +23,21 @@ defineProps<{ records: T[] }>();
     <li v-for="row in records" :key="row.id" :class="{ unread: row.unread, linked: !!row.to }">
       <div class="summary-name">
         <div class="page-title">
-          <strong
-            ><RouterLink v-if="row.to" class="summary-link" :to="row.to" :aria-label="row.title">{{ row.title }} <UiIcon name="ArrowRight" /></RouterLink><slot v-else name="title" :row="row">{{ row.title }}</slot></strong
-          ><span class="state-chip" :class="{ neutral: !row.unread }">{{ row.status }}</span>
+          <strong>
+            <RouterLink v-if="row.to" :id="'record-' + row.id" class="summary-link" :to="row.to">
+              {{ row.title }} <UiIcon name="ArrowRight" />
+            </RouterLink>
+            <template v-else>{{ row.title }}</template>
+          </strong>
+          <span class="state-chip" :class="{ neutral: !row.unread }">{{ row.status }}</span>
         </div>
         <small v-if="row.context">{{ row.context }}</small>
       </div>
       <div class="summary-body">
-        <span>{{ row.summary }}</span
-        ><slot name="action" :row="row" />
+        <span v-if="row.summary">{{ row.summary }}</span>
+        <slot name="action" :row="row" />
       </div>
-      <time :datetime="row.date">{{ row.dateLabel || row.date }}</time>
+      <time :datetime="row.date">{{ localDateTime(row.date) }}</time>
     </li>
   </ul>
 </template>

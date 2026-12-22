@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
-import { usePageRead } from '@hongyan/ui/usePageRead';
+import { message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 import { computed, onScopeDispose, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import EvidenceUpload from '@hongyan/ui/EvidenceUpload.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { createCommand, listActivityRevisions, uploadHourBatch, type HourBatch } from '@hongyan/contracts';
 import templateUrl from '../../../../packages/contracts/templates/志愿时长录入模板_v1.5.xlsx?url';
-import { beijing, message, noAccess } from '@hongyan/ui/hourDisplay';
+import { localDateTime } from '@hongyan/ui/activityDisplay';
 
 const props = defineProps<{ activityId:string; writesPaused:boolean; previous?:HourBatch }>();
 const emit = defineEmits<{ denied:[] }>();
@@ -28,7 +28,7 @@ const { data: revisions, error: revisionError, refresh } = usePageRead(() => his
   for (let page = 1; ; page++) {
     const { data } = await listActivityRevisions({path:{id:props.activityId},query:{page,page_size:100},signal,throwOnError:true});
     for (const item of data.data.items) if (item.revision_state === 'approved') {
-      options.push({ value:item.revision,label:'版本 '+item.revision+' · '+beijing(item.approved_at)+' 获批' });
+      options.push({ value:item.revision,label:'版本 '+item.revision+' · '+localDateTime(item.approved_at)+' 获批' });
     }
     if (page * 100 >= data.data.total) return options;
   }

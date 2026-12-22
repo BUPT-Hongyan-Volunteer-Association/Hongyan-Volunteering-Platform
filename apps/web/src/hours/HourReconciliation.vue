@@ -4,7 +4,7 @@ import { getHourReconciliation, type HourBatch, type HourReconciliationStatus } 
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import StatusFilter from '@hongyan/ui/StatusFilter.vue';
-import { beijing } from '@hongyan/ui/hourDisplay';
+import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { onPageOverflow, usePageRead } from '@hongyan/ui/usePageRead';
 
@@ -41,7 +41,7 @@ onPageReturn(() => { if (query.value.service_date) void refresh(); });
     <p v-if="error" role="alert">{{ error }} <button @click="refresh()">重试核对</button></p>
     <p v-else-if="loading" role="status">正在核对名单…</p>
     <template v-else-if="data">
-      <p class="meta-line">{{ data.service_date }} · {{ data.basis }} · 读取于 {{ beijing(data.read_at) }}（北京时间）</p>
+      <p class="meta-line">{{ data.service_date }} · {{ data.basis }} · 读取于 {{ localDateTime(data.read_at) }}（北京时间）</p>
       <StatusFilter :label="'匹配录取 ' + matched + ' 人，依据不足者另列'" :model-value="data.status" :options="{
         needs_check: '仍需核对 ' + data.counts.needs_check, listed: '本批已列 ' + data.counts.listed,
         credited: '其他来源已入账 ' + data.counts.credited, pending: '其他审批中 ' + data.counts.pending,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { downloadBlob } from '@hongyan/ui/files';
-import { usePageRead } from '@hongyan/ui/usePageRead';
+import { message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
+import { useListEntry } from '@hongyan/ui/onPageReturn';
 import { useJobPoll } from '@hongyan/ui/useJobPoll';
 import { computed, onScopeDispose, ref } from 'vue';
 import { useRoute } from 'vue-router';
@@ -9,13 +10,15 @@ import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
 import HourReconciliation from './HourReconciliation.vue';
 import HourRows from './HourRows.vue';
 import HourUpload from './HourUpload.vue';
-import { beijing, message, modes, noAccess, signed, statuses } from '@hongyan/ui/hourDisplay';
+import { localDateTime } from '@hongyan/ui/activityDisplay';
+import { modes, signed, statuses } from '@hongyan/ui/hourDisplay';
 
 const props = defineProps<{ writesPaused:boolean }>();
 const emit = defineEmits<{ denied:[] }>();
 const reconciling = ref(false);
 const rows = ref<InstanceType<typeof HourRows>>();
 const route = useRoute(), activityId = String(route.params.id), id = String(route.params.item);
+const listOrigin = useListEntry();
 const retryCommand = createCommand(), busy = ref(false), feedback = ref(''), problem = ref(''), replacing = ref(false);
 const submitCommand = createCommand();
 let alive = true;
@@ -101,13 +104,13 @@ async function download(report: boolean) {
       path: '/managed/' + activityId + '/appeals/' + route.query.appeal_id,
       query: { page: route.query.page, appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status }
     }">返回关联反馈</RouterLink>
-    <RouterLink class="back-link" :to="{name:'hour-batches',params:{id:activityId},query:route.query}">返回时长批次</RouterLink>
+    <RouterLink class="back-link" :to="{name:'hour-batches',params:{id:activityId},query:route.query,state:listOrigin}">返回时长批次</RouterLink>
     <p v-if="feedback" role="status">{{ feedback }}</p>
     <p v-if="error" role="alert">{{ error }} <button @click="batch?.status === 'validating' ? pollNow() : refresh()">重读批次</button></p>
     <p v-else-if="!batch && loading" role="status">正在读取批次…</p>
     <template v-if="batch">
       <header><h2>{{ batch.source_file_name ?? '时长批次详情' }}</h2><span class="state-chip" role="status">{{ statuses[batch.status] }}</span></header>
-      <p class="meta">{{ batch.batch_code }} · {{ beijing(batch.submitted_at ?? batch.created_at) }}（北京时间） · {{ modes[batch.mode] }}</p>
+      <p class="meta">{{ batch.batch_code }} · {{ localDateTime(batch.submitted_at ?? batch.created_at) }}（北京时间） · {{ modes[batch.mode] }}</p>
       <p v-if="batch.source_description">批次说明：{{ batch.source_description }}</p>
       <section v-if="batch.evidence_file_ids?.length">
         <h3>时长佐证</h3>

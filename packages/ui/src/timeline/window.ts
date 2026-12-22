@@ -1,5 +1,4 @@
-import { parseCalendarDate } from '@hongyan/contracts/activity';
-import { localDate } from '../activityDisplay';
+import { localDate, parseCalendarDate } from '@hongyan/contracts/activity';
 
 export const units = { week: '周', month: '月' } as const;
 export type TimeUnit = keyof typeof units;

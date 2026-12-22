@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { serviceDateText } from '@hongyan/contracts/activity';
+import { localDate, serviceDateText } from '@hongyan/contracts/activity';
 import UiSelect from '../UiSelect.vue';
 import { onPageReturn } from '../onPageReturn';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -13,7 +13,6 @@ import StatusFilter from '../StatusFilter.vue';
 import SegmentedControl from '../SegmentedControl.vue';
 import UiIcon from '../UiIcon.vue';
 import {
-  localDate,
   localDateTime,
   activityPrimaryStatus,
   phaseOptions,

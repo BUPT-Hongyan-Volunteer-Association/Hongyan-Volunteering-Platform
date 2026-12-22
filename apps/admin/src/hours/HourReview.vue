@@ -16,7 +16,8 @@ import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import HourWarnings from '@hongyan/ui/HourWarnings.vue';
-import { actions, useReviewWarnings, beijing, misconductLabels, modes, signed, statuses } from '@hongyan/ui/hourDisplay';
+import { localDateTime } from '@hongyan/ui/activityDisplay';
+import { actions, useReviewWarnings, misconductLabels, modes, signed, statuses } from '@hongyan/ui/hourDisplay';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ profile: Profile }>();
@@ -174,7 +175,7 @@ async function decide(decision: 'approved' | 'rejected') {
           <RouterLink v-for="row in queue.items" :key="row.id" :id="'review-' + row.id"
             :aria-current="id === row.id ? 'true' : undefined" :to="{ path: entry.to + '/' + row.id, query: route.query }">
             <div><strong>{{ row.activity_title }} · {{ row.source_file_name ?? modes[row.mode] + '申请' }}</strong>
-              <small class="meta-line">{{ row.batch_code }} · {{ row.submitted_by_name ?? '—' }} · {{ beijing(row.submitted_at ?? row.created_at) }} · {{ row.valid_count ?? 0 }} 条</small>
+              <small class="meta-line">{{ row.batch_code }} · {{ row.submitted_by_name ?? '—' }} · {{ localDateTime(row.submitted_at ?? row.created_at) }} · {{ row.valid_count ?? 0 }} 条</small>
             </div>
             <span class="state-chip">{{ statuses[batch?.id === row.id ? batch.status : row.status] }}</span>
           </RouterLink>
@@ -194,14 +195,14 @@ async function decide(decision: 'approved' | 'rejected') {
           <header>
             <div class="page-title"><h1>时长批次审核</h1><span class="state-chip">{{ statuses[batch.status] }}</span></div>
             <p>{{ batch.activity_title }} · {{ batch.activity_code }}</p>
-            <p class="meta-line">{{ batch.batch_code }} · {{ modes[batch.mode] }} · 送审人 {{ batch.submitted_by_name ?? '—' }} · {{ beijing(batch.submitted_at) }}</p>
+            <p class="meta-line">{{ batch.batch_code }} · {{ modes[batch.mode] }} · 送审人 {{ batch.submitted_by_name ?? '—' }} · {{ localDateTime(batch.submitted_at) }}</p>
             <a class="button" v-if="batch.source_file_id" :href="'/api/v1/files/' + batch.source_file_id + '/download'">下载原工作簿 · {{ batch.source_file_name }}</a>
             <section v-if="batch.evidence_file_ids?.length">
               <h2>时长佐证</h2>
               <EvidenceFiles :ids="batch.evidence_file_ids" :files="batch.evidence_files" label="时长佐证" @denied="loadBatch()" />
             </section>
             <p v-if="batch.source_description">批次说明：{{ batch.source_description }}</p>
-            <p v-if="batch.reviewed_at">完成于 {{ beijing(batch.reviewed_at) }}<span v-if="batch.decision_reason"> · {{ batch.decision_reason }}</span></p>
+            <p v-if="batch.reviewed_at">完成于 {{ localDateTime(batch.reviewed_at) }}<span v-if="batch.decision_reason"> · {{ batch.decision_reason }}</span></p>
           </header>
           <p><strong>全批 {{ batch.row_count ?? 0 }} 行 · 预计差额 {{ signed(batch.projected_delta_hours) }} 小时</strong></p>
           <div class="page-actions review-tools">

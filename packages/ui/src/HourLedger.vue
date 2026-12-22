@@ -5,7 +5,7 @@ import { listActivityHours, listMyHours, listStudentHours, type HourRecord } fro
 import ActivityDateField from './ActivityDateField.vue';
 import ExportButton from './ExportButton.vue';
 import Pager from './Pager.vue';
-import { beijing } from './hourDisplay';
+import { localDateTime } from './activityDisplay';
 import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 import { onPageReturn } from './onPageReturn';
 import { useIdSelection } from './useSelection';
@@ -173,7 +173,7 @@ defineExpose({ refresh, clear });
               <details>
                 <summary>获批安排 v{{ row.origin_schedule_revision }}</summary>
                 <div class="ledger-source">
-                  <span v-if="row.reviewed_at">入账 {{ beijing(row.reviewed_at) }}</span>
+                  <span v-if="row.reviewed_at">入账 {{ localDateTime(row.reviewed_at) }}</span>
                   <span v-if="row.batch_id">入账批次
                     <RouterLink class="button compact" v-if="batchBase" :to="batchBase + '/' + row.batch_id">H-{{ row.batch_id }}</RouterLink>
                     <span v-else>H-{{ row.batch_id }}</span>

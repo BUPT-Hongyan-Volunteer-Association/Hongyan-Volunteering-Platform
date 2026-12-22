@@ -9,6 +9,7 @@ import UiIcon from '@hongyan/ui/UiIcon.vue';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
+import { onListReturn, useListEntry } from '@hongyan/ui/onPageReturn';
 import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(),
@@ -77,6 +78,8 @@ const {
   denyInbox, { keepPrevious: true },
 );
 onPageOverflow(listing);
+onListReturn(() => !item.value && !listLoading.value && listing.value);
+const listOrigin = useListEntry();
 const attention = computed(() => listDenied.value ? { attention: 0 }
   : listing.value?.global ? listing.value.inbox_counts : undefined);
 watchEffect(onCleanup => {
@@ -114,7 +117,6 @@ const rows = computed(() =>
     status: state(notice).label,
     summary: notice.body,
     date: notice.published_at,
-    dateLabel: localDateTime(notice.published_at),
     unread: !notice.read_at,
     notice,
   })),
@@ -191,7 +193,7 @@ function revokeInbox() {
                 v-if="needsAck(row.notice)"
                 class="confirm-action page-actions"
               >
-                <RouterLink class="button compact" :to="{ path: '/notices/' + row.id, query: route.query }" :aria-label="row.title + ' · 查看通知'">查看通知</RouterLink>
+                <RouterLink class="button compact" :id="'record-' + row.id" :to="{ path: '/notices/' + row.id, query: route.query }" :aria-label="row.title + ' · 查看通知'">查看通知</RouterLink>
                 <button class="compact" :disabled="busy" @click="ack(row.notice)">确认收到</button>
               </div>
             </template>
@@ -217,7 +219,7 @@ function revokeInbox() {
         </div>
       </template>
       <template #detail>
-        <RouterLink class="back-link" :to="{ path: '/notices', query: route.query }"
+        <RouterLink class="back-link" :to="{ path: '/notices', query: route.query, state: listOrigin }"
           ><UiIcon name="ArrowLeft" />返回通知</RouterLink
         >
         <p v-if="detailError" role="alert">

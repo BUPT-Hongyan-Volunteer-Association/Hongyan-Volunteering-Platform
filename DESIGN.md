@@ -21,10 +21,10 @@
 
 | 用户要做的事 | 组件与用法 |
 | --- | --- |
-| 扫读通知或报名结果 | [RecordSummaryList](packages/ui/src/RecordSummaryList.vue) 接收 `records`，并排呈现标题、状态、正文和日期，可附活动名、时间文本和未读标记。手机将正文换行。`title` 与 `action` 插槽取得原记录，可进入详情或确认回执。[学生通知示例](docs/ui-samples/README.md#学生通知) |
+| 扫读通知或报名结果 | [RecordSummaryList](packages/ui/src/RecordSummaryList.vue) 接收 `records`，并排呈现标题、状态、正文和日期，可附活动名、时间文本和未读标记。手机将正文换行。提供链接时整行可进入详情，需额外办理时由 `action` 插槽取得原记录。[学生通知示例](docs/ui-samples/README.md#学生通知) |
 | 选中对象再办理 | [RecordWorkspace](packages/ui/src/RecordWorkspace.vue) 的 `list` 保留队列与筛选，`detail` 展示选中对象。调用方由路由设置 `selected`，负责鉴权、请求和提交。用底色和蓝色左边线标记选中项，切换记录时清除前一条意见。从 1024px 起左右并排，更窄时分屏并提供返回入口。[审核申诉示例](docs/ui-samples/README.md#审核申诉) |
 
-组件按文件名从 `@hongyan/ui` 导入，如 `@hongyan/ui/RecordSummaryList.vue`。学生个人时长和后台学生档案可直接查表。反馈、退出与恢复、通知回执、错账修复、异常审核及失败队列保留队列与详情。待办入口使用紧凑列表。[共享记录类型](packages/ui/src/records.ts)
+组件按文件名从 `@hongyan/ui` 导入，如 `@hongyan/ui/RecordSummaryList.vue`。学生个人时长和后台学生档案可直接查表。反馈、退出与恢复、通知回执、错账修复、异常审核及失败队列保留队列与详情。待办入口使用紧凑列表。
 
 ## 角色导航
 

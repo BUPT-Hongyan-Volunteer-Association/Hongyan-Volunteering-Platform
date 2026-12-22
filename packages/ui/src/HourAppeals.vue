@@ -11,7 +11,7 @@ import EvidenceFiles from './EvidenceFiles.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
 import RecordWorkspace from './RecordWorkspace.vue';
-import { beijing } from './hourDisplay';
+import { localDateTime } from './activityDisplay';
 import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 
 const props = defineProps<{ mode: 'self' | 'organizer' | 'admin'; writesPaused?: boolean }>();
@@ -161,7 +161,7 @@ async function decide(decision: AppealDecision['decision']) {
             <dt>反馈材料</dt><dd><EvidenceFiles :key="selected.id" :ids="selected.evidence_file_ids"
               :files="selected.evidence_files" label="反馈材料" @denied="loadDetail()" /></dd>
           </template>
-          <dt>提交时间</dt><dd>{{ beijing(selected.created_at) }}</dd>
+          <dt>提交时间</dt><dd>{{ localDateTime(selected.created_at) }}</dd>
           <template v-if="selected.resolution"><dt>办理结果</dt><dd class="note">{{ selected.resolution }}</dd></template>
         </dl>
         <div v-if="mode !== 'self' && selected.target_type !== 'incident'" class="page-actions">
@@ -201,7 +201,7 @@ async function decide(decision: AppealDecision['decision']) {
           </label>
           <label v-if="origin">已批准的结果
             <select v-model="originId"><option value="">选择批准记录</option>
-              <option v-for="item in origins?.items" :key="item.id" :value="item.id">{{ item.label }}{{ item.reviewed_at ? ' · ' + beijing(item.reviewed_at) : '' }}</option>
+              <option v-for="item in origins?.items" :key="item.id" :value="item.id">{{ item.label }}{{ item.reviewed_at ? ' · ' + localDateTime(item.reviewed_at) : '' }}</option>
             </select>
           </label>
           <p v-if="originsError" role="alert">{{ originsError }} <button @click="loadOrigins()">重读批准记录</button></p>

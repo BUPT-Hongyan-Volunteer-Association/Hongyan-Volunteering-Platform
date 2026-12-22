@@ -12,7 +12,6 @@
     "./AccountGate.vue": "./src/AccountGate.vue",
     "./Pager.vue": "./src/Pager.vue",
     "./pages.css": "./src/pages.css",
-    "./records": "./src/records.ts",
     "./SchedulePage.vue": "./src/timeline/SchedulePage.vue",
     "./UiIcon.vue": "./src/UiIcon.vue",
     "./BrandName.vue": "./src/BrandName.vue",
