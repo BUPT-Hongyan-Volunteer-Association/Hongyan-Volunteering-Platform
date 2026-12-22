@@ -4,12 +4,8 @@ import { computed, ref } from 'vue';
 import UiIcon, { type IconName } from '@hongyan/ui/UiIcon.vue';
 import ActivitySignup from './ActivitySignup.vue';
 import { activityPrimaryStatus, capacityUnit, localDateTime as date } from '@hongyan/ui/activityDisplay';
-import {
-  listMyNotices,
-  type Activity, type Student,
-  type Registration,
-} from '@hongyan/contracts';
-import { usePageRead } from '@hongyan/ui/usePageRead';
+import type { Activity, Student, Registration } from '@hongyan/contracts';
+import PendingNotices from '../notices/PendingNotices.vue';
 const props = defineProps<{
   activity: Activity;
   showRegistrations: boolean;
@@ -32,18 +28,9 @@ const noticePath = window.history.state?.noticeReturn;
 const noticeReturn = typeof noticePath === 'string' && /^\/notices\/[a-f0-9-]+(?:\?|$)/i.test(noticePath)
   ? noticePath : undefined;
 const backLabel = noticeReturn ? '返回通知详情'
-  : registrationReturn ? (registrationReturn.startsWith('/registrations/') ? '返回报名详情' : '返回我的报名')
+  : registrationReturn ? (registrationReturn.startsWith('/registrations/') ? '返回报名详情' : '返回我的参与')
   : scheduleReturn ? '返回日程' : '返回活动列表';
 const contact = ref<HTMLDialogElement>();
-const { data: pendingNotices } = usePageRead(
-  () => props.showRegistrations && props.activity.id,
-  async (signal) => props.showRegistrations
-    ? (await listMyNotices({
-        query: { activity_id: props.activity.id, unacknowledged_only: true, page_size: 1 },
-        signal, throwOnError: true,
-      })).data.data.total
-    : 0,
-);
 const serviceTimes = computed(() => {
   const schedule = props.activity.schedule;
   if (schedule?.schedule_type === 'continuous') return [registrationItemLabel(schedule)];
@@ -66,29 +53,22 @@ const conditions: [keyof Activity, string, IconName][] = [
       <RouterLink class="button compact"
         :to="noticeReturn || registrationReturn || scheduleReturn || { path: '/', query: $route.query }"
         ><UiIcon name="ArrowLeft" />{{ backLabel }}</RouterLink
-      ><RouterLink class="button compact" v-if="showRegistrations" to="/registrations">我的报名</RouterLink>
+      ><RouterLink class="button compact" v-if="showRegistrations" to="/registrations">我的参与</RouterLink>
     </div>
-    <p v-if="pendingNotices" class="notice-callout">
-      <UiIcon name="Bell" />
-      本活动有 {{ pendingNotices }} 条通知待确认，
-      <RouterLink class="button compact" :to="{ path: '/notices', query: { pending: '1', activity_id: activity.id } }">去查看并确认</RouterLink>
-    </p>
+    <header class="title">
+      <h1>{{ activity.title }}</h1>
+      <span v-if="activity.registration_phase" class="phase">{{ activityPrimaryStatus(activity) }}</span>
+    </header>
+    <PendingNotices v-if="showRegistrations" :key="student?.id" :activity-id="activity.id" />
     <div v-if="activity.schedule" class="detail-columns">
       <div class="detail-intro">
-        <div class="page-actions">
-          <span v-if="activity.registration_phase" class="phase">{{
-            activityPrimaryStatus(activity)
-          }}</span>
-        </div>
-        <h1>{{ activity.title }}</h1>
-        <dl class="location">
-          <dt class="sr-only">活动地点</dt>
-          <dd>{{ [activity.campus, activity.location].filter(Boolean).join(' · ') }}</dd>
-        </dl>
         <dl class="facts">
+          <dt><UiIcon name="Location" />活动地点</dt>
+          <dd>{{ [activity.campus, activity.location].filter(Boolean).join(' · ') }}</dd>
           <dt><UiIcon name="Calendar" />活动日期</dt>
-          <dd>{{ serviceDateText(activity.schedule) }}</dd>
-          <template v-if="serviceTimes.length">
+          <dd>{{ serviceTimes.length === 1 && activity.schedule.schedule_type !== 'weekly'
+            ? serviceTimes[0] + '（北京时间）' : serviceDateText(activity.schedule) }}</dd>
+          <template v-if="serviceTimes.length > 1 || activity.schedule.schedule_type === 'weekly'">
             <dt>服务时段</dt>
             <dd>
               <template v-if="serviceTimes.length === 1">{{ serviceTimes[0] }}（北京时间）</template>
@@ -99,12 +79,6 @@ const conditions: [keyof Activity, string, IconName][] = [
               </details>
             </dd>
           </template>
-          <dt><UiIcon name="User" />录取名额</dt>
-          <dd>{{ activity.capacity }} {{ capacityUnit(activity) }}</dd>
-          <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} {{ capacityUnit(activity) }}</dd>
-          <template v-if="activity.registration_phase === 'open' && activity.registration_mode !== 'batch' && activity.item_availability?.[0]">
-            <dt>剩余可报</dt><dd>{{ activity.item_availability[0].remaining }} 人<span v-if="activity.waitlist_capacity">（含候补）</span></dd>
-          </template>
           <template v-if="showSignupDates && activity.registration_opens_at">
             <dt><UiIcon name="Calendar" />报名开放</dt>
             <dd><time :datetime="activity.registration_opens_at">{{ date(activity.registration_opens_at) }}</time></dd>
@@ -112,6 +86,12 @@ const conditions: [keyof Activity, string, IconName][] = [
           <template v-if="showSignupDates && activity.registration_closes_at">
             <dt><UiIcon name="Calendar" />报名截止</dt>
             <dd><mark><time :datetime="activity.registration_closes_at">{{ date(activity.registration_closes_at) }}</time></mark></dd>
+          </template>
+          <dt><UiIcon name="User" />录取名额</dt>
+          <dd>{{ activity.capacity }} {{ capacityUnit(activity) }}</dd>
+          <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} {{ capacityUnit(activity) }}</dd>
+          <template v-if="activity.registration_phase === 'open' && activity.registration_mode !== 'batch' && activity.item_availability?.[0]">
+            <dt>剩余可报</dt><dd>{{ activity.item_availability[0].remaining }} 人<span v-if="activity.waitlist_capacity">（含候补）</span></dd>
           </template>
         </dl>
         <section v-if="activity.hours_import_date || activity.hours_rule_text" class="service-hours">
@@ -194,8 +174,12 @@ const conditions: [keyof Activity, string, IconName][] = [
   gap: clamp(20px, 4vw, 64px);
   padding-block: 24px;
 }
-.detail-intro .page-actions {
-  justify-content: space-between;
+.title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 16px;
 }
 .phase {
   padding: 2px 8px;
@@ -206,7 +190,8 @@ const conditions: [keyof Activity, string, IconName][] = [
   font-size: 13px;
 }
 h1 {
-  margin: 12px 0 3px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 h2 {
   font-size: 17px;
@@ -218,12 +203,7 @@ dl {
   gap: 8px 12px;
   font-size: 14px;
 }
-.location {
-  display: block;
-  color: var(--muted);
-}
 .facts {
-  margin-top: 18px;
   grid-template-columns: 6.5em minmax(0, 1fr);
 }
 .facts dt { white-space: nowrap; }
@@ -239,6 +219,7 @@ dl .ui-icon {
   height: 16px;
 }
 .facts dd {
+  overflow-wrap: anywhere;
   font-weight: 550;
   font-variant-numeric: tabular-nums;
 }
@@ -312,18 +293,5 @@ dialog button {
     min-height: 44px;
   }
 
-}
-.notice-callout {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  margin: 0 0 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-.notice-callout a {
-  background-color: var(--brand-tint);
 }
 </style>

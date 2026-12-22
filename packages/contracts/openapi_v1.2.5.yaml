@@ -2300,6 +2300,12 @@ paths:
         in: query
         schema:
           type: boolean
+      - name: counts_only
+        in: query
+        description: 仅统计同一筛选范围的 total，items 为空数组，省略活动标题。可与 with_counts 组合读取分类计数。
+        schema:
+          type: boolean
+          default: false
       - name: with_counts
         in: query
         description: 返回同一搜索和活动范围的全部、未读和待确认数量。
@@ -2460,6 +2466,12 @@ paths:
           - acknowledged
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
+      - name: counts_only
+        in: query
+        description: 仅统计同一筛选范围的 total，items 为空数组，不返回人员明细。
+        schema:
+          type: boolean
+          default: false
       - name: follow_up_only
         in: query
         required: false

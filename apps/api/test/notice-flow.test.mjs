@@ -95,6 +95,15 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     };
   }
   const inbox = async (client, query) => (await client.request('/me/notices?' + query)).data;
+  async function checkCounts(client, query) {
+    const list = await inbox(client, query);
+    const counts = await inbox(client, query + '&counts_only=true');
+    assert.deepEqual(counts.items, []);
+    assert.equal(counts.total, list.total);
+    assert.deepEqual(counts.inbox_counts, list.inbox_counts);
+    assert.equal(counts.filter_activity_title, undefined);
+    return list;
+  }
   const receipts = async (id, query = '') =>
     (await owner.request('/organizer/notices/' + id + '/receipts?' + query)).data;
   const eventById = (id) => db.notificationEvent.findUniqueOrThrow({ where: { id } });
@@ -187,9 +196,13 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     await worker.drain();
     assert.equal((await eventById(delayed.id)).status, 'superseded');
     for (const person of [student, other]) {
-      const pending = await inbox(person, 'notice_kind=gathering&unacknowledged_only=true&activity_id=' + a.id);
+      const pending = await checkCounts(person, 'notice_kind=gathering&unacknowledged_only=true&activity_id=' + a.id);
       assert.deepEqual(pending.items.map(n => n.id), [next.id]);
     }
+    const counts = await receipts(next.id, 'follow_up_only=true&counts_only=true');
+    assert.equal(counts.total, 2);
+    assert.deepEqual(counts.items, []);
+    assert.equal((await ownerB.request('/organizer/notices/' + next.id + '/receipts?counts_only=true')).status, 404);
     assert.equal((await receipts(source.id)).items[0].acknowledged_at, ack.data.acknowledged_at);
     assert.equal((await receipts(source.id, 'follow_up_only=true')).total, 0);
     const audit = async id => (await teacher.request('/admin/audit-events?resource_id=' + id)).data.items;
@@ -224,16 +237,17 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     assert.equal((await student.request('/admin/notification-events')).status, 403);
     assert.equal((await receipts(notice.id, 'follow_up_only=true&status=acknowledged')).total, 0);
     const filters = 'activity_id=' + a.id + '&unread_only=true&with_counts=true&q=';
-    const found = await inbox(student, filters + encodeURIComponent('活动地点'));
+    assert.equal((await student.request('/me/notices?counts_only=1')).status, 422);
+    const found = await checkCounts(student, filters + encodeURIComponent('活动地点'));
     assert.equal(found.total, 1);
     assert.deepEqual(found.inbox_counts, { all: 1, unread: 1, pending: 1, attention: 1 });
-    assert.deepEqual((await inbox(other, filters)).inbox_counts, { all: 0, unread: 0, pending: 0, attention: 0 });
+    assert.deepEqual((await checkCounts(other, filters)).inbox_counts, { all: 0, unread: 0, pending: 0, attention: 0 });
     assert.equal((await inbox(student, filters + '%25')).total, 0);
     const read = await student.write('POST', target + '/read');
     assert.ok(read.data.read_at);
     assert.equal(read.data.acknowledged_at, undefined);
     assert.equal((await receipts(notice.id, 'follow_up_only=true&status=read')).total, 1);
-    const overlap = await inbox(student, 'activity_id=' + a.id + '&unread_only=true&unacknowledged_only=true&with_counts=true');
+    const overlap = await checkCounts(student, 'activity_id=' + a.id + '&unread_only=true&unacknowledged_only=true&with_counts=true');
     assert.equal(overlap.total, 0);
     assert.deepEqual(overlap.inbox_counts, { all: 1, unread: 0, pending: 1, attention: 1 });
     const key = randomUUID();
@@ -242,10 +256,12 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
       tx => tx.$executeRaw`SELECT 1 FROM notice_receipt WHERE notice_id = ${notice.id}::uuid FOR UPDATE`, acknowledge);
     assert.equal(blocked.status, 403);
     assert.equal((await receipts(notice.id)).items[0].status, 'read');
-    const ack = await acknowledge();
+    const [ack, concurrent] = await Promise.all([acknowledge(), student.write('POST', target + '/ack')]);
+    assert.equal(concurrent.data.acknowledged_at, ack.data.acknowledged_at);
+    assert.equal(await db.auditEvent.count({ where: { resource_id: notice.id, action: 'acknowledge' } }), 1);
     assert.equal(ack.data.read_at, read.data.read_at);
     assert.ok(ack.data.acknowledged_at);
-    const afterAck = await inbox(student, filters);
+    const afterAck = await checkCounts(student, filters);
     assert.equal(afterAck.total, 0);
     assert.deepEqual(afterAck.inbox_counts, { all: 1, unread: 0, pending: 0, attention: 0 });
     assert.equal(
@@ -293,7 +309,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
       data: { status: 'withdrawn' },
     });
     assert.equal(
-      (await inbox(other, 'activity_id=' + a.id + '&unacknowledged_only=true')).total,
+      (await checkCounts(other, 'activity_id=' + a.id + '&unacknowledged_only=true')).total,
       0,
     );
     assert.equal((await receipts(first.id, 'follow_up_only=true')).total, 1);
@@ -312,7 +328,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     }
     const final = await a.current();
     assert.equal(final.information_version, 4);
-    const historicalPage = await inbox(student, 'activity_id=' + a.id + '&page_size=1&page=2&with_counts=true');
+    const historicalPage = await checkCounts(student, 'activity_id=' + a.id + '&page_size=1&page=2&with_counts=true');
     assert.equal(historicalPage.items.length, 1);
     assert.equal(historicalPage.total, 4);
     assert.deepEqual(historicalPage.inbox_counts, { all: 4, unread: 4, pending: 1, attention: 4 });

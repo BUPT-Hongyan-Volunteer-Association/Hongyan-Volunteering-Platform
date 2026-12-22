@@ -241,7 +241,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await joined.reload();
       await visible(joined.getByText('交接主负责人', { exact: true }));
       assert.equal(await owner.getByRole('button', { name: /移除协作者/ }).count(), 0);
-      await link(owner.getByRole('navigation', { name: '活动工作区' }), '报名名单').click();
+      await link(owner.getByRole('navigation', { name: '活动工作区' }), '报名管理').click();
       await visible(owner.locator('.status-filters'));
       await visible(owner.getByRole('table').getByText(/名单测试/));
       const remove = button(joined, '移除协作者 同学甲');

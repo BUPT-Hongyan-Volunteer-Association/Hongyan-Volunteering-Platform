@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { peopleHandoff } from '../registrations/people-handoff';
 import { inject, computed, onScopeDispose, ref, watch } from 'vue';
-import { ApiError, createCommand, publishNotice, type Notice, type NoticeInput } from '@hongyan/contracts';
+import { ApiError, createCommand, isCsrfMismatch, publishNotice, type Notice, type NoticeInput } from '@hongyan/contracts';
+import { useFormSession } from '@hongyan/ui/formSession';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import { message, noAccess } from '@hongyan/ui/usePageRead';
@@ -10,11 +11,16 @@ import ActivityPeoplePicker from '../registrations/ActivityPeoplePicker.vue';
 const props = defineProps<{ activityId: string; writesPaused?: boolean; gathering: boolean; source?: Notice | null }>();
 const emit = defineEmits<{ published: [id: string, selected?: string[]]; cancel: []; denied: []; refreshSource: [] }>();
 const title = ref(''), body = ref(''), requiresAck = ref(true);
-const carried = !props.gathering ? inject(peopleHandoff)?.take('notice') : undefined;
-const mode = ref<NoticeInput['recipient_mode']>(carried ? 'selected' : 'accepted');
-const students = ref<string[]>(carried?.people.map(p => p.student_id) ?? []);
+const carried = ref(!props.gathering ? inject(peopleHandoff)?.take('notice') : undefined);
+const mode = ref<NoticeInput['recipient_mode']>(carried.value ? 'selected' : 'accepted');
+const students = ref(carried.value?.people ?? []);
 const roster = ref<InstanceType<typeof ActivityPeoplePicker>>();
 const sending = ref(false), error = ref('');
+watch(mode, () => {
+  carried.value = undefined;
+  students.value = [];
+  error.value = '';
+});
 const heading = computed(() => props.gathering ? (props.source ? '更新当前集合信息' : '发布集合信息') : '发布通知');
 const conflictedSource = ref<string>();
 const stale = computed(() => conflictedSource.value !== undefined && conflictedSource.value === (props.source?.id ?? ''));
@@ -32,6 +38,7 @@ const dirty = computed(() => title.value !== (initialSource.value?.title ?? '') 
   body.value !== (initialSource.value?.body ?? '') || requiresAck.value !== (initialSource.value?.requires_ack ?? true) ||
   mode.value !== 'accepted' || students.value.length > 0);
 const command = createCommand();
+const { recover } = useFormSession();
 let active = true;
 onScopeDispose(() => { active = false; });
 
@@ -41,7 +48,7 @@ async function submit() {
     notice_kind: props.gathering ? 'gathering' : 'other', title: title.value.trim(), body: body.value.trim(),
     ...(props.gathering && props.source && { supersedes_id: props.source.id }),
     requires_ack: requiresAck.value, recipient_mode: mode.value,
-    ...(mode.value === 'selected' && { recipient_student_ids: students.value }),
+    ...(mode.value === 'selected' && { recipient_student_ids: students.value.map(p => p.student_id) }),
   };
   sending.value = true;
   conflictedSource.value = undefined;
@@ -52,9 +59,14 @@ async function submit() {
       headers: command.headers('publish_notice', props.activityId, input),
     });
     command.confirmed();
-    if (active) emit('published', data.data.id, carried ? input.recipient_student_ids : undefined);
+    if (active) emit('published', data.data.id, input.recipient_student_ids);
   } catch (reason) {
     if (!active) return;
+    if (isCsrfMismatch(reason)) {
+      const state = await recover();
+      if (active) error.value = state === 'ready' ? '会话已更新，请核对接收范围后重试' : '暂时无法核验会话，请重试';
+      return;
+    }
     error.value = message(reason);
     if (props.gathering && reason instanceof ApiError && reason.body?.code === 'version_conflict') {
       conflictedSource.value = props.source?.id ?? '';
@@ -62,7 +74,7 @@ async function submit() {
     if (reason instanceof ApiError && input.recipient_student_ids) {
       const invalidRows = new Set(reason.body?.details?.filter(d => d.code === 'ineligible_recipient').map(d => d.row));
       if (invalidRows.size) {
-        students.value = input.recipient_student_ids.filter((_, index) => !invalidRows.has(index + 1));
+        students.value = students.value.filter((_, index) => !invalidRows.has(index + 1));
         error.value += '。已从选择中移除，请核对后再发布';
         void roster.value?.refresh();
       }

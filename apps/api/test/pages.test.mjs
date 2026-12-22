@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { PNG } from 'pngjs';
 import { demoActivities } from '../scripts/demo-scenarios.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -196,24 +197,32 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           }
         }
         await link(owner, demoActivities.open.title).click();
-        for (const tab of [
-          '退出与恢复',
-          '活动通知',
-          '异常登记',
-          '时长批次',
-          '时长台账',
-          '时长反馈',
-          '错账修复',
+        const workspace = owner.getByRole('navigation', { name: '活动工作区' });
+        await visible(link(workspace, '团队与交接'));
+        assert.deepEqual(await workspace.getByRole('link').allTextContents(),
+          ['活动设置', '报名管理', '通知与现场', '时长管理', '团队与交接', '编辑与送审']);
+        for (const [groupName, tab] of [
+          ['报名管理', '退出与恢复'],
+          ['通知与现场', '通知与回执'],
+          ['通知与现场', '异常登记'],
+          ['时长管理', '时长批次'],
+          ['时长管理', '时长台账'],
+          ['时长管理', '时长反馈'],
+          ['时长管理', '错账修复'],
         ]) {
-          const nav = owner.getByRole('navigation', { name: '活动工作区' });
-          await link(nav, tab).click();
-          await visible(nav.locator('a.current').filter({ hasText: tab }));
-          assert.equal(await nav.locator('a[aria-current="page"]').count(), 1);
-          if (tab === '活动通知') {
-            const group = nav.getByRole('group', { name: '通知与回执', exact: true });
-            const heading = await group.getByText('通知与回执', { exact: true }).boundingBox();
-            const entry = await link(group, tab).boundingBox();
-            assert.ok(heading && entry && entry.y + layoutPrecision >= heading.y + heading.height);
+          const heading = link(workspace, groupName);
+          if (await heading.getAttribute('aria-current') !== 'location') await heading.click();
+          const group = workspace.getByRole('group', { name: groupName, exact: true });
+          await visible(group);
+          assert.equal(await workspace.getByRole('group').count(), 1);
+          assert.equal(await group.getByRole('link').count(), groupName === '时长管理' ? 4 : 2);
+          assert.equal(await button(owner, '取消活动').count(), 0);
+          await link(group, tab).click();
+          await visible(workspace.locator('a.current').filter({ hasText: tab }));
+          assert.equal(await workspace.locator('a[aria-current="page"]').count(), 1);
+          if (tab === '通知与回执') {
+            const box = await heading.boundingBox(), entry = await link(group, tab).boundingBox();
+            assert.ok(box && entry && entry.y + layoutPrecision >= box.y + box.height);
             await visible(owner.getByText(/本活动还没有发出过通知/));
             await fits(owner);
             continue;
@@ -435,7 +444,9 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       // 种子名单中 0000000004 已录取，0000000001 尚未报名。
       await api.get(NoticeWorker).drain();
       await helper.goto(web + '/activities/' + first.id);
-      await link(helper, '去查看并确认').click();
+      await visible(button(helper, '展开通知'));
+      assert.equal(await helper.locator('.notice-body').count(), 0);
+      await link(helper, '查看通知列表').click();
       await helper.waitForURL(url => url.pathname === '/notices' && url.searchParams.get('activity_id') === first.id);
       await helper.setViewportSize({ width: 1440, height: 900 });
       await visible(helper.getByText('仅看「' + demoActivities.open.title + '」的通知'));
@@ -462,7 +473,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await helper.getByRole('link', { name: new RegExp(demoActivities.open.title + '安排有调整') }).click();
       await visible(helper.getByText(/活动地点：活动室 A → 活动室 B/));
       await owner.goto(web + '/managed/' + first.id);
-      await link(owner, '活动通知').click();
+      await link(owner, '通知与现场').click();
       await owner.getByRole('link', { name: new RegExp(demoActivities.open.title + '安排有调整') }).click();
       await pickOption(owner, '回执范围', '全部接收人');
       const receipt = owner.getByRole('row').filter({ hasText: '0000000004' });
@@ -549,7 +560,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           window.fetch = async (input, init) => {
             const response = await fetch(input, init);
             const url = new URL(response.url);
-            if (!response.ok || !url.pathname.endsWith('/me/notices') || url.searchParams.get('page_size') !== '1') return response;
+            if (!response.ok || !url.pathname.endsWith('/me/notices') || url.searchParams.get('counts_only') !== 'true') return response;
             const body = await response.json();
             body.data.inbox_counts.attention = ++reads;
             // 已经收到旧响应，故意延迟交付给组件，模拟取消后仍迟到的结果。
@@ -619,8 +630,20 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(badge.getByText('1', { exact: true }));
       const personal = { account: { username: '0000000004' }, role: { in: ['student', 'organizer'] } };
       const grants = await db.roleGrant.findMany({ where: personal });
+      const detail = await helper.context().newPage();
+      await detail.goto(web + '/activities/' + first.id);
+      await button(detail, '展开通知').click();
+      await visible(detail.getByText('请在签到时出示证件。', { exact: true }));
       await db.roleGrant.deleteMany({ where: personal });
       try {
+        const delayedIdentity = await holdResponse(detail, '**/api/v1/me');
+        await button(detail, '确认收到').click();
+        await delayedIdentity.received;
+        try {
+          await visible(detail.getByText('当前身份无法读取通知', { exact: false }));
+          assert.equal(await detail.locator('.notice-body, .notice-badge').count(), 0);
+          assert.equal(await button(detail, '确认收到').count(), 0);
+        } finally { await delayedIdentity.release(); }
         const late = await holdResponse(helper, '**/api/v1/me');
         const failed = helper.waitForResponse(response => response.url().endsWith('/ack'));
         await button(helper, '确认收到').click();
@@ -635,6 +658,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         } finally { await late.release(); }
       } finally {
         await db.roleGrant.createMany({ data: grants });
+        await detail.close();
       }
       await helper.reload();
       await visible(openedNotice.getByText('已读未确认', { exact: true }));
@@ -760,6 +784,23 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       assert.deepEqual(Object.fromEntries(new URL(student.url()).searchParams), { pending: '1', search: prefix });
       assert.deepEqual(Object.fromEntries(new URL(owner.url()).searchParams), { receipts: 'pending', notice_page: '2' });
       await visible(student.getByText('已确认收到，负责人可在回执里看到'));
+
+      await student.goto(web + '/activities/' + first.id);
+      const pending = student.getByRole('region', { name: '本活动待确认通知' });
+      await visible(pending.getByText('本活动有 10 条通知待确认'));
+      await button(pending, '展开通知').click();
+      await visible(pending.getByText(prefix + '1', { exact: true }));
+      await button(pending, '下一页').click();
+      await visible(pending.getByText(prefix + '2', { exact: true }));
+      await student.route(url => url.searchParams.get('activity_id') === first.id && url.searchParams.has('counts_only'),
+        route => route.abort('failed'), { times: 1 });
+      await button(pending, '确认收到').click();
+      await visible(pending.getByText('已确认收到，负责人可在回执里看到'));
+      await button(pending, '重读通知').click();
+      await visible(pending.getByText('本活动有 9 条通知待确认'));
+      assert.equal(writes, 2);
+      assert.equal(await db.noticeReceipt.count({ where: { student_id: studentId, read_at: { not: null },
+        notice_id: { in: notices.map(n => n.id) } } }), 3, '仅标记点开的两条与此前在收件箱确认的一条');
     });
 
     await t.test('指定通知接收人可跨页勾选，回执只含所选学生', async () => {
@@ -770,6 +811,11 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await pickOption(owner, '接收范围', '指定人员');
       const picker = owner.getByRole('group', { name: '选择接收人' });
       const choice = picker.locator('.choices label').nth(1);
+      await choice.getByRole('checkbox').check();
+      await pickOption(owner, '接收范围', '已录取人员');
+      await pickOption(owner, '接收范围', '指定人员');
+      await visible(picker.getByText('已选 0 人'));
+      assert.equal(await button(owner, '发布').isEnabled(), false);
       const expected = [];
       for (const page of [1, 2]) {
         if (page === 2) await button(picker, '下一页').click();
@@ -789,17 +835,56 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       } finally {
         await db.registration.update({ where: { id: stale.id }, data: { status: stale.status } });
       }
+      // 服务端已发布，浏览器丢失首次响应。原表单重试应回到同一条通知。
+      let publishedId;
+      await owner.route('**/organizer/activities/' + first.id + '/notices', async route => {
+        const response = await route.fetch();
+        publishedId = (await response.json()).data.id;
+        await route.abort('failed');
+      }, { times: 1 });
+      await button(owner, '发布').click();
+      await visible(owner.locator('.publish-form [role=alert]'));
       await button(owner, '发布').click();
       await visible(owner.getByText('接收 2 人 · 待跟进 2 人'));
+      assert.equal(new URL(owner.url()).pathname, '/managed/' + first.id + '/notices/' + publishedId);
       for (const number of expected)
         await visible(owner.getByRole('cell', { name: number, exact: true }));
+      const sent = owner.url();
+      const previous = await db.incident.count();
+      const move = button(owner, '为本次指定接收人登记异常');
+      await owner.route(url => url.pathname.endsWith('/participants') && url.searchParams.has('student_ids'),
+        route => route.abort('failed'), { times: 1 });
+      await move.click();
+      await visible(owner.getByRole('alert'));
+      await move.click();
+      await visible(owner.getByText('核对本次指定接收人'));
+      for (const number of expected) await visible(owner.getByLabel(new RegExp(number + '的材料')));
+      assert.equal(await owner.locator('input[type=file]').count(), 2);
+      assert.ok(await button(owner, '提交登记').isDisabled());
+      assert.equal(await db.incident.count(), previous);
+      await button(owner, '移除 ' + expected[0]).click();
+      assert.equal(await owner.locator('input[type=file]').count(), 1);
+      await owner.goto(web + '/managed/' + first.id + '/attendance');
+      const nav = owner.getByRole('navigation', { name: '活动工作区' });
+      for (const width of [390, 1440]) {
+        await owner.setViewportSize({ width, height: 900 });
+        await visible(button(owner, '登记异常'));
+        assert.equal(await link(nav, '异常登记').getAttribute('aria-current'), 'page');
+        assert.equal(await link(nav, '通知与现场').getAttribute('aria-current'), 'location');
+        assert.equal(await owner.locator('input[type=file]').count(), 0);
+        await fits(owner);
+      }
+      await owner.goto(sent);
+      await visible(owner.getByText('接收 2 人 · 待跟进 2 人'));
+      assert.equal(await move.count(), 0);
+      assert.equal(await db.notice.count({ where: { activity_id: first.id, title: '分组签到' } }), 1);
     });
 
     await t.test('集合信息从负责人首发、学生确认到换版，过期草稿可重读复核', async t => {
       await owner.setViewportSize({ width: 1440, height: 900 });
       await link(owner, '我的管理活动').click();
       await link(owner, demoActivities.open.title).click();
-      await link(owner, '活动通知').click();
+      await link(owner, '通知与现场').click();
       await link(owner, '发布集合信息').click();
       await owner.getByLabel('通知标题').fill('集合地点');
       await owner.getByLabel('通知正文').fill('请到东门集合');
@@ -807,6 +892,12 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       const receipt = owner.getByRole('row').filter({ hasText: '0000000004' });
       await visible(receipt.getByText('未读', { exact: true }));
       const firstNotice = owner.url();
+      const activity = await helper.context().newPage();
+      t.after(() => activity.close());
+      await activity.setViewportSize({ width: 390, height: 844 });
+      await activity.goto(web + '/activities/' + first.id);
+      const pending = activity.getByRole('region', { name: '本活动待确认通知' });
+      await visible(button(pending, '展开通知'));
       await helper.goto(web);
       await link(helper, '通知').click();
       await link(helper, '集合地点 · 查看通知').click();
@@ -836,6 +927,9 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await stale.goto(owner.url());
       await stale.getByLabel('通知正文').fill('尚未提交的集合安排');
       await owner.getByLabel('通知正文').fill('集合地点调整到西门');
+      const old = await holdResponse(activity, url => url.pathname.endsWith('/me/notices') && url.searchParams.has('activity_id'));
+      await activity.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await old.received;
       await button(owner, '发布').click();
       await visible(owner.getByText('本版首发接收 18 人 · 待跟进 18 人'));
       await button(stale, '发布').click();
@@ -854,6 +948,23 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(receipt.getByText('已确认', { exact: true }));
       await link(owner, '查看当前集合回执 · 第 2 版').click();
       await visible(receipt.getByText('未读', { exact: true }));
+      try {
+        await activity.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await button(pending, '展开通知').click();
+        await visible(pending.getByText('集合地点调整到西门'));
+        await visible(pending.getByText(/第 2 版/));
+        await fits(activity);
+      } finally { await old.release(); }
+      await settleRender(activity);
+      assert.equal(await pending.getByText('请到东门集合').count(), 0);
+      await button(owner, '刷新回执').click();
+      await visible(receipt.getByText('已读未确认', { exact: true }));
+      await button(pending, '确认收到').click();
+      await visible(pending.getByText('已确认收到，负责人可在回执里看到'));
+      await helper.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await visible(notices.filter({ hasText: '第 2 版' }).getByText('已确认'));
+      await button(owner, '刷新回执').click();
+      await visible(owner.getByText('本版首发接收 18 人 · 待跟进 17 人'));
     });
 
     await t.test('编辑中恢复焦点和网络后保留输入，后台核验失败时暂停保存', async () => {
@@ -1071,9 +1182,10 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await helper.getByLabel('选择本页').check();
       await link(helper, '返回我的管理活动').click();
       await link(helper, demoActivities.pending.title).click();
-      await link(helper.getByRole('navigation', { name: '活动工作区' }), '报名名单').click();
+      await link(helper.getByRole('navigation', { name: '活动工作区' }), '报名管理').click();
       await helper.getByLabel('批量办理').waitFor({state:'detached'});
       await visible(helper.getByText('离开上次名单时已清空选择'));
+      await link(helper, '活动设置').click();
       await link(helper, '编辑与送审').click();
       await visible(helper.getByLabel('活动标题', { exact: true }));
       await db.activityMember.delete({
@@ -1174,9 +1286,23 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       assert.equal(await owner.locator('input[type=file]').count(), 2);
       await chooseDate(owner, '记录日期（必填）', new Date(Date.now() - 86400000).toISOString().slice(0,10));
       await pickOption(owner, '异常类型', '其他');
-      await owner.getByLabel('情况说明').fill('合成活动记录：筹备材料需核对');
+      const facts = '合成活动记录：筹备材料需核对';
+      await owner.getByLabel('情况说明').fill(facts);
+      for (const i of [1, 47]) {
+        const name = 'proof-' + i + '.png';
+        await owner.getByLabel(new RegExp('名单测试' + i + ' · .*的材料')).setInputFiles({
+          name, mimeType: 'image/png', buffer: PNG.sync.write(new PNG({ width: i, height: 1 })),
+        });
+        await visible(button(owner, '下载 ' + name));
+      }
       await button(owner, '提交登记').click();
       await visible(owner.getByText('已登记 2 条，待后台审核'));
+      const records = await db.incident.findMany({
+        where: { activity_id: first.id, facts }, orderBy: { student: { student_no: 'asc' } },
+        select: { student: { select: { student_no: true } }, evidence_files: { select: { name: true } } },
+      });
+      assert.deepEqual(records.map(r => [r.student.student_no, r.evidence_files.map(f => f.name)]),
+        [['0000001000', ['proof-1.png']], ['0000001046', ['proof-47.png']]]);
       const record = owner.locator('.incident-rows li').filter({hasText:'名单测试47'});
       await button(record, '更正或撤回').click();
       await owner.getByLabel('情况说明').fill('筹备材料签收单缺页');
@@ -1186,6 +1312,19 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await button(owner, '撤回登记').click();
       await button(owner, '确认撤回登记').click();
       await visible(record.getByText('已撤回'));
+
+      await link(owner, '报名管理').click();
+      await owner.getByLabel('选择名单测试47', {exact:true}).check();
+      await button(owner, '通知所选学生').click();
+      await visible(owner.getByText('核对从报名名单带入的学生'));
+      await owner.getByLabel('通知标题').fill('物资核对');
+      await owner.getByLabel('通知正文').fill('请本人核对材料');
+      await button(owner, '发布').click();
+      await button(owner, '为本次指定接收人登记异常').click();
+      await visible(owner.getByText('核对本次指定接收人'));
+      await visible(owner.getByLabel(/名单测试47.*的材料/));
+      assert.equal(await owner.locator('input[type=file]').count(), 1);
+      assert.equal(await owner.getByLabel('情况说明').inputValue(), '');
     });
 
     await t.test('跨页决定逐行定位旧版本并保留其余选择', async () => {
@@ -1401,7 +1540,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
 
       await owner.goto(web + '/managed');
       await link(owner, demoActivities.open.title).click();
-      await link(owner.getByRole('navigation', { name: '活动工作区' }), '报名名单').click();
+      await link(owner.getByRole('navigation', { name: '活动工作区' }), '报名管理').click();
       await owner.getByLabel('姓名或学号').fill('0000000001');
       await button(owner, '查看体验学生').click();
       await button(owner, '录取此人').click();
@@ -1562,6 +1701,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await owner.setViewportSize({ width: 1440, height: 900 });
       await owner.goto(web + '/managed');
       await link(owner, demoActivities.open.title).click();
+      await link(owner, '通知与现场').click();
       await link(owner.getByRole('navigation', { name: '活动工作区' }), '异常登记').click();
       await button(owner, '登记异常').click();
       await chooseDate(owner, '记录日期（必填）', new Date(Date.now() - 86400000).toISOString().slice(0, 10));

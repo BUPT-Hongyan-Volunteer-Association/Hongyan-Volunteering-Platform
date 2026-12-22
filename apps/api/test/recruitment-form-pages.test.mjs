@@ -79,7 +79,7 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await owner.goto(web + '/managed');
       await link(owner,title).click();
       const nav = owner.getByRole('navigation',{name:'活动工作区'});
-      await link(nav,'报名名单').click();
+      await link(nav,'报名管理').click();
       await visible(owner.locator('.capacity'));
       const searches = [];
       const queried = req => {
@@ -289,7 +289,7 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await third.getByRole('textbox',{name:'备注'}).fill('擅长核对书号');
       await button(joined,'申请报名').click();
       await visible(third.getByText('已提交 1 项报名'));
-      await link(nav, '报名名单').click();
+      await link(nav, '报名管理').click();
       const count = (items, people) => visible(owner.getByText('共 ' + items + ' 人次、' + people + ' 人', {exact:false}));
       const inspectStudent = async (number, expected) => {
         await owner.getByRole('row').filter({has:owner.getByRole('cell',{name:number,exact:true})})
@@ -837,6 +837,7 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await owner.locator('tbody tr').filter({hasText:'引导读者'}).getByRole('button',{name:/查看/}).click();
       await button(owner,'设为候补此人').click();
       await visible(owner.getByText('已将体验学生设为候补',{exact:true}));
+      await link(owner, '活动设置').click();
       await link(owner.getByRole('navigation',{name:'活动工作区'}),'编辑与送审').click();
       const parallel = await owner.context().newPage();
       try {
