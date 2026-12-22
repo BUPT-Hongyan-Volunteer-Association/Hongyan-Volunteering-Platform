@@ -14,7 +14,8 @@ export class Database extends PrismaClient implements OnModuleInit, OnApplicatio
     const url = new URL(connectionString);
     const options = url.searchParams.get('options');
     url.searchParams.set('options', [options, '-c TimeZone=UTC'].filter(Boolean).join(' '));
-    super({ adapter: new PrismaPg({ connectionString: url.toString() }) });
+    // Prisma 会并发读取同一事务内的关联项。由 pg 按发送顺序收取结果，保留原事务与锁。
+    super({ adapter: new PrismaPg({ connectionString: url.toString(), pipeline: true }) });
   }
 
   async onModuleInit() {
