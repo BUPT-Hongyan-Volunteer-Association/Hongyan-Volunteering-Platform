@@ -11,7 +11,7 @@ import type {
   Prisma,
 } from '../generated/prisma/client.js';
 import { stable } from '../database.js';
-import { serviceDateText } from '@hongyan/contracts/activity';
+import { capacityUnit, serviceDateText } from '@hongyan/contracts/activity';
 
 const fieldLabels = {
   schedule: '活动时间',
@@ -44,6 +44,7 @@ function display(field: Field, version: ActivityInput) {
   const value = version[field];
   if (value == null || value === '') return '未设置';
   if (field === 'schedule') return serviceDateText(version.schedule);
+  if (field === 'capacity' || field === 'waitlist_capacity') return value + ' ' + capacityUnit(version);
   if (field === 'registration_mode') return value === 'batch' ? '分批报名' : '整批报名';
   if (typeof value === 'boolean') return value ? '允许' : '关闭';
   if (field === 'contacts') return version.contacts?.join('、') || '未设置';

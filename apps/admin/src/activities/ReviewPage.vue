@@ -142,8 +142,8 @@ function decide(decision: 'approved' | 'rejected') {
             <template v-for="c in visibleChanges" :key="c.field_path"
               ><dt>{{ fieldLabel(c.field_path) }}</dt>
               <dd>
-                <span>{{ fieldValue(c.field_path, JSON.parse(c.before_value)) }}</span> →
-                <strong>{{ fieldValue(c.field_path, JSON.parse(c.after_value)) }}</strong>
+                <span>{{ fieldValue(c.field_path, JSON.parse(c.before_value), review.previous_published_snapshot.content) }}</span> →
+                <strong>{{ fieldValue(c.field_path, JSON.parse(c.after_value), review.snapshot.content) }}</strong>
               </dd>
             </template>
           </dl>

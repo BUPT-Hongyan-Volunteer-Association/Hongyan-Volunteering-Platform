@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { dateWindow, localDateTime, validDate, validUnit, windowLabel } from '@hongyan/contracts/calendar';
 import { searchLength } from '@hongyan/contracts/fields';
-import { campuses, occurrences, publicActivityStatuses, serviceDates, serviceDateText, serviceSlotText, weeklySlotText } from '@hongyan/contracts/activity';
+import { capacityUnit, campuses, occurrences, publicActivityStatuses, serviceDates, serviceDateText, serviceSlotText, weeklySlotText } from '@hongyan/contracts/activity';
 import { hasStudentAccess } from '../identity';
 const UiSelect = defineAsyncComponent(() => import('@hongyan/ui/UiSelect.vue'));
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
@@ -13,7 +13,7 @@ import {
   type Profile,
   type Registration,
 } from '@hongyan/contracts';
-import { activityPrimaryStatus, capacityUnit, phaseLabels, phaseOptions, statusLabels } from '@hongyan/ui/activityDisplay';
+import { activityPrimaryStatus, phaseLabels, phaseOptions, statusLabels } from '@hongyan/ui/activityDisplay';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 const ActivityDetail = defineAsyncComponent(() => import('./ActivityDetail.vue'));
 const ServiceCalendar = defineAsyncComponent(() => import('@hongyan/ui/ServiceCalendar.vue'));

@@ -1,6 +1,6 @@
 import { weekdays, localDateTime } from '@hongyan/contracts/calendar';
-import { registrationItemLabel } from '@hongyan/contracts/activity';
-import type { RegistrationItem } from '@hongyan/contracts';
+import { capacityUnit, registrationItemLabel } from '@hongyan/contracts/activity';
+import type { ActivityInput, RegistrationItem } from '@hongyan/contracts';
 import type { IconName } from './UiIcon.vue';
 
 type Field = [
@@ -95,7 +95,7 @@ export function fieldLabel(path: string) {
   }).join(' / ');
 }
 
-export function fieldValue(key: string, value: unknown): string {
+export function fieldValue(key: string, value: unknown, version?: Pick<ActivityInput, 'registration_mode'>): string {
   if (value == null || value === '') return '未填写';
   if (Array.isArray(value))
     return value.length ? value.map((v) => fieldValue(key, v)).join('\n') : '无';
@@ -115,7 +115,7 @@ export function fieldValue(key: string, value: unknown): string {
   if (part === 'registration_mode') return value === 'batch' ? '分批报名' : '整批报名';
   if (part === 'type') return ({ single: '单选题', multiple: '多选题', text: '填空题' } as Record<string,string>)[String(value)] ?? String(value);
   if (part === 'group_qr_id') return '已上传二维码';
-  if (part === 'capacity' || part === 'waitlist_capacity') return value + ' 人';
+  if (part === 'capacity' || part === 'waitlist_capacity') return value + ' ' + capacityUnit(version);
   if (part === 'weekday') return '周' + weekdays[Number(value) - 1];
   if (part === 'end_day_offset') return value ? '次日' : '当日';
   return String(value);

@@ -11041,6 +11041,10 @@ components:
           type: string
         location:
           type: string
+        registration_mode:
+          type: string
+          enum: [whole, batch]
+          description: 所选版本的报名方式。整批按人数展示，分批名额合计按人次展示。
         capacity:
           type: integer
           minimum: 0

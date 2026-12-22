@@ -59,6 +59,7 @@ function toActivity(view: Activity, scope: TimelineScope, labels?: string[], ove
     registration_phase: view.registration_phase ?? 'unavailable',
     ...(view.campus && { campus: view.campus }),
     location: view.location ?? '',
+    registration_mode: view.registration_mode ?? 'whole',
     capacity: view.capacity ?? 0,
     ...(scope === 'public' && view.status === 'published' && view.registration_closes_at && { registration_closes_at: view.registration_closes_at }),
     ...(view.owner_account_id && { owner_account_id: view.owner_account_id }),

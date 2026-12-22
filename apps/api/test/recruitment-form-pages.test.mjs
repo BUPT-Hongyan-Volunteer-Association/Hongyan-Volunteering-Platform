@@ -65,6 +65,8 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
         const snapshot = teacher.locator('.review-detail details').filter({has:teacher.locator('summary',{hasText:'冻结内容'})}).first();
         if (await snapshot.getAttribute('open') === null)
           await snapshot.locator('summary').first().click();
+        for (const field of ['计划名额', '候补人数'])
+          assert.match(await snapshot.getByText(field, { exact:true }).locator('+ dd').first().innerText(), /人次$/);
         const questionText = await snapshot.getByText('报名问卷', {exact:true}).locator('+ dd').innerText();
         for (const text of expected) assert.ok(questionText.includes(text), text);
         if (previousDescription) {

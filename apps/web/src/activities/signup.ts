@@ -1,6 +1,6 @@
 import type { Activity, Registration } from '@hongyan/contracts';
 import {
-  activeRegistrationStatuses, createSelectionCheck, registrationItemLabel, registrationLabels,
+  activeRegistrationStatuses, createSelectionCheck, registrationItemLabel, registrationLabels, registrationsBySchedule,
 } from '@hongyan/contracts/activity';
 
 export const reapplyLimitText = '重新报名机会已用完';
@@ -14,7 +14,7 @@ function priorBlock(status?: Registration['status'], used = false) {
 export function signupChoices(activity: Activity, student: boolean) {
   const batch = activity.registration_mode === 'batch';
   const items = activity.registration_items ?? [];
-  const mine = student ? activity.my_registrations ?? [] : [];
+  const mine = student ? registrationsBySchedule(activity.my_registrations ?? [], items) : [];
   const existing = new Map(mine.map(row => [row.item_id, row]));
   const inventory = new Map(activity.item_availability?.map(pool => [pool.item_id, pool]));
   const whole = existing.get(undefined);

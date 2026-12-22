@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { activityImage } from '@hongyan/contracts/fields';
 import { localDateTime as date } from '@hongyan/contracts/calendar';
-import { registrationItemLabel, serviceDateText, weeklySlotText } from '@hongyan/contracts/activity';
+import { capacityUnit, registrationItemLabel, serviceDateText, weeklySlotText } from '@hongyan/contracts/activity';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useListEntry } from '@hongyan/ui/onPageReturn';
@@ -9,7 +9,7 @@ import UiIcon, { type IconName } from '@hongyan/ui/UiIcon.vue';
 import ActivitySignup from './ActivitySignup.vue';
 import { signupChoices } from './signup';
 import { decisionLabel, registrationStep } from '../registrations/labels';
-import { activityPrimaryStatus, capacityUnit } from '@hongyan/ui/activityDisplay';
+import { activityPrimaryStatus } from '@hongyan/ui/activityDisplay';
 import type { Activity, Student, Registration } from '@hongyan/contracts';
 import PendingNotices from '../notices/PendingNotices.vue';
 const props = defineProps<{
@@ -78,7 +78,7 @@ const conditions: [keyof Activity, string, IconName][] = [
       <ul>
         <li v-for="row in outcomes" :key="row.id">
           <strong v-if="row.item_label">{{ row.item_label }}</strong>
-          <span class="state-chip">{{ decisionLabel(row.status, activity.status) }}</span>
+          <span class="state-chip">{{ decisionLabel(row.status, activity.status, true) }}</span>
           <span v-if="activity.status === 'published'" class="hint">{{ registrationStep(row) }}</span>
         </li>
       </ul>

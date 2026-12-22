@@ -465,6 +465,9 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     ];
     const config = {...content,capacity:4,waitlist_capacity:2,registration_mode:'batch',questions,registration_items:items};
     const batch = await published('RECRUIT-SURVEY', config);
+    const window = new URLSearchParams({ scope: 'public', from: starts_at, to: ends_at, q: 'RECRUIT-SURVEY' });
+    const entry = (await alice.read('/timeline?' + window)).items.find(item => item.activity_id === batch.id);
+    assert.deepEqual([entry.registration_mode, entry.capacity], ['batch', 4]);
     const path = '/activities/' + batch.id;
     const detail = u => u.read(path);
     const version = (await detail(alice)).questionnaire_version;
@@ -576,6 +579,8 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     assert.equal(grouped.items[0].activity_id, batch.id);
     const mine = grouped.items[0].registrations;
     assert.deepEqual(mine.map(r => r.status).sort(), ['accepted', 'accepted', 'submitted']);
+    assert.deepEqual(mine.slice(0, 2).map(r => r.item_id), [role, second]);
+    assert.equal(grouped.items[0].registration_items, undefined);
     assert.ok(mine.every(r => r.student_id === updated.student_id && !r.answers && !r.answer_history));
     assert.equal(grouped.items[0].group_join_instructions, undefined);
     assert.deepEqual((await participation('q=RECRUIT-SURVEY&status=submitted')).items, grouped.items);

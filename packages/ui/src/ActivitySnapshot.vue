@@ -17,7 +17,7 @@ defineProps<{ content: ActivitySnapshotContent }>();
             <summary>查看具体服务时间</summary>{{ fieldValue('schedule', content.schedule) }}
           </details>
         </dd>
-        <dd v-else>{{ fieldValue(String(key), value) }}</dd>
+        <dd v-else>{{ fieldValue(String(key), value, content) }}</dd>
       </template>
     </template>
   </dl>

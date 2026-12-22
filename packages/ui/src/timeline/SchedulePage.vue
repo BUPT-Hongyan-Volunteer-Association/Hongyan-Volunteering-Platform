@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { dateWindow, localDate, localDateTime, shiftDate, units, validDate, validUnit, windowLabel } from '@hongyan/contracts/calendar';
 import { pageSize as paginationSize, timelineColors } from '@hongyan/contracts/fields';
-import { serviceDateText } from '@hongyan/contracts/activity';
+import { capacityUnit, serviceDateText } from '@hongyan/contracts/activity';
 import UiSelect from '../UiSelect.vue';
 import { refreshInterval, onPageReturn } from '../onPageReturn';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -470,7 +470,7 @@ onUnmounted(() => {
             </p>
             <p>
               <UiIcon name="User" />{{ selected.owner_display_name }} · 名额
-              {{ selected.capacity }} 人
+              {{ selected.capacity }} {{ capacityUnit(selected) }}
             </p>
           </div>
           <dl v-else>
@@ -481,7 +481,7 @@ onUnmounted(() => {
             <dt><UiIcon name="User" />负责人</dt>
             <dd>{{ selected.owner_display_name }}</dd>
             <dt><UiIcon name="Tickets" />名额</dt>
-            <dd>{{ selected.capacity }} 人</dd>
+            <dd>{{ selected.capacity }} {{ capacityUnit(selected) }}</dd>
             <template v-if="scope === 'public' && showPersonalScope && selected.status === 'published' && selected.registration_closes_at"
               ><dt><UiIcon name="Timer" />报名截止</dt>
               <dd>{{ localDateTime(selected.registration_closes_at) }}</dd></template

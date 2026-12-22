@@ -25,6 +25,10 @@ export function canChangeRegistration(status: string, decision: RegistrationDeci
   return ['submitted', 'waitlisted', 'rejected'].includes(status) && status !== decision;
 }
 
+// 多岗或多时段可由同一人报名，合计名额按报名项计算。
+export const capacityUnit = (activity?: Pick<ActivityInput, 'registration_mode'>) =>
+  activity?.registration_mode === 'batch' ? '人次' : '人';
+
 type Capacity = Pick<ItemInventory, 'capacity' | 'waitlist_capacity' | 'accepted_count' | 'waitlisted_count' | 'active_count'>;
 type Target = RegistrationDecision['decision'] | 'submitted';
 const emptySelection = { count: 0, accepted: 0, waitlisted: 0, active: 0 };
@@ -55,6 +59,16 @@ export function registrationCapacity(pool: Capacity, selected = emptySelection) 
     return '';
   }
   return { accepted, waitlisted, active, conflict };
+}
+
+// 有明确时段的报名按服务先后展示。同一时刻及未设时段的项目沿用负责人的编排。
+export function registrationsBySchedule<T extends { item_id?: string }>(rows: T[], items?: RegistrationItem[]) {
+  if (rows.length < 2 || !items?.length) return rows;
+  const ordered = [...items].sort((a, b) =>
+    (a.starts_at ? Date.parse(a.starts_at) : Infinity) - (b.starts_at ? Date.parse(b.starts_at) : Infinity));
+  const rank = new Map(ordered.map((item, index) => [item.id, index]));
+  const order = (row: T) => rank.get(row.item_id ?? '') ?? items.length;
+  return [...rows].sort((a, b) => order(a) - order(b));
 }
 
 export function sameRegistrationItem(before: RegistrationItem, after: RegistrationItem) {

@@ -9,7 +9,7 @@ import { campusValues, matchesCampus, serviceWindow } from '@hongyan/contracts/a
 import { eligibleOrganizer } from '../auth/account-access.js';
 
 type Query = Record<string, string>;
-type Scope = 'public' | 'working' | 'published';
+type Scope = Parameters<typeof project>[1];
 type ListOptions = {
   studentId?: string;
   projection?: NonNullable<ListManagedActivitiesData['query']>['projection'];
@@ -70,14 +70,14 @@ async function filterVersionPage(tx: Tx, where: Prisma.ActivityWhereInput, scope
 
 // 先按白名单提取标题和办理所需字段。选项列表也要按完整安排计算状态、筛选，再去掉这些字段。
 const summaryFields = ['campus', 'location', 'schedule', 'registration_opens_at', 'registration_closes_at'] as const;
-function revisionContent(managedList: boolean, projection: ListOptions['projection'], personalSchedule: boolean) {
+function revisionContent(managedList: boolean, projection: ListOptions['projection'], includeItems: boolean) {
   if (projection) return Prisma.sql`(
     SELECT jsonb_object_agg(key, value) FROM jsonb_each(r.content)
     WHERE key = ANY(${['title', ...summaryFields]}::text[])
   )`;
   if (managedList) return Prisma.sql`r.content`;
   const excluded = ['questions', 'group_join_instructions', 'group_qr_id'];
-  if (!personalSchedule) excluded.push('registration_items');
+  if (!includeItems) excluded.push('registration_items');
   return Prisma.sql`r.content - ${excluded}::text[]`;
 }
 
@@ -95,7 +95,7 @@ export async function activityViews(
 ) {
   const { page, page_size, skip } = pagination(q);
   const matches = contentFilter(q, range, outsideWindow);
-  const management = scope !== 'public';
+  const management = scope === 'working' || scope === 'published';
   const now = new Date();
   const availableOwner: Prisma.ActivityMemberWhereInput = { member_role: 'owner', account: eligibleOrganizer(now) };
   if (q.owner_unavailable !== undefined) {
@@ -113,7 +113,8 @@ export async function activityViews(
   const items: View[] = [];
   let total = filtered?.total ?? (derived ? 0 : await tx.activity.count({ where }));
   const take = derived ? pageSize.maximum : page_size;
-  const content = revisionContent(management && !onTimelineActivity, projection, !!onTimelineActivity && q.scope === 'mine');
+  const includeItems = scope === 'public-detail' || (!!onTimelineActivity && q.scope === 'mine');
+  const content = revisionContent(management && !onTimelineActivity, projection, includeItems);
   const needWorking = scope === 'working' || (management && !!q.review_status);
   let cursor: string | undefined;
   // Simple lists can go straight to the requested page. Derived filters must count every match.

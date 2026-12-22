@@ -35,7 +35,8 @@ export function registrationStep(row: Registration) {
   }[row.status];
 }
 
-export function decisionLabel(status: Registration['status'], activity: Participation['activity_status']) {
+export function decisionLabel(status: Registration['status'], activity: Participation['activity_status'], withStep = false) {
+  if (withStep && activity === 'published' && status === 'submitted') return '已提交';
   if (activity !== 'published' && status === 'submitted') return '已提交，未处理';
   if (activity !== 'published' && status === 'waitlisted') return '原为候补';
   return registrationLabels[status];
