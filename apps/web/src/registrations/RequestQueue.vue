@@ -24,6 +24,7 @@ const page = ref(1), reason = ref(''), error = ref(''), busy = ref(false), confl
 const command = createCommand();
 let mounted = true;
 onScopeDispose(() => { mounted = false; });
+// 新申请和历史页以同一次报名回读为准，避免先展示可撤回的申请却仍有旧提交入口。
 watch(pendingKind, kind => {
   if (kind) {
     historyKind.value = kind;
@@ -79,8 +80,6 @@ async function act(row?: ExitRequest) {
     if (!mounted || registration.id !== props.registration.id) return;
     dialog.value?.close();
     reason.value = '';
-    historyKind.value = type;
-    if (!row) page.value = 1;
     emit('changed', requestKinds[type] + (row ? '已撤回' : '已提交'));
   } catch (e) {
     if (!mounted || registration.id !== props.registration.id) return;

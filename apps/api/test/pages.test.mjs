@@ -1647,7 +1647,15 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await student.reload();
       await visible(student.locator('.summary-list').getByText('已退出'));
       await student.getByLabel('申请原因').fill('时间已协调');
-      await button(student, '申请恢复报名').click();
+      const registrationRead = await holdResponse(student, url =>
+        url.pathname.endsWith('/me/registrations') && url.searchParams.has('id'));
+      try {
+        await button(student, '申请恢复报名').click();
+        await registrationRead.received;
+        await visible(student.getByText('恢复申请已提交', { exact: true }));
+        assert.ok(await button(student, '申请恢复报名').isDisabled());
+        assert.equal(await button(student, '撤回恢复申请').count(), 0);
+      } finally { await registrationRead.release(); }
       await visible(button(student, '撤回恢复申请'));
       assert.equal(await button(student, '申请恢复报名').count(), 0);
       await button(student, '撤回恢复申请').click();
