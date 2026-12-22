@@ -41,7 +41,6 @@
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
     "saxes": "6.0.0",
-    "yaml": "2.9.1",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
@@ -49,6 +48,7 @@
     "@types/pg": "8.23.1",
     "@types/pngjs": "6.0.5",
     "@types/yauzl": "3.4.0",
-    "prisma": "7.10.1"
+    "prisma": "7.10.1",
+    "yaml": "2.9.1"
   }
 }

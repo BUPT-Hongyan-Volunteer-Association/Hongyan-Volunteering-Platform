@@ -1,19 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { components, type RequestBodies } from '@hongyan/contracts/validation';
 import { Ajv } from 'ajv';
 import formats from 'ajv-formats';
-import { parse } from 'yaml';
 import { BusinessError } from './http.js';
 
-const source = parse(
-  readFileSync(
-    new URL('../../../packages/contracts/openapi_v1.2.5.yaml', import.meta.url),
-    'utf8',
-  ),
-);
 const ajv = new Ajv({ strict: false, allErrors: true });
 formats.default(ajv);
-ajv.addSchema({ $id: 'hongyan', components: source.components });
-export function issues(name: string, body: unknown) {
+ajv.addSchema({ $id: 'hongyan', components });
+
+export function issues(name: keyof RequestBodies | 'activity_publication_content', body: unknown) {
   const check = ajv.getSchema('hongyan#/components/schemas/' + name)!;
   if (!check(body)) {
     return (check.errors ?? []).map((e) => ({
@@ -29,8 +23,9 @@ export function issues(name: string, body: unknown) {
   }
   return [];
 }
-export function validate<T>(name: string, body: unknown): T {
+
+export function validate<K extends keyof RequestBodies>(name: K, body: unknown): RequestBodies[K] {
   const problems = issues(name, body);
   if (problems.length) throw new BusinessError(422, 'validation_error', '请检查输入字段', problems);
-  return body as T;
+  return body as RequestBodies[K];
 }

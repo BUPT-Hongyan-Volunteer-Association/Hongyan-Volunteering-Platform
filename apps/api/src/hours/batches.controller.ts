@@ -3,7 +3,7 @@ import { Body, CallHandler, CanActivate, Controller, ExecutionContext, Get, Http
   Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
-import type { ActivityInput, HourBatchReviewDecision, HourBatchSubmit, ReasonAction, VersionAction } from '@hongyan/contracts/types';
+import type { ActivityInput } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import { bindEvidence, withEvidenceFiles } from './evidence.js';
@@ -178,7 +178,7 @@ export class HourBatchesController {
       where: { id, activity: managedScope(req.actor) }, select: { activity_id: true },
     });
     if (!batch) invisible();
-    const input = validate<HourBatchSubmit>('hour_batch_submit', req.body);
+    const input = validate('hour_batch_submit', req.body);
     return this.commands.runScopedActivity(req, batch.activity_id, 'manage', (tx, actor, reauthorize) =>
       submitBatch(tx, batch.activity_id, id, input, actor, req.receivedAt, reauthorize));
   }
@@ -188,7 +188,7 @@ export class HourBatchesController {
     if (!staff(req.actor)) denied();
     const batch = await this.db.hourImportBatch.findUnique({ where: { id }, select: { activity_id: true } });
     if (!batch) invisible();
-    const input = validate<HourBatchReviewDecision>('hour_batch_review_decision', req.body);
+    const input = validate('hour_batch_review_decision', req.body);
     return this.commands.runScopedActivity(req, batch.activity_id, 'review', (tx, actor, reauthorize) =>
       reviewBatch(tx, batch.activity_id, id, input, actor, req.receivedAt, reauthorize));
   }
@@ -199,7 +199,7 @@ export class HourBatchesController {
       where: { id, activity: managedScope(req.actor), ...approvedOrigin }, select: { activity_id: true },
     });
     if (!record) invisible();
-    const input = validate<ReasonAction>('reason_action', req.body);
+    const input = validate('reason_action', req.body);
     return this.commands.runScopedActivity(req, record.activity_id, 'manage', (tx, actor, reauthorize) =>
       requestVoid(tx, record.activity_id, id, input, actor, req.receivedAt, reauthorize));
   }
@@ -211,7 +211,7 @@ export class HourBatchesController {
     });
     if (!batch) invisible();
     const response = await this.commands.runScopedActivity(req, batch.activity_id, 'manage', async (tx, _actor, reauthorize) => {
-      const { expected_version } = validate<VersionAction>('version_action', req.body);
+      const { expected_version } = validate('version_action', req.body);
       const [current] = await tx.$queryRaw<{ version: number; status: string }[]>`
         SELECT version, status FROM hour_import_batch
         WHERE id = ${id}::uuid AND activity_id = ${batch.activity_id}::uuid FOR UPDATE`;

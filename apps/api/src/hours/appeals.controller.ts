@@ -1,5 +1,4 @@
 import { Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import type { AppealDecision, AppealInput } from '@hongyan/contracts/types';
 import { publicActivityStatuses } from '../activities/filters.js';
 import { activityPage } from '../activities/list.js';
 import { managedScope } from '../activities/read.js';
@@ -22,7 +21,7 @@ export class HourAppealsController {
   @Post('me/appeals')
   create(@Req() req: SessionRequest) {
     studentId(req.actor);
-    const input = validate<AppealInput>('appeal_input', req.body);
+    const input = validate('appeal_input', req.body);
     if (input.target_type === 'restriction') invalid('target_type', '当前未启用限制规则');
     return this.workflow.run(req, { activityIds: (tx) => appealActivity(tx, input, req.actor) }, 'self',
       (tx, _, actor) => createAppeal(tx, input, actor, req.receivedAt));
@@ -94,7 +93,7 @@ export class HourAppealsController {
   @Post('admin/appeals/:id/decision') @HttpCode(200)
   async decide(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
     if (!staff(req.actor)) denied();
-    const input = validate<AppealDecision>('appeal_decision', req.body);
+    const input = validate('appeal_decision', req.body);
     const appeal = await this.db.hourAppeal.findUnique({ where: { id }, select: { activity_id: true } }) ?? invisible();
     return this.workflow.runScopedActivity(req, appeal.activity_id, 'review', (tx, actor) =>
       decideAppeal(tx, id, { ...input,

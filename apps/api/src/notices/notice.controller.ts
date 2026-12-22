@@ -10,14 +10,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import type {
-  NoticePage,
-  Notice,
-  NoticeInput,
-  NotificationEventPage,
-  ReasonAction,
-  ReceiptPage,
-} from '@hongyan/contracts/types';
+import type { NoticePage, Notice, NotificationEventPage, ReceiptPage } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
 import { Database, type Tx, readSnapshot } from '../database.js';
 import { publicActivityStatuses } from '../activities/filters.js';
@@ -234,7 +227,7 @@ export class NoticeController {
   @Post('organizer/activities/:id/notices')
   publish(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) activity_id: string, @Body() body: unknown) {
     return this.workflow.runScopedActivity(req, activity_id, 'manage', async (tx, actor, reauthorize) => {
-      const input = validate<NoticeInput>('notice_input', body);
+      const input = validate('notice_input', body);
       const title = input.title.trim(), content = input.body.trim();
       if (!title || !content) invalid(!title ? 'title' : 'body', '请填写通知标题和正文');
       const gathering = input.notice_kind === 'gathering';
@@ -396,7 +389,7 @@ export class NoticeController {
   @HttpCode(202)
   retry(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.workflow.run(req, null, 'review', async (tx, _, _actor, reauthorize) => {
-      const { expected_version, reason } = validate<ReasonAction>('reason_action', body);
+      const { expected_version, reason } = validate('reason_action', body);
       if (!reason.trim()) invalid('reason', '请填写重试原因');
       await tx.$queryRaw`SELECT 1 FROM notification_event WHERE id = ${id}::uuid FOR UPDATE`;
       const actor = await reauthorize();

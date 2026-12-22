@@ -119,9 +119,6 @@ importers:
       saxes:
         specifier: 6.0.0
         version: 6.0.0
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
       yauzl:
         specifier: 3.4.0
         version: 3.4.0
@@ -141,6 +138,9 @@ importers:
       prisma:
         specifier: 7.10.1
         version: 7.10.1(@types/node@24.19.2)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   apps/web:
     dependencies:
@@ -162,6 +162,9 @@ importers:
       '@hey-api/openapi-ts':
         specifier: 0.99.0
         version: 0.99.0(typescript@5.9.3)
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/ui:
     dependencies:

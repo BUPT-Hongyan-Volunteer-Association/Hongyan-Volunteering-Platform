@@ -1,6 +1,5 @@
 import { parseActivityFilters } from './filters.js';
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
-import type { MemberAdd, MemberReplacement, OwnerTransfer, ReasonAction } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
 import { audit } from '../audit.js';
 import type { SessionRequest } from '../auth/session.guard.js';
@@ -111,7 +110,7 @@ export class ManagedController {
   @HttpCode(200)
   add(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.workflow.run(req, { teamId: id }, 'team', async (tx, _row, actor, reauthorize) => {
-      const input = validate<MemberAdd>('member_add', body);
+      const input = validate('member_add', body);
       const target = input.account_id.toLowerCase();
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写添加原因');
@@ -130,7 +129,7 @@ export class ManagedController {
   remove(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string,
     @Param('account_id', ParseUUIDPipe) accountId: string, @Body() body: unknown) {
     return this.workflow.run(req, { teamId: id }, 'team', async (tx, _row, actor, reauthorize) => {
-      const input = validate<ReasonAction>('reason_action', body);
+      const input = validate('reason_action', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写移除原因');
       await tx.$queryRaw`SELECT id FROM account WHERE id = ${actor.account_id}::uuid FOR SHARE`;
@@ -150,7 +149,7 @@ export class ManagedController {
   @HttpCode(200)
   transfer(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.workflow.run(req, { teamId: id }, 'team', async (tx, _row, actor, reauthorize) => {
-      const input = validate<OwnerTransfer>('owner_transfer', body);
+      const input = validate('owner_transfer', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写交接原因');
       const target = input.target_account_id.toLowerCase();
@@ -174,7 +173,7 @@ export class AdminTeamController {
   @Put(':id/members')
   replace(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.workflow.run(req, { teamId: id }, 'review', async (tx, _row, actor, reauthorize) => {
-      const input = validate<MemberReplacement>('member_replacement', body);
+      const input = validate('member_replacement', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写成员调整原因');
       const desired = new Map(input.members.map(member => [member.account_id.toLowerCase(), member.member_role]));

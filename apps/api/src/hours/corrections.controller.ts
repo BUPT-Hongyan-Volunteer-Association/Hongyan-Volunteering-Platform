@@ -1,5 +1,4 @@
 import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import type { HourCorrectionGroupInput, HourReviewDecision, ReasonAction } from '@hongyan/contracts/types';
 import { managedScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
@@ -20,7 +19,7 @@ export class HourCorrectionsController {
   @Post('organizer/hour-correction-groups')
   create(@Req() req: SessionRequest) {
     managedScope(req.actor);
-    const input = validate<HourCorrectionGroupInput>('hour_correction_group_input', req.body);
+    const input = validate('hour_correction_group_input', req.body);
     return this.workflow.run(req, { activityIds: (tx) => correctionActivities(tx, input) }, 'manage',
       (tx, _, actor, reauthorize) => createGroup(tx, input, actor, req.receivedAt, reauthorize));
   }
@@ -70,7 +69,7 @@ export class HourCorrectionsController {
   @Post('hour-correction-groups/:id/withdraw') @HttpCode(200)
   withdraw(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
     managedScope(req.actor);
-    const input = validate<ReasonAction>('reason_action', req.body);
+    const input = validate('reason_action', req.body);
     return this.workflow.run(req, { activityIds: (tx) => groupActivities(tx, id) }, 'manage',
       (tx, _, actor) => withdrawGroup(tx, id, input, actor));
   }
@@ -78,7 +77,7 @@ export class HourCorrectionsController {
   @Post('admin/hour-correction-groups/:id/decision') @HttpCode(200)
   decide(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
     if (!staff(req.actor)) denied();
-    const input = validate<HourReviewDecision>('hour_review_decision', req.body);
+    const input = validate('hour_review_decision', req.body);
     return this.workflow.run(req, { activityIds: (tx) => groupActivities(tx, id) }, 'review',
       (tx, _, actor, reauthorize) => reviewGroup(tx, id, input, actor, req.receivedAt, reauthorize));
   }

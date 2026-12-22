@@ -11,13 +11,7 @@ import {
   Req,
   Sse,
 } from '@nestjs/common';
-import type {
-  RegistrationDecision,
-  ActivityPublicationContent,
-  BulkRegistrationDecision,
-  RegistrationInput,
-  RosterStatusCounts,
-} from '@hongyan/contracts/types';
+import type { ActivityPublicationContent, RosterStatusCounts } from '@hongyan/contracts/types';
 import { filter, map, takeUntil, timer } from 'rxjs';
 import { rosterEvents } from './roster-events.js';
 import { inventoryFromCounts, registrationInventory, questionnaireVersion, wholeItemId } from './enrollment.js';
@@ -62,7 +56,7 @@ export class RegistrationController {
         studentId(req.actor),
         req.actor.account_id,
         req.receivedAt,
-        validate<RegistrationInput>('registration_input', body),
+        validate('registration_input', body),
       ),
     );
   }
@@ -280,7 +274,7 @@ export class RegistrationController {
       { registrationId: id },
       'workspace',
       async (tx, activity, _actor, reauthorize) => {
-        const { expected_version, ...decision } = validate<RegistrationDecision>('registration_decision', body);
+        const { expected_version, ...decision } = validate('registration_decision', body);
         const result = await decideBatch(tx, activity!, reauthorize, {
           ...decision, items: [{ registration_id: id, expected_version }],
         });
@@ -294,7 +288,7 @@ export class RegistrationController {
   bulk(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string,
        @Body() body: unknown, @Query('scope') scope?: string) {
     return this.workflow.run(req, { publishedActivityId: id }, 'workspace', async (tx, activity, _actor, reauthorize) => {
-      const items = await decideBatch(tx, activity!, reauthorize, validate<BulkRegistrationDecision>('bulk_registration_decision', body));
+      const items = await decideBatch(tx, activity!, reauthorize, validate('bulk_registration_decision', body));
       const accepted_count = await tx.registration.count({ where: { activity_id: id, status: 'accepted' } });
       return { items, affected_count: items.length, accepted_count };
     }, scope);

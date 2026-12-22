@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import type { CommitStudentImportData } from '@hongyan/contracts/types';
 import type { Prisma, StudentImportBatch } from '../generated/prisma/client.js';
 import { hashPassword } from '../auth/password.js';
 import type { SessionRequest } from '../auth/session.guard.js';
@@ -23,11 +24,6 @@ import { Workflow } from '../workflow.js';
 export interface UploadedStudentFile {
   buffer: Buffer;
   originalname: string;
-}
-
-interface CommitInput {
-  expected_version: number;
-  source_hash: string;
 }
 
 const sha256 = (value: Buffer) => createHash('sha256').update(value).digest('hex');
@@ -259,7 +255,7 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
     );
   }
 
-  async commit(req: SessionRequest, id: string, input: CommitInput) {
+  async commit(req: SessionRequest, id: string, input: CommitStudentImportData['body']) {
     const select = { status: true, error_count: true, version: true, source_hash: true } as const;
     const batch = await this.db.studentImportBatch.findUnique({ where: { id }, select });
     if (!batch) invisible();

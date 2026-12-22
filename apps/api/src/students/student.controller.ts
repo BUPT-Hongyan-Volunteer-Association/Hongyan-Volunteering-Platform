@@ -1,5 +1,4 @@
 import { getStudentByNumber, listStudents } from './query.js';
-import type { StudentPatch } from '@hongyan/contracts/types';
 import { Workflow } from '../workflow.js';
 import { type Tx, Database, readSnapshot } from '../database.js';
 import { managedAccountScope } from '../auth/account-access.js';
@@ -61,10 +60,7 @@ export class StudentController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    const input = validate<{ expected_version: number; source_hash: string }>(
-      'hour_batch_submit',
-      body,
-    );
+    const input = validate('hour_batch_submit', body);
     return this.imports.commit(req, id, input);
   }
 
@@ -75,7 +71,7 @@ export class StudentController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    const input = validate<{ expected_version: number }>('version_action', body);
+    const input = validate('version_action', body);
     return this.imports.retry(req, id, input);
   }
 
@@ -105,7 +101,7 @@ export class StudentController {
       if (!allowed) denied();
     };
     return this.workflow.runAccount(req, target.account_id, 'review', checkAccess, (tx, actor) =>
-      updateStudent(tx, id, actor, validate<StudentPatch>('student_patch', body)));
+      updateStudent(tx, id, actor, validate('student_patch', body)));
   }
 
   @Get('admin/students')

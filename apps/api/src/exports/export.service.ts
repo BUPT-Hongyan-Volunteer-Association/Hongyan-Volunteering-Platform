@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import type { ExportInput } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { Database, json, type Tx, readSnapshot } from '../database.js';
 import { BusinessError, envelope, invisible, wrongState } from '../http.js';
@@ -64,7 +63,7 @@ export class ExportService {
     let created: string | undefined;
     // 导出不属于活动事务，target 传 null；复用 Workflow 的会话复核、幂等键和命令回执。
     const response = await this.workflow.run(req, null, 'export', async (tx, _row, actor) => {
-      const input = validate<ExportInput>('export_input', body);
+      const input = validate('export_input', body);
       const scope = await resolveExportScope(tx, actor, input);
       const job = await tx.exportJob.create({
         data: {

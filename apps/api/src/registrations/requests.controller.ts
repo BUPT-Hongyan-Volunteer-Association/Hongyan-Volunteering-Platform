@@ -1,5 +1,4 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import type { ExitRequestInput, ReviewDecision, VersionAction } from '@hongyan/contracts/types';
 import { workspaceScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
@@ -58,7 +57,7 @@ export class RecruitmentRequests {
     return this.workflow.run(req, { registrationId: id }, 'self', async (tx, activity, actor) => {
       const previous = await tx.registration.findFirst({ where: { id, student_id: studentId(actor) } });
       if (!previous) invisible();
-      checkVersion(previous.version, validate<VersionAction>('version_action', body).expected_version);
+      checkVersion(previous.version, validate('version_action', body).expected_version);
       if (!canWithdraw(activity!.status, previous.status)) wrongState();
       const current = await tx.registration.update({
         where: { id },
@@ -70,7 +69,7 @@ export class RecruitmentRequests {
   }
 
   private create(req: SessionRequest, kind: Kind, body: unknown) {
-    const input = validate<ExitRequestInput>(kind + '_request_input', body);
+    const input = validate(`${kind}_request_input`, body);
     if (!input.reason.trim()) invalid('reason', '请填写申请原因');
     return this.workflow.run(
       req,
@@ -163,11 +162,11 @@ export class RecruitmentRequests {
         if (!q || (withdraw && q.registration.student_id !== studentId(actor))) invisible();
         const input = withdraw
           ? {
-              ...validate<VersionAction>('version_action', body),
+              ...validate('version_action', body),
               decision: 'withdrawn' as const,
               reason: undefined,
             }
-          : validate<ReviewDecision>('review_decision', body);
+          : validate('review_decision', body);
         checkVersion(q.version, input.expected_version);
         if (q.status !== 'pending' || activity!.status !== 'published') wrongState();
         const r = q.registration;

@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, type Activity, type ActivityReview } from '../generated/prisma/client.js';
 import { activeRegistrationStatuses } from '@hongyan/contracts/activity';
-import type { ActivityPublicationContent, ReviewDecision } from '@hongyan/contracts/types';
+import type { ActivityPublicationContent } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { Database, type Tx, readSnapshot } from '../database.js';
 import { BusinessError, denied, envelope, invalid, invisible, checkVersion, wrongState, pagination } from '../http.js';
@@ -129,7 +129,7 @@ export class ReviewController {
     return this.workflow.run(req, { reviewId: id }, 'review', async (tx, loaded) => {
       const row = loaded!,
         r = row.reviews[0] ?? invisible(),
-        action = validate<ReviewDecision>('review_decision', body);
+        action = validate('review_decision', body);
       if (req.actor.account_id === r.submitted_by)
         throw new BusinessError(403, 'forbidden', '提交人与审核人必须为不同账号');
       checkVersion(r.version, action.expected_version);

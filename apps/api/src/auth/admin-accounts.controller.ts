@@ -1,7 +1,6 @@
 import { hashPassword } from './password.js';
 import { guardPermanentAdminLoss, managedAccountScope, validRoleAt } from './account-access.js';
 import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import type { AccountStatusPatch, CredentialResetWritable, RoleReplacement, StaffAccountInput } from '@hongyan/contracts/types';
 import { checkVersion, BusinessError, denied, envelope, invalid, invisible, pagination } from '../http.js';
 import { Workflow } from '../workflow.js';
 import { type Tx, Database, readSnapshot } from '../database.js';
@@ -85,7 +84,7 @@ export class AdminAccountsController {
       return target;
     };
     return this.workflow.runAccount(req, id, 'tech', checkAccess, async (tx, actor, row) => {
-      const input = validate<AccountStatusPatch>('account_status_patch', body);
+      const input = validate('account_status_patch', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写启停原因');
       checkVersion(row.version, input.expected_version);
@@ -113,7 +112,7 @@ export class AdminAccountsController {
       return target;
     };
     return this.workflow.runAccount(req, id, 'review', checkAccess, async (tx, actor, account) => {
-      const input = validate<CredentialResetWritable>('credential_reset', body);
+      const input = validate('credential_reset', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写核验后的重置原因');
       checkVersion(account.version, input.expected_version);
@@ -146,7 +145,7 @@ export class AdminAccountsController {
       const technical = actor.roles.includes('tech_admin');
       const row = await tx.account.findFirst({ where: { id, ...managedAccountScope(actor) }, select: fields });
       if (!row) return technical ? invisible() : denied();
-      const input = validate<RoleReplacement>('role_replacement', body);
+      const input = validate('role_replacement', body);
       const student = row.roles.find(g => g.role === 'student');
       const requestedStudent = input.roles.find(g => g.role === 'student');
       if (!technical && (!student || input.roles.some(g => g.role !== 'student' && g.role !== 'organizer'))) denied();
@@ -196,7 +195,7 @@ export class StaffAccountsController {
   @Post()
   create(@Req() req: SessionRequest, @Body() body: unknown) {
     return this.workflow.run(req, null, 'tech', async (tx, _row, actor) => {
-      const input = validate<StaffAccountInput>('staff_account_input', body);
+      const input = validate('staff_account_input', body);
       const username = input.username.trim(), display_name = input.display_name.trim(), reason = input.reason.trim();
       if (!username) invalid('username', '请填写登录账号');
       if (!display_name) invalid('display_name', '请填写姓名');

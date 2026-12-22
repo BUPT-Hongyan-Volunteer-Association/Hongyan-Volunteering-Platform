@@ -1,5 +1,4 @@
 import { Body, Controller, Get, Header, Post, Query, Req } from '@nestjs/common';
-import type { HistoricalActivityInput } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import { Database } from '../database.js';
@@ -31,7 +30,7 @@ export class HistoricalActivityController {
 
   @Post() create(@Req() req: SessionRequest, @Body() body: unknown) {
     return this.workflow.run(req, null, 'review', async (tx, _row, actor, reauthorize) => {
-      const input = validate<HistoricalActivityInput>('historical_activity_input', body);
+      const input = validate('historical_activity_input', body);
       const title = input.title.trim(), location = input.location.trim(), description = input.source_description.trim();
       if (!title) invalid('title', '请填写活动名称');
       if (!location) invalid('location', '请填写服务地点');

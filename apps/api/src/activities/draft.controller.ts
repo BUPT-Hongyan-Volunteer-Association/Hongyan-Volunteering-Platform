@@ -12,14 +12,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import type {
-  ActivityDraftPatchWritable,
-  ActivityInputWritable,
-  ActivityInput,
-  ActivityPublicationContent,
-  ReasonAction,
-  VersionAction,
-} from '@hongyan/contracts/types';
+import type { ActivityInput, ActivityPublicationContent } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { Database, json, readSnapshot } from '../database.js';
 import { envelope, invisible, checkVersion, wrongState, invalid, pagination } from '../http.js';
@@ -97,10 +90,7 @@ export class DraftController {
   }
   @Post('activities') create(@Req() req: SessionRequest, @Body() body: unknown) {
     return this.workflow.run(req, null, 'create', async (tx) => {
-      const { group_qr_upload, group_qr_id, ...input } = validate<ActivityInputWritable>(
-        'activity_input',
-        body,
-      );
+      const { group_qr_upload, group_qr_id, ...input } = validate('activity_input', body);
       if (group_qr_id) invalid('group_qr_id', '请上传本活动的群二维码');
       const image = parseGroupImage(group_qr_upload);
       const a = content({ ...input, ...(image && { group_qr_id: image.id }) });
@@ -123,7 +113,7 @@ export class DraftController {
     return this.workflow.run(req, { activityId: id }, 'deleteDraft', async (tx, loaded, actor) => {
       const row = loaded!;
       if (row.deleted_at) invisible();
-      checkVersion(row.version, validate<VersionAction>('version_action', body).expected_version);
+      checkVersion(row.version, validate('version_action', body).expected_version);
       if (row.status !== 'draft' || row.published_revision !== null || row.reviews.some(review => review.status === 'pending'))
         wrongState();
       const removed = await tx.activity.update({
@@ -142,10 +132,7 @@ export class DraftController {
   ) {
     return this.workflow.runScopedActivity(req, id, 'manage', async (tx) => {
       const row = await readWorkingActivity(tx, { id }),
-        { expected_version, ...patch } = validate<ActivityDraftPatchWritable>(
-          'activity_draft_patch',
-          body,
-        );
+        { expected_version, ...patch } = validate('activity_draft_patch', body);
       checkVersion(row.version, expected_version);
       if (
         !['draft', 'published'].includes(row.status) ||
@@ -206,7 +193,7 @@ export class DraftController {
   ) {
     return this.workflow.runScopedActivity(req, id, 'manage', async (tx) => {
       const row = await readWorkingActivity(tx, { id });
-      checkVersion(row.version, validate<VersionAction>('version_action', body).expected_version);
+      checkVersion(row.version, validate('version_action', body).expected_version);
       const revision = row.working_revision,
         old = row.revisions.find((r) => r.revision === revision)!;
       if (
@@ -248,7 +235,7 @@ export class DraftController {
     return this.workflow.run(req, { reviewId: id }, 'manage', async (tx, loaded) => {
       const row = loaded!,
         r = row.reviews[0] ?? invisible(),
-        action = validate<ReasonAction>('reason_action', body);
+        action = validate('reason_action', body);
       checkVersion(r.version, action.expected_version);
       if (r.status !== 'pending' || !['published', 'pending_review'].includes(row.status))
         wrongState();
