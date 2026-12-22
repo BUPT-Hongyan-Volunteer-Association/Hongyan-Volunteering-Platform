@@ -3,7 +3,7 @@ const PublicActivities = () => import('./activities/PublicActivities.vue');
 export const studentNav = [
   { to: '/', label: '活动发现', icon: 'Search' },
   { to: '/schedule', label: '活动日程', icon: 'Calendar' },
-  { to: '/registrations', label: '我的报名', icon: 'Tickets' },
+  { to: '/registrations', label: '我的参与', icon: 'Tickets' },
   { to: '/notices', label: '通知', icon: 'Bell' },
   { to: '/mine', label: '我的', icon: 'User' },
 ] as const;
@@ -72,7 +72,7 @@ export const router = createRouter({
       path: '/registrations/:item?',
       name: 'registrations',
       component: () => import('./registrations/MyRegistrations.vue'),
-      meta: {title: '我的报名', nav: '/registrations',  personal: true },
+      meta: {title: '我的参与', nav: '/registrations',  personal: true },
     },
     {
       path: '/notices/:item?',

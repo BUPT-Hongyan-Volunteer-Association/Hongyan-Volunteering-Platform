@@ -19,7 +19,8 @@ const activityId = computed(() => props.scope.type === 'activity_hours' ? props.
 const studentId = computed(() => props.scope.type === 'admin_student_hours' ? props.scope.student_id : '');
 const record = computed(() => typeof route.query.record === 'string' ? route.query.record : undefined);
 const source = computed(() => props.scope.type === 'my_hours' && typeof route.query.source_id === 'string' ? route.query.source_id : undefined);
-const sourceActivity = computed(() => source.value && typeof route.query.activity_id === 'string' ? route.query.activity_id : undefined);
+const myActivity = computed(() => props.scope.type === 'my_hours' && route.query.activity_id !== undefined
+  ? String(route.query.activity_id) : undefined);
 const page = computed(() => pageNumber(route.query.hour_page));
 const filters = computed(() => ({
   from_date: typeof route.query.from_date === 'string' ? route.query.from_date : undefined,
@@ -40,11 +41,11 @@ function goPage(next: number) {
   void router.push({ query: { ...route.query, hour_page: String(next) } });
 }
 const { data, error, loading, refresh, clear } = usePageRead(
-  () => [activityId.value, studentId.value, page.value, filters.value, record.value, source.value, sourceActivity.value], async (signal) => {
+  () => [activityId.value, studentId.value, page.value, filters.value, record.value, source.value, myActivity.value], async (signal) => {
     const query = { ...filters.value, record_id: record.value, page: record.value ? 1 : page.value, page_size: size };
     const scope = props.scope;
     const options = { query, signal, throwOnError: true as const };
-    if (scope.type === 'my_hours') return (await listMyHours({ ...options, query: { ...query, source_id: source.value, activity_id: sourceActivity.value } })).data.data;
+    if (scope.type === 'my_hours') return (await listMyHours({ ...options, query: { ...query, source_id: source.value, activity_id: myActivity.value } })).data.data;
     if (scope.type === 'activity_hours') return (await listActivityHours({ path: { id: scope.activity_id }, ...options })).data.data;
     return (await listStudentHours({ path: { id: scope.student_id }, ...options })).data.data;
   }, () => { clearSelection(); emit('denied'); },
@@ -74,6 +75,7 @@ watch(
     () => filters.value.include_history,
     activityId,
     studentId,
+    myActivity,
     () => props.scope.type,
   ],
   ([start, end, includeHistory]) => {
@@ -93,11 +95,11 @@ defineExpose({ refresh, clear });
       <component :is="scope.type === 'my_hours' ? 'h1' : 'h2'">{{ title }}</component>
     </div>
     <slot name="links" />
-    <div v-if="record || source" class="page-actions">
-      <span>{{ source ? '本次通知关联的台账记录' : '关联台账记录' }}</span>
+    <div v-if="record || source || myActivity !== undefined" class="page-actions">
+      <span>{{ source ? '本次通知关联的台账记录' : record ? '关联台账记录' : '仅看本活动时长' }}</span>
       <RouterLink v-if="typeof route.query.appeal_id === 'string'" class="back-link"
         :to="{ path: (scope.type === 'my_hours' ? '/mine/feedback/' : '/manage/appeals/') + route.query.appeal_id,
-          query: { appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status } }">返回关联反馈</RouterLink>
+          query: { appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status, activity_id: route.query.appeal_activity_id } }">返回关联反馈</RouterLink>
       <RouterLink :to="{ path: route.path, query: { ...route.query, record: undefined, source_id: undefined, activity_id: undefined, hour_page: undefined } }">查看完整台账</RouterLink>
     </div>
     <form v-if="!record && !source" class="hour-filters" @submit.prevent="applyFilters">
@@ -106,7 +108,7 @@ defineExpose({ refresh, clear });
       <label><input type="checkbox" v-model="history" />包含更正与撤销历史</label>
       <button type="submit" class="primary">查询时长</button>
     </form>
-    <p v-if="datesChanged || historyChanged" role="status">筛选条件已修改，请先查询时长再导出{{ datesChanged ? '' : '明细' }}</p>
+    <p v-if="myActivity === undefined && (datesChanged || historyChanged)" role="status">筛选条件已修改，请先查询时长再导出{{ datesChanged ? '' : '明细' }}</p>
     <p v-if="error" role="alert">{{ error }} <button @click="refresh()">重读台账</button></p>
     <p v-else-if="loading && !data" role="status">正在读取台账…</p>
     <div v-if="data || loading" class="ledger-summary">
@@ -131,7 +133,7 @@ defineExpose({ refresh, clear });
           @recheck="refresh()"
         />
       </template>
-      <ExportButton v-else-if="!record && !source" :input="exportInput" :disabled="exportsBlocked || historyChanged" @recheck="refresh()" />
+      <ExportButton v-else-if="!record && !source && myActivity === undefined" :input="exportInput" :disabled="exportsBlocked || historyChanged" @recheck="refresh()" />
     </div>
     <template v-if="data">
       <p v-if="!data.items.length">当前条件下没有时长记录</p>

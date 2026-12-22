@@ -12,7 +12,7 @@ import { pageCount, message, noAccess, usePageRead } from '@hongyan/ui/usePageRe
 import { requestKinds, requestStates, type RequestKind } from './labels';
 
 const props = defineProps<{ registration: Registration; writesPaused?: boolean }>();
-const emit = defineEmits<{ changed: [message: string] }>();
+const emit = defineEmits<{ denied: []; changed: [message: string] }>();
 const formKind = computed<RequestKind>(() => props.registration.status === 'exited' ? 'restoration' : 'exit');
 const canApply = computed(() => formKind.value === 'exit' ? props.registration.can_request_exit : props.registration.can_request_restoration);
 const pendingKind = computed<RequestKind | undefined>(() => {
@@ -37,7 +37,7 @@ const { data: queue, loading, error: readError, refresh: reload, clear } = usePa
   async signal => (await (historyKind.value === 'exit' ? listMyExitRequests : listMyRestorationRequests)({
     query: { activity_id: props.registration.activity_id, registration_id: props.registration.id, page: page.value, page_size: 10 },
     signal, throwOnError: true,
-  })).data.data,
+  })).data.data, () => emit('denied'),
 );
 watch(queue, result => {
   if (!result) return;
@@ -85,7 +85,8 @@ async function act(row?: ExitRequest) {
   } catch (e) {
     if (!mounted || registration.id !== props.registration.id) return;
     error.value = message(e);
-    conflict.value = noAccess(e) || (e instanceof ApiError && e.status === 409);
+    if (noAccess(e)) return emit('denied');
+    conflict.value = e instanceof ApiError && e.status === 409;
     if (conflict.value) clear();
   } finally { busy.value = false; }
 }
@@ -118,7 +119,7 @@ async function act(row?: ExitRequest) {
         <div class="page-title"><strong>{{ requestKinds[historyKind] }}</strong><span class="state-chip">{{ requestStates[row.status] }}</span></div>
         <p>{{ row.reason }}</p><small v-if="row.created_at">{{ localDateTime(row.created_at) }}</small>
         <p v-if="row.decision_reason">处理说明 · {{ row.decision_reason }}</p>
-        <div v-if="row.status === 'pending'" class="page-actions"><button :disabled="paused" @click="openWithdrawal(row)">撤回{{ requestKinds[historyKind] }}</button></div>
+        <div v-if="registration.activity_status === 'published' && row.status === 'pending'" class="page-actions"><button :disabled="paused" @click="openWithdrawal(row)">撤回{{ requestKinds[historyKind] }}</button></div>
       </article>
       <Pager v-if="queue.total > queue.page_size" :page="page" :total="queue.total" :size="queue.page_size" @change="page = $event" />
       <ConfirmAction ref="dialog" :title="'撤回' + requestKinds[historyKind]" :description="withdrawalDescription" confirm-label="确认撤回"

@@ -138,7 +138,38 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await secondStudent.reload();
   await shown(text(secondStudent, '0.0 小时'));
 
-  await student.goto(web + '/mine/hours');
+  await link(student, '返回我的').click();
+  await link(student.getByRole('main'), '我的参与').click();
+  const entry = student.getByRole('article').filter({ hasText: title });
+  await shown(text(entry, '无报名记录'));
+  await shown(text(entry, '已确认 2.0 小时'));
+  const notices = await holdResponse(student, url =>
+    url.pathname.endsWith('/me/notices') && url.searchParams.get('activity_id') === activity.id, { status: 503 });
+  try {
+    await button(entry, '查看参与').click();
+    await notices.received;
+    await shown(text(entry, '正在读取通知…'));
+    await shown(link(entry, '查看本活动时长'));
+  } finally { await notices.release(); }
+  await button(entry, '重读通知').click();
+  await shown(text(entry, title + '时长审核结果'));
+  for (const label of ['查看本活动通知', '查看本活动时长', '活动记录与反馈'])
+    assert.equal(new URL(await link(entry, label).getAttribute('href'), web).searchParams.get('activity_id'), activity.id);
+  await fits(student);
+  await link(entry, '查看本活动时长').click();
+  await shown(text(student, '仅看本活动时长'));
+  await shown(text(student, '筛选范围内累计 2.0 小时'));
+  assert.equal(await button(student, '导出筛选结果').count(), 0);
+  await link(student, '本人记录与反馈').click();
+  await shown(text(student, '本次活动记录'));
+  await shown(text(student, '当前没有反馈'));
+  assert.equal(await text(student, '个人违规记录').count(), 0);
+  await link(student, '提交漏记反馈').click();
+  await shown(text(student, title + ' · ' + activity.activity_code));
+  await button(student, '取消').click();
+  await link(student, '查看我的时长').click();
+  await link(student, '查看完整台账').click();
+  await shown(button(student, '导出筛选结果'));
   await link(student, '反馈这笔时长').click();
   await student.getByLabel('情况说明').fill('这笔 2.0 小时并非本人服务，请复核。');
   const discardFeedback = student.getByRole('dialog', { name: '放弃未保存的内容？' });
@@ -173,6 +204,15 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await button(secondStudent, '提交反馈').click();
   await shown(text(secondStudent, '反馈已提交'));
   const missingPath = new URL(secondStudent.url()).pathname;
+  await link(secondStudent, '我的参与').click();
+  const claimed = secondStudent.getByRole('article').filter({ hasText: title });
+  await shown(text(claimed, '无报名记录'));
+  await button(claimed, '查看参与').click();
+  await shown(text(claimed, '0 条活动记录 · 1 条反馈'));
+  await link(claimed, '活动记录与反馈').click();
+  await link(secondStudent, /漏记反馈 · 时长账务验收活动/).click();
+  assert.equal(new URL(secondStudent.url()).pathname, missingPath);
+  assert.equal(new URL(secondStudent.url()).searchParams.get('activity_id'), activity.id);
 
   async function submitRepair() {
     await tab(owner, '时长反馈');

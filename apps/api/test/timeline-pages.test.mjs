@@ -569,7 +569,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       assert.equal(await teacher.locator('.schedule-list li').count(), 0);
       assert.equal(await teacher.locator('svg[aria-label="时间刻度"]').count(), 0);
 
-      // 保留旧录取的历史档案允许本人从日程和「我的报名」进入获批详情。
+      // 保留旧录取的历史档案允许本人从日程和「我的参与」进入获批详情。
       await db.activity.update({ where: { id: pair.activity.id }, data: { status: 'archived' } });
       await student.setViewportSize({ width: 1440, height: 900 });
       await student.goto(mineAt);
@@ -578,8 +578,12 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await student.waitForURL(url => url.pathname === '/activities/' + pair.activity.id);
       await visible(student.getByRole('heading', { name: title, exact: true }));
       assert.equal(new URL(student.url()).searchParams.get('scope'), 'mine');
-      await link(student, '我的报名').first().click();
-      await student.locator('.summary-list li').filter({ hasText: title }).getByRole('link', { name: '查看活动详情' }).click();
+      await link(student, '我的参与').first().click();
+      const participation = student.getByRole('article').filter({ hasText: title });
+      await button(participation, '查看参与').click();
+      await visible(link(participation, '查看报名记录'));
+      assert.equal(await link(participation, '办理与进度').count(), 0);
+      await link(participation, '查看活动详情').click();
       await visible(student.getByRole('heading', { name: title, exact: true }));
     });
 

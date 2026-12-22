@@ -119,6 +119,8 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
         assert.equal(result(await actor.request('/timeline?' + params), 200).total, total, scope);
       }
     });
+    const participation = async (client, filter = '') => validate('participation_page',
+      result(await client.request('/me/participations?activity_id=' + activity.id + filter), 200));
     const other = await ledgerActivity(db, o.account_id, '跨活动时长');
     const worker = app.get(NoticeWorker);
     let source, crossRepair, wrong, missing;
@@ -155,6 +157,8 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.equal((await alice.request(detail(pending) + '/rows')).status, 403);
       assert.equal((await alice.request('/admin/students/' + b.id + '/hours')).status, 403);
       assert.equal(result(await teacher.request('/admin/hour-imports?status=pending_review'), 200).items[0].id, batch.id);
+      assert.equal((await participation(alice)).total, 0);
+      assert.equal((await teacher.request('/me/participations')).status, 403);
       const api = decision(pending), input = approved(pending), approveKey = randomUUID();
       const [left, right] = await Promise.all([teacher.write('POST', api, input, approveKey), admin.write('POST', api, input, approveKey)]);
       assert.deepEqual([left.status, right.status].sort(), [200, 409]);
@@ -164,6 +168,12 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const { items, total_hours } = await myDay(alice, day);
       assert.equal(total_hours, '2.0');
       assert.equal(items.length, 1);
+      const [archived] = (await participation(alice, '&status=unregistered')).items;
+      assert.deepEqual(archived.registrations, []);
+      assert.equal(archived.total_hours, total_hours);
+      for (const field of ['activity_scope', 'schedule', 'location', 'group_join_instructions', 'group_qr_id'])
+        assert.equal(archived[field], undefined);
+      assert.equal((await participation(bob)).total, 0);
       const focused = '/me/hours?record_id=' + items[0].id;
       assert.deepEqual(result(await alice.request(focused), 200).items.map(row => row.id), [items[0].id]);
       assert.equal(result(await bob.request(focused), 200).total, 0);
@@ -198,11 +208,18 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
           assert.equal(result(await alice.request(records + other.id), 200).total, 0);
           assert.deepEqual(result(await alice.request(records + activity.id), 200).items.map(r => r.id), [source.id]);
           assert.equal(result(await bob.request(records + activity.id), 200).total, 0);
-          const joined = await db.registration.create({data: {student_id: a.id, activity_id: activity.id, status: 'accepted'}});
+          const joined = await db.registration.createManyAndReturn({ data: ['accepted', 'exited'].map(status => ({
+            student_id: a.id, activity_id: activity.id, status, item_id: randomUUID(), item_label: '原岗位' + status,
+          })) });
           try {
+            const [entry] = (await participation(alice)).items;
+            assert.equal(entry.registrations.length, 2);
+            assert.equal(entry.activity_scope, 'mine');
+            assert.deepEqual(entry.schedule, activity.schedule);
+            assert.equal(entry.total_hours, total_hours);
             assert.equal(result(await alice.request(noticeUrl), 200).items[0].activity_scope, 'mine');
             assert.equal((await alice.request('/activities/' + activity.id + '?scope=mine')).status, 200);
-          } finally { await db.registration.delete({ where: { id: joined.id } }); }
+          } finally { await db.registration.deleteMany({ where: { id: { in: joined.map(r => r.id) } } }); }
         } else assert.equal(notice.activity_scope, 'public');
       }
     });
@@ -223,9 +240,15 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
         people: [{ student_no: b.student_no, student_name: b.account.display_name }],
       }), 201);
       assert.deepEqual(result(await candidates(bob), 200).items, [{ id: activity.id, title: activity.title, activity_code: activity.activity_code }]);
+      assert.equal((await participation(bob)).items[0].incident_count, 1);
       const duplicate = await Promise.all([bob.write('POST', '/me/appeals', claim), bob.write('POST', '/me/appeals', claim)]);
       assert.deepEqual(duplicate.map((r) => r.status).sort(), [201, 409]);
       missing = result(duplicate.find((r) => r.status === 201), 201);
+      assert.equal((await participation(bob)).items[0].appeal_count, 1);
+      const appeals = '/me/appeals?activity_id=';
+      assert.deepEqual(result(await bob.request(appeals + activity.id), 200).items.map(r => r.id), [missing.id]);
+      assert.equal(result(await bob.request(appeals + other.id + '&appeal_id=' + missing.id), 200).total, 0);
+      assert.equal((await bob.request(appeals + 'invalid')).status, 422);
       assert.equal((await alice.write('POST', '/me/appeals', { ...claim, service_date: ledgerDay(-3) })).status, 422);
       assert.equal((await bob.write('POST', '/me/appeals', { target_type: 'hours', target_id: source.id, description: '试读' })).status, 404);
       const own = result(await owner.request('/organizer/activities/' + activity.id + '/appeals'), 200);
@@ -492,6 +515,8 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const params = new URLSearchParams({ ...dateFilters, page_size: '1' });
       const [p1, p2] = await Promise.all([myHours(alice, '?' + params), myHours(alice, '?' + params + '&page=2')]);
       assert.deepEqual([p1.total_hours, p2.total_hours, p1.total], ['1003.1', '1003.1', 3]);
+      const byActivity = await myHours(alice, '?activity_id=' + activity.id + '&include_history=true');
+      assert.equal((await participation(alice)).items[0].total_hours, byActivity.total_hours);
       const beyond = await myHours(alice, '?' + params + '&page=4');
       assert.deepEqual([beyond.items, beyond.total, beyond.total_hours], [[], 3, '1003.1']);
       assert.equal(p2.items[0].status, 'superseded');

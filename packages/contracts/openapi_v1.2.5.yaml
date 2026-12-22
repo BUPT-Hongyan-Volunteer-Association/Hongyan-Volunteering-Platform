@@ -1560,6 +1560,51 @@ paths:
             schema:
               $ref: '#/components/schemas/registration_input'
             example: {}
+  /me/participations:
+    get:
+      operationId: list_my_participations
+      summary: 按活动查询我的参与
+      description: 以本人报名、正式台账（含历史）、活动记录和反馈关联的活动为范围，每个活动只计一次。按活动编号、ID 升序分页。报名状态命中任一项即保留该活动的全部本人报名摘要。归档活动仅已录取者可见服务安排。
+      tags: [报名]
+      x-requirement: FR02
+      x-acceptance: [AC04]
+      x-roles: [student, organizer]
+      parameters:
+      - name: status
+        in: query
+        description: unregistered 限无本人报名的活动。
+        schema: {type: string, enum: [submitted, waitlisted, accepted, rejected, withdrawn, exited, unregistered]}
+      - name: q
+        in: query
+        description: 搜索获批活动名称或编号。
+        schema: {type: string, maxLength: 100}
+      - name: activity_id
+        in: query
+        schema: {type: string, format: uuid}
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/page_size'
+      responses:
+        '200':
+          description: 本人参与的活动及各报名项摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id]
+                additionalProperties: false
+                properties:
+                  data: {$ref: '#/components/schemas/participation_page'}
+                  request_id: {type: string, format: uuid}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /me/registrations:
     get:
       operationId: list_my_registrations
@@ -4479,6 +4524,10 @@ paths:
       - student
       - organizer
       parameters:
+      - name: activity_id
+        in: query
+        description: 仅查询本人在该活动下的反馈，可与反馈编号组合定位。
+        schema: {type: string, format: uuid}
       - $ref: '#/components/parameters/appeal_id'
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
@@ -10057,6 +10106,36 @@ components:
       - page
       - page_size
       - total
+    participation:
+      type: object
+      required: [activity_id, activity_code, activity_title, activity_status, registrations, total_hours, incident_count, appeal_count]
+      additionalProperties: false
+      properties:
+        activity_id: {type: string, format: uuid}
+        activity_code: {type: string}
+        activity_title: {type: string}
+        activity_status: *id006
+        activity_scope: {type: string, enum: [public, mine], description: 无权打开活动详情时省略。}
+        schedule: {$ref: '#/components/schemas/activity_schedule'}
+        campus: {type: string}
+        location: {type: string}
+        registrations:
+          type: array
+          items: {$ref: '#/components/schemas/registration'}
+        total_hours: {type: string, description: 仅合计本人本活动已批准的有效时长，单位为小时。}
+        incident_count: {type: integer, minimum: 0}
+        appeal_count: {type: integer, minimum: 0}
+    participation_page:
+      type: object
+      required: [items, page, page_size, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/participation'}
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
     registration_page:
       type: object
       properties:
