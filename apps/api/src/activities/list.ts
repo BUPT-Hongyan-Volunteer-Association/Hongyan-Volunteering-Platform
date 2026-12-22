@@ -1,5 +1,5 @@
 import type { ActivityWindow } from './filters.js';
-import type { Activity as View } from '@hongyan/contracts/types';
+import type { Activity as View, ListManagedActivitiesData } from '@hongyan/contracts/types';
 import { Prisma } from '../generated/prisma/client.js';
 import { type Database, type Tx, readSnapshot } from '../database.js';
 import { denied, invalid, pagination } from '../http.js';
@@ -11,6 +11,7 @@ type Query = Record<string, string>;
 type Scope = 'public' | 'working' | 'published';
 type ListOptions = {
   studentId?: string;
+  projection?: NonNullable<ListManagedActivitiesData['query']>['projection'];
   showOwnerAvailability?: boolean;
   range: ActivityWindow | undefined;
   outsideWindow?: (start: number, end: number) => void;
@@ -66,6 +67,19 @@ async function filterVersionPage(tx: Tx, where: Prisma.ActivityWhereInput, scope
   return result!;
 }
 
+// 先按白名单提取标题和办理所需字段。选项列表也要按完整安排计算状态、筛选，再去掉这些字段。
+const summaryFields = ['campus', 'location', 'schedule', 'registration_opens_at', 'registration_closes_at'] as const;
+function revisionContent(managedList: boolean, projection: ListOptions['projection'], personalSchedule: boolean) {
+  if (projection) return Prisma.sql`(
+    SELECT jsonb_object_agg(key, value) FROM jsonb_each(r.content)
+    WHERE key = ANY(${['title', ...summaryFields]}::text[])
+  )`;
+  if (managedList) return Prisma.sql`r.content`;
+  const excluded = ['questions', 'group_join_instructions', 'group_qr_id'];
+  if (!personalSchedule) excluded.push('registration_items');
+  return Prisma.sql`r.content - ${excluded}::text[]`;
+}
+
 /**
  * 先按权限与筛选限定范围，再在同一数据库快照内计数、取页。
  * 列表与日程共用这一实现，保证同一范围、窗口和筛选下结果一致。
@@ -75,7 +89,7 @@ export async function activityViews(
   where: Prisma.ActivityWhereInput,
   scope: Scope,
   q: Query,
-  { studentId, showOwnerAvailability = false, range, outsideWindow }: ListOptions,
+  { studentId, projection, showOwnerAvailability = false, range, outsideWindow }: ListOptions,
   onTimelineActivity?: (view: View, matches: boolean, row: PageRow) => void,
 ) {
   const { page, page_size, skip } = pagination(q);
@@ -98,12 +112,8 @@ export async function activityViews(
   const items: View[] = [];
   let total = filtered?.total ?? (derived ? 0 : await tx.activity.count({ where }));
   const take = derived ? 100 : page_size;
-  // 日程和公开摘要不读问卷、入群信息。个人日程仍按已录取的岗位和时段判断重叠。
-  const excluded = ['questions', 'group_join_instructions', 'group_qr_id'];
-  if (!onTimelineActivity || q.scope !== 'mine') excluded.push('registration_items');
-  const content = management && !onTimelineActivity
-    ? Prisma.sql`r.content`
-    : Prisma.sql`r.content - ${excluded}::text[]`;
+  const content = revisionContent(management && !onTimelineActivity, projection, !!onTimelineActivity && q.scope === 'mine');
+  const needWorking = scope === 'working' || (management && !!q.review_status);
   let cursor: string | undefined;
   // Simple lists can go straight to the requested page. Derived filters must count every match.
   while (derived || skip < total) {
@@ -128,7 +138,7 @@ export async function activityViews(
     const refs = rows.flatMap((row) => {
       const versions = new Set([
         row.published_revision,
-        ...(management ? [row.working_revision] : []),
+        ...(needWorking ? [row.working_revision] : []),
       ]);
       return [...versions]
         .filter((v) => v !== null)
@@ -163,6 +173,7 @@ export async function activityViews(
         total++;
         if (total <= skip || items.length === page_size) continue;
       }
+      if (projection === 'compact') for (const key of summaryFields) delete view[key];
       items.push(showOwnerAvailability ? { ...view, owner_unavailable: row._count.members === 0 } : view);
     }
     if (!derived || rows.length < take) break;

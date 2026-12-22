@@ -420,6 +420,12 @@ paths:
       - reviewer
       - tech_admin
       parameters:
+      - name: projection
+        in: query
+        schema:
+          type: string
+          enum: [summary, compact]
+        description: 省略时返回完整管理列表。summary 保留活动标识、标题、版本、状态、报名阶段、负责人、校区、地点、服务安排及报名窗口。compact 供活动选择和团队列表使用，进一步省略校区、地点、服务安排和报名窗口。两种摘要均不返回问卷、报名项、联系方式或入群信息，权限、筛选与分页规则不变。
       - name: q
         in: query
         required: false

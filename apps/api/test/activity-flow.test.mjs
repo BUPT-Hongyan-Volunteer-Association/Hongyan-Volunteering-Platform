@@ -142,6 +142,14 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
       ),
     );
     assert.equal((await publicDetail()).data.location, 'A');
+    const queue = '/organizer/activities?scope=managed&review_status=pending_review&q=' + approvedActivity.activity_code;
+    const [working] = (await owner.request(queue + '&projection=summary')).data.items;
+    const [published] = (await owner.request(queue + '&projection=compact&revision_scope=published')).data.items;
+    assert.deepEqual([working.id, working.location, working.schedule_revision, working.current_review_id], [id, 'B', r.revision, r.id]);
+    assert.deepEqual([published.id, published.schedule_revision, published.current_review_id], [id, old, r.id]);
+    assert.ok(!('contacts' in working) && !('group_join_instructions' in working) && !('schedule' in published));
+    assert.equal((await other.request(queue + '&projection=summary')).data.total, 0);
+    assert.equal((await owner.request(queue + '&projection=unknown')).status, 422);
     assert.equal((await decide(r, 'rejected', '待核实')).status, 200);
     assert.equal((await publicDetail()).data.schedule_revision, old);
     const fallback = await managed();

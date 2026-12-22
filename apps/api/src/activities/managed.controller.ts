@@ -63,6 +63,9 @@ export class ManagedController {
   @Get() async list(@Req() req: SessionRequest, @Query() q: Record<string, string>) {
     const scope = q.revision_scope === 'published' ? 'published' : 'working';
     const range = parseActivityFilters(q, true);
+    const { projection } = q;
+    if (projection !== undefined && projection !== 'summary' && projection !== 'compact')
+      invalid('projection', '活动列表摘要类型无效');
     const access = managedScope(req.actor, q.scope);
     const where = {
       AND: [
@@ -77,7 +80,7 @@ export class ManagedController {
       ],
     };
     return envelope(await activityPage(this.db, where, scope, q, {
-      range, showOwnerAvailability: staff(req.actor) && q.scope !== 'managed',
+      range, projection, showOwnerAvailability: staff(req.actor) && q.scope !== 'managed',
     }));
   }
   @Get(':id/members') async members(
