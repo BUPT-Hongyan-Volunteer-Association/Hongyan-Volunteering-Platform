@@ -1,5 +1,5 @@
-import { parseCalendarDate } from '@hongyan/contracts/calendar';
-import { serviceSlotText, serviceWindow } from '@hongyan/contracts/activity';
+import { dateWindow, parseCalendarDate } from '@hongyan/contracts/calendar';
+import { serviceSlotText } from '@hongyan/contracts/activity';
 import type { ActivitySchedule, HourReconciliation, HourRow, RegistrationItem } from '@hongyan/contracts/types';
 import { managedScope } from '../activities/read.js';
 import { servicePeriods } from '../activities/schedule.js';
@@ -19,7 +19,7 @@ type Registration = {
 type Schedule = { revision: number; schedule: ActivitySchedule; registration_items: RegistrationItem[] | null };
 
 function daySchedule({ revision, schedule, registration_items }: Schedule, day: string) {
-  const { start, end } = serviceWindow({ duration_start_date: day, duration_end_date: day })!;
+  const { start, end } = dateWindow(day, 'day');
   const periods = [...servicePeriods(schedule, start, end)];
   const jobs = periods.length ? registration_items : null;
   const items = new Map(jobs?.map(({ id, role, starts_at, ends_at }) => {
@@ -32,10 +32,11 @@ function daySchedule({ revision, schedule, registration_items }: Schedule, day: 
 }
 
 // 服务日、当次服务、本人岗位、录取至退出四段须同时有正交集。缺失决定时间时只判断可能性。
-function assignment(r: Registration, plan?: ReturnType<typeof daySchedule>) {
+function assignment(r: Registration, plan?: ReturnType<typeof daySchedule>): { label: string; from: number; issue?: string } | undefined {
   const item = plan?.items.get(r.item_id);
   const label = item?.label ?? r.item_label ?? (r.item_id === wholeItemId ? '整批报名' : '未知报名项');
-  if (!plan) return { label, issue: '无法确认获批版本' };
+  const slot = { label, from: item?.from ?? plan?.from ?? Infinity };
+  if (!plan) return { ...slot, issue: '无法确认获批版本' };
   if (!plan.periods.length) return;
   const { from, to } = item ?? plan;
   const overlaps = (start: number, end: number) => plan.periods.some(p =>
@@ -45,16 +46,16 @@ function assignment(r: Registration, plan?: ReturnType<typeof daySchedule>) {
     if (state.status !== 'accepted') continue;
     const next = r.history[i + 1];
     if (!overlaps((state.changed_at ?? state.submitted_at).getTime(), next?.changed_at?.getTime() ?? Infinity)) continue;
-    if (!item && r.item_id !== wholeItemId) return { label, issue: '获批版本中找不到该报名项' };
+    if (!item && r.item_id !== wholeItemId) return { ...slot, issue: '获批版本中找不到该报名项' };
     const complete = next ? next.changed_at && next.version === state.version + 1
       : state.version === r.version && r.status === 'accepted';
-    if (state.changed_at && complete) return { label };
+    if (state.changed_at && complete) return slot;
     uncertain = true;
   }
   const last = r.history.at(-1);
   const ended = last?.status === 'exited' && last.version === r.version ? last.changed_at : null;
   if (uncertain || (r.history.length < r.version && overlaps(r.submitted_at.getTime(), ended?.getTime() ?? Infinity)))
-    return { label, issue: '录取或退出历史不完整' };
+    return { ...slot, issue: '录取或退出历史不完整' };
 }
 
 async function dayPlans(tx: Tx, activityId: string, day: string, batchRevision?: number) {
@@ -181,6 +182,7 @@ export async function reconcileHours(tx: Tx, req: SessionRequest, activityId: st
       : review ? 'pending' : 'needs_check';
     counts[group]++;
     if (group !== status || counts[group] <= skip || items.length >= page_size) continue;
+    matches.sort((a, b) => a.from - b.from || a.label.localeCompare(b.label, 'zh-CN'));
     const notes = [note, plan?.dateOnly && '安排仅有日期，按北京时间自然日核对',
       row && '本批' + row.source + (row.action === 'error' ? '有误' : ''),
       row && !validScheduleRevision(row.revision) && '原表行缺少有效安排版本',

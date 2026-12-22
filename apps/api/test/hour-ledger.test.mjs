@@ -725,7 +725,7 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       ]);
       assert.deepEqual(check.counts, { listed: 18, credited: 1, pending: 0, needs_check: 1, uncertain: 0 });
       assert.deepEqual(check.items.map(row => row.student_id), [students[19].id]);
-      assert.deepEqual(check.items[0].assignments.map(label => label.split(' ')[0]).sort(), ['夜班', '引导']);
+      assert.deepEqual(check.items[0].assignments.map(label => label.split(' ')[0]), ['夜班', '引导']);
       assert.deepEqual([listed.total, listed.items[0].student_id], [18, students[1].id]);
       assert.equal(omitted.total, 21);
       assert.equal(excluded.total, 0);

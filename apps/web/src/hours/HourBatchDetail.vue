@@ -11,7 +11,7 @@ import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
 import HourReconciliation from './HourReconciliation.vue';
 import HourRows from './HourRows.vue';
 import HourUpload from './HourUpload.vue';
-import { modes, signed, statuses } from '@hongyan/ui/hourDisplay';
+import { deltaLabel, modes, signed, statuses } from '@hongyan/ui/hourDisplay';
 
 const props = defineProps<{ writesPaused:boolean }>();
 const emit = defineEmits<{ denied:[] }>();
@@ -138,10 +138,12 @@ async function download(report: boolean) {
         <HourUpload v-if="replacing" :activity-id="activityId" :previous="batch" :writes-paused="writesPaused" @denied="refresh()" />
       </KeepAlive>
       <div v-if="batch.row_count !== undefined" class="summary">
-        <strong>全批预计差额：{{ signed(batch.projected_delta_hours) }} 小时</strong>
+        <strong>全批{{ deltaLabel(batch.status) }}：{{ signed(batch.projected_delta_hours) }} 小时</strong>
         <span>共 {{ batch.row_count }} 行 · 有效 {{ batch.valid_count }} · 跳过 {{ batch.skipped_count }} · 错误 {{ batch.error_count }}</span>
         <span>时长警告 {{ batch.warnings.length }} 条 · 违纪待核实 {{ batch.misconduct_review_required_count ?? 0 }} 行</span>
         <small v-if="batch.status === 'pending_review'">待审核，批准后生效</small>
+        <small v-else-if="batch.status === 'approved'">显示本批批准时的增减，当前累计请查时长台账</small>
+        <small v-else-if="batch.status === 'rejected'">本批已驳回，未计入台账</small>
       </div>
       <template v-if="batch.mode !== 'void' && batch.status !== 'validating' && batch.status !== 'failed'">
         <button :aria-expanded="reconciling" @click="reconciling = !reconciling">{{ reconciling ? '收起核对名单' : '核对名单' }}</button>

@@ -12,6 +12,7 @@ export const modes: Record<HourBatch['mode'], string> = { new: '新增', correct
 export const misconductLabels = { reported: '有', none: '无', not_provided: '未提供' };
 export const fields: Record<string,string> = { student_no:'学号', student_name:'姓名', activity_code:'活动编号',
   service_date:'服务日期', credited_hours:'认证时长', remark:'备注', misconduct_reported:'是否有违纪情况', file:'工作簿' };
+export const deltaLabel = (status: HourBatch['status']) => status === 'approved' ? '入账差额' : '预计差额';
 export const signed = (value?: string) => value === undefined ? '—' : Number(value) > 0 ? '+' + value : value;
 
 type ReviewWarnings = Pick<HourBatch, 'warnings' | 'warning_snapshot_hash'>;

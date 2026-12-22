@@ -18,7 +18,7 @@ import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import HourWarnings from '@hongyan/ui/HourWarnings.vue';
-import { actions, useReviewWarnings, misconductLabels, modes, signed, statuses } from '@hongyan/ui/hourDisplay';
+import { actions, deltaLabel, useReviewWarnings, misconductLabels, modes, signed, statuses } from '@hongyan/ui/hourDisplay';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ profile: Profile }>();
@@ -207,7 +207,7 @@ async function decide(decision: 'approved' | 'rejected') {
             <p v-if="batch.source_description">批次说明：{{ batch.source_description }}</p>
             <p v-if="batch.reviewed_at">完成于 {{ localDateTime(batch.reviewed_at) }}<span v-if="batch.decision_reason"> · {{ batch.decision_reason }}</span></p>
           </header>
-          <p><strong>全批 {{ batch.row_count ?? 0 }} 行 · 预计差额 {{ signed(batch.projected_delta_hours) }} 小时</strong></p>
+          <p><strong>全批 {{ batch.row_count ?? 0 }} 行 · {{ deltaLabel(batch.status) }} {{ signed(batch.projected_delta_hours) }} 小时</strong></p>
           <div class="page-actions review-tools">
             <StatusFilter label="原表行范围" :model-value="rowFilter.only ? 'pending' : 'all'"
               :options="{ all: '全部', pending: '待核实行' }" @update:model-value="setRowFilter($event === 'pending', rowFilter.size)" />
