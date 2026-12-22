@@ -819,7 +819,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(pending.getByText('已确认收到，负责人可在回执里看到'));
       await button(pending, '重读通知').click();
       await visible(pending.getByText('本活动有 9 条通知待确认'));
-      assert.equal(writes, 2);
+      assert.equal(writes.length, 2);
       assert.equal(await db.noticeReceipt.count({ where: { student_id: studentId, read_at: { not: null },
         notice_id: { in: notices.map(n => n.id) } } }), 3, '仅标记点开的两条与此前在收件箱确认的一条');
     });
