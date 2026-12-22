@@ -493,6 +493,8 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await visible(button(teacher, '驳回'));
       await teacher.getByLabel('审核意见（驳回必填）').fill('按原安排执行');
       await button(teacher, '驳回').click();
+      await visible(teacher.getByRole('status').filter({ hasText: '已驳回' }));
+      await link(teacher, '返回日程').click();
       await teacher.waitForURL((url) => url.pathname === '/schedule');
       await visible(teacher.getByText('已驳回', { exact: true }));
       await visible(detail.getByText(date, {exact:true}));
@@ -543,6 +545,8 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await link(teacher, '查看待审版本').click();
       await visible(button(teacher, '批准发布'));
       await button(teacher, '批准发布').click();
+      await visible(teacher.getByRole('status').filter({ hasText: '已批准发布' }));
+      await link(teacher, '返回日程').click();
       await teacher.waitForURL((url) => url.pathname === '/schedule');
       await visible(teacher.getByText('已批准发布', { exact: true }));
       const afterApprove = new URL(teacher.url());

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue';
-import { onPageReturn } from '@hongyan/ui/onPageReturn';
+import { computed, ref, watch } from 'vue';
+import { onListReturn, useListEntry } from './onPageReturn';
+import { useReviewAction } from './useReviewAction';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  ApiError, createCommand, decideAppeal, listActivityHourAppeals, listAppealResolutionCandidates,
+  decideAppeal, listActivityHourAppeals, listAppealResolutionCandidates,
   listAppeals, listMyAppeals, type Appeal, type AppealDecision,
 } from '@hongyan/contracts';
 import EvidenceFiles from './EvidenceFiles.vue';
@@ -11,7 +12,7 @@ import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
 import RecordWorkspace from './RecordWorkspace.vue';
 import { beijing } from './hourDisplay';
-import { message, noAccess, onPageOverflow, pageNumber, usePageRead } from './usePageRead';
+import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 
 const props = defineProps<{ mode: 'self' | 'organizer' | 'admin'; writesPaused?: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -38,17 +39,20 @@ async function read(signal: AbortSignal, requestedId?: string) {
   return (await listActivityHourAppeals({ ...options, path: { id: activityId.value } })).data.data;
 }
 const { data: items, error: listError, loading, refresh: loadList, clear: clearList } = usePageRead(
-  () => [props.mode, activityId.value, selfActivity.value, page.value, status.value], (signal) => read(signal), accessChanged,
+  () => [props.mode, activityId.value, selfActivity.value, page.value, status.value], (signal) => read(signal), error => denied(error),
 );
 const { data: selected, error: detailError, loading: detailLoading, refresh: loadDetail, clear } = usePageRead(
-  () => [id.value, selfActivity.value], async (signal) => {
+  () => [props.mode, activityId.value, id.value, selfActivity.value], async (signal) => {
     if (!id.value) return;
     const result = await read(signal, id.value);
     if (!result.items[0]) throw new Error('反馈不存在或不可见');
     return result.items[0];
-  }, accessChanged,
+  }, error => denied(error),
 );
-onPageOverflow(() => id.value ? undefined : items.value, 'appeal_page');
+const list = computed(() => id.value ? undefined : items.value);
+onPageOverflow(list, 'appeal_page');
+onListReturn(list);
+const listOrigin = useListEntry();
 defineExpose({ refresh: loadList });
 function setQuery(field: string, value: string) {
   void router.push({ path: route.path, query: { ...listQuery.value, ...(field === 'appeal_status' && { appeal_page: undefined }), [field]: value } });
@@ -61,13 +65,12 @@ const actions: Record<string, string> = {
 const action = ref<AppealDecision['resolution_action']>('none');
 const originKind = ref<'batch' | 'group'>('batch'), originId = ref(''), originPage = ref(1);
 const originSize = 20;
-const reason = ref(''), problem = ref(''), result = ref(''), busy = ref(false);
 const allowed = computed(() => selected.value?.target_type === 'hours' ? ['correct_hours', 'void_hours', 'rekey_hours'] as const
   : selected.value?.target_type === 'missing_hours' ? ['add_missing_hours'] as const : ['revoke_incident'] as const);
 const open = computed(() => props.mode === 'admin' && !!selected.value && ['pending', 'in_review'].includes(selected.value.status));
 const origin = computed(() => action.value === 'add_missing_hours' ? originKind.value
   : action.value === 'rekey_hours' ? 'group' : action.value === 'correct_hours' || action.value === 'void_hours' ? 'batch' : undefined);
-const { data: origins, error: originsError, loading: originsLoading, refresh: loadOrigins } = usePageRead(
+const { data: origins, error: originsError, loading: originsLoading, refresh: loadOrigins, clear: clearOrigins } = usePageRead(
   () => [selected.value?.id, origin.value, action.value, originPage.value],
   async (signal) => {
     const current = selected.value;
@@ -75,37 +78,26 @@ const { data: origins, error: originsError, loading: originsLoading, refresh: lo
     if (!open.value || !current || !kind || method === 'none' || method === 'revoke_incident' || method === 'revoke_restriction') return;
     return (await listAppealResolutionCandidates({ path: { id: current.id }, signal, throwOnError: true,
       query: { page: originPage.value, page_size: originSize, origin: kind, action: method } })).data.data;
-  }, (error) => {
-    if (error instanceof ApiError && error.status === 404) {
-      clear(); originId.value = ''; detailError.value = '反馈不存在或不可见'; void loadList();
-    } else accessChanged(error);
-  },
+  }, error => denied(error),
 );
 watch([origin, action], () => { originId.value = ''; originPage.value = 1; });
 watch(originPage, () => { originId.value = ''; });
 watch(origins, page => {
   if (page && originId.value && !page.items.some(item => item.id === originId.value)) originId.value = '';
 });
-const paused = computed(() => busy.value || props.writesPaused || detailLoading.value || originsLoading.value);
-onPageReturn(() => {
-  if (busy.value) return;
-  if (id.value) void loadDetail(false);
-  else void loadList(false);
-});
-const command = createCommand();
-let live = true;
-onScopeDispose(() => { live = false; });
-function accessChanged(error: unknown) {
-  clear(); clearList();
-  originId.value = ''; action.value = 'none'; reason.value = ''; problem.value = ''; result.value = '';
-  command.confirmed();
-  emit('denied');
-  if (error instanceof ApiError && error.status === 403)
-    window.dispatchEvent(new Event('hongyan-roles-changed'));
-}
-watch(id, () => {
-  originId.value = ''; originPage.value = 1;
-  action.value = 'none'; reason.value = ''; problem.value = ''; result.value = ''; busy.value = false; command.confirmed();
+const { reason, problem, result, paused, submit, denied } = useReviewAction({
+  scope: () => [props.mode, activityId.value, id.value].join('/'),
+  version: () => selected.value?.version,
+  paused: () => !!props.writesPaused || detailLoading.value || originsLoading.value,
+  resetDraft() {
+    originId.value = ''; originPage.value = 1; originKind.value = 'batch'; action.value = 'none';
+  },
+  clear() { clear(); clearList(); clearOrigins(); emit('denied'); },
+  refresh() {
+    if (id.value) void loadDetail(false);
+    else void loadList(false);
+  },
+  conflict() { void loadDetail(); },
 });
 async function decide(decision: AppealDecision['decision']) {
   const current = selected.value;
@@ -119,22 +111,14 @@ async function decide(decision: AppealDecision['decision']) {
     ...(decision === 'resolved' && origin.value === 'batch' && { correction_batch_id: originId.value }),
     ...(decision === 'resolved' && origin.value === 'group' && { correction_group_id: originId.value }),
   };
-  busy.value = true;
-  try {
-    const { data } = await decideAppeal({ path: { id: current.id }, body,
-      headers: command.headers('decide_appeal', current.id, body), throwOnError: true });
-    if (!live || selected.value?.id !== current.id) return;
-    command.confirmed(); selected.value = data.data; reason.value = '';
+  await submit(async command => (await decideAppeal({ path: { id: current.id }, body,
+    headers: command.headers('decide_appeal', current.id, body), throwOnError: true })).data.data,
+  next => {
+    selected.value = next;
     result.value = decision === 'resolved' ? '反馈已结案，学生可查看本人的处理结果'
       : decision === 'rejected' ? '反馈已驳回' : '已受理反馈';
-    await loadList(false);
-  } catch (error) {
-    if (!live || selected.value?.id !== current.id) return;
-    problem.value = message(error);
-    if (error instanceof ApiError && error.status === 404) { clear(); await loadList(); }
-    else if (noAccess(error)) accessChanged(error);
-    else if (error instanceof ApiError && error.status === 409) { command.confirmed(); await loadDetail(); }
-  } finally { if (live && id.value === current.id) busy.value = false; }
+    void loadList(false);
+  });
 }
 </script>
 <template>
@@ -150,7 +134,7 @@ async function decide(decision: AppealDecision['decision']) {
       <p v-else-if="!items?.total">当前没有反馈</p>
       <div v-else class="entry-list">
         <RouterLink v-for="item in items.items" :key="item.id" :to="{ path: base + '/' + item.id, query: listQuery }"
-          :class="{ selected: item.id === id }">
+          :id="'appeal-' + item.id" :aria-current="item.id === id ? 'true' : undefined">
           <div><strong>{{ kinds[item.target_type] }} · {{ item.activity_title }}</strong>
             <small>{{ item.student_name ? item.student_name + ' · ' : '' }}{{ item.service_date }}</small>
           </div>
@@ -161,9 +145,10 @@ async function decide(decision: AppealDecision['decision']) {
         @change="setQuery('appeal_page', String($event))" />
     </template>
     <template #detail>
-      <RouterLink class="back-link" :to="{ path: base, query: listQuery }">返回反馈列表</RouterLink>
+      <RouterLink class="back-link" :to="{ path: base, query: listQuery, state: listOrigin }">返回反馈列表</RouterLink>
       <p v-if="detailError" role="alert">{{ detailError }} <button @click="loadDetail()">重读反馈详情</button></p>
       <p v-else-if="detailLoading && !selected" role="status">正在读取详情…</p>
+      <p v-if="problem && !detailError" role="alert">{{ problem }} <button v-if="!selected" @click="loadDetail()">重读反馈详情</button></p>
       <template v-if="selected">
         <div class="page-title"><h2>{{ kinds[selected.target_type] }}</h2><span class="state-chip">{{ statuses[selected.status] }}</span></div>
         <dl class="detail-fields">
@@ -204,7 +189,6 @@ async function decide(decision: AppealDecision['decision']) {
           include_history: 'true', record, appeal_id: selected.id, ...listQuery, activity_id: undefined, appeal_activity_id: selfActivity,
         } }">查看本人时长记录{{ (selected.result_hour_record_ids?.length ?? 0) > 1 ? ' ' + (index + 1) : '' }}</RouterLink>
         <p v-if="result" role="status">{{ result }}</p>
-        <p v-if="problem" role="alert">{{ problem }}</p>
         <fieldset v-if="open" class="appeal-decision" :disabled="paused">
           <legend>办理反馈</legend>
           <label>处理方式
@@ -238,7 +222,6 @@ async function decide(decision: AppealDecision['decision']) {
 </template>
 <style scoped>
 .hour-appeals { overflow-wrap: anywhere; }
-.hour-appeals .entry-list a.selected { border-inline-start: 3px solid var(--brand); }
 .hour-appeals .entry-list small { display: block; color: var(--muted); }
 .note { white-space: pre-wrap; }
 .appeal-decision { min-width: 0; padding: 12px; border: 1px solid var(--line); max-width: 55rem; }

@@ -22,19 +22,24 @@ export function onListReturn(source: WatchSource<unknown>) {
   }
   onBeforeRouteLeave(remember);
   onBeforeRouteUpdate(remember);
-  const { returnFocus, returnTop, returnLeft, forward, scroll } = window.history.state ?? {};
-  if (!returnFocus && !forward) return;
+  const route = useRoute();
+  // 同一组件可从详情切回队列。每次进入只在首个有数据的渲染后恢复一次。
+  let origin = window.history.state;
+  watch(() => route.path, () => { origin = window.history.state; }, { flush: 'sync' });
   watch(source, data => {
-    if (!data || document.activeElement?.closest('main')) return;
+    if (!data || !origin) return;
+    const { returnFocus, returnTop, returnLeft, forward, scroll } = origin;
+    origin = undefined;
+    if ((!returnFocus && !forward) || document.activeElement?.closest('main')) return;
     const previous = forward && listEntry(forward);
     const entry = previous || (typeof returnFocus === 'string' && document.getElementById(returnFocus));
-    if (!entry || !entry.getClientRects().length) return;
     const top = previous ? scroll?.top : returnTop;
     if (typeof top === 'number') window.scrollTo(0, top);
+    if (!entry || !entry.getClientRects().length) return;
     if (typeof returnLeft === 'number') entry.closest('.scroll-table')?.scrollTo({ left: returnLeft });
     entry.focus({ preventScroll: true });
     entry.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, { once: true, flush: 'post' });
+  }, { flush: 'post' });
 }
 
 // 目录和详情可能共用同一路由组件。只记录真实的列表入口，分区切换沿用该次访问的位置。

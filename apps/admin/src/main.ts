@@ -2,10 +2,11 @@ import { createApp } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import '@hongyan/ui/theme.css';
 import '@hongyan/ui/pages.css';
-import TaskInbox from './TaskInbox.vue';
 import App from './App.vue';
+import { navigation as nav } from './navigation';
 import BasicLayout from './layouts/BasicLayout.vue';
 
+const reviews = () => import('./activities/ReviewPage.vue');
 const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -13,10 +14,10 @@ const router = createRouter({
       path: '/',
       component: BasicLayout,
       children: [
-        { path: '', component: TaskInbox, meta: { section: 'inbox' } },
+        { path: '', component: reviews, meta: { section: 'inbox', profile: true } },
         { path: 'schedule', component: () => import('@hongyan/ui/SchedulePage.vue'), props: { scope: 'all' }, meta: { section: 'schedule' } },
-        { path: 'hours/:id?', component: () => import('./hours/HourReview.vue'), meta: { section: 'hours', profile: true } },
-        { path: 'reviews/:id?', component: () => import('./activities/ReviewPage.vue'), meta: { section: 'reviews', profile: true } },
+        { path: nav.hours.to + '/:id?', component: () => import('./hours/HourReview.vue'), meta: { section: 'hours', profile: true } },
+        { path: nav.reviews.to + '/:id?', component: reviews, meta: { section: 'reviews', profile: true } },
         { path: 'manage/imports/:item?', component: () => import('./management/StudentImports.vue'), meta: { section: 'students', title: '学生建档导入' } },
         { path: 'manage/teams', component: () => import('./activities/TeamsPage.vue'), meta: { section: 'teams' } },
         { path: 'manage/teams/historical', component: () => import('./activities/HistoricalActivity.vue'), meta: { section: 'teams', title: '历史活动建档' } },
@@ -29,9 +30,9 @@ const router = createRouter({
           meta: { section: 'students', title, studentTab, profile: true },
         })),
         { path: 'manage/audit', component: () => import('./management/AuditPage.vue'), meta: { section: 'audit' } },
-        { path: 'manage/corrections/:item?', component: () => import('@hongyan/ui/HourCorrectionGroups.vue'), props: { admin: true }, meta: { section: 'corrections', profile: true } },
-        { path: 'manage/appeals/:item?', component: () => import('@hongyan/ui/HourAppeals.vue'), props: { mode: 'admin' }, meta: { section: 'appeals' } },
-        { path: 'manage/incidents', component: () => import('@hongyan/ui/HourIncidents.vue'), props: { mode: 'admin' }, meta: { section: 'incidents' } },
+        { path: nav.corrections.to + '/:item?', component: () => import('@hongyan/ui/HourCorrectionGroups.vue'), props: { admin: true }, meta: { section: 'corrections', profile: true } },
+        { path: nav.appeals.to + '/:item?', component: () => import('@hongyan/ui/HourAppeals.vue'), props: { mode: 'admin' }, meta: { section: 'appeals' } },
+        { path: nav.incidents.to, component: () => import('@hongyan/ui/HourIncidents.vue'), props: { mode: 'admin' }, meta: { section: 'incidents' } },
         { path: 'manage/failures/:item?', component: () => import('./management/NotificationFailures.vue'), meta: { section: 'failures' } },
       ],
     },

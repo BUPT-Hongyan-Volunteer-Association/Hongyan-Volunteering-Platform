@@ -248,11 +248,32 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           await visible(owner.getByText(empty, { exact: true }));
           await fits(owner);
         }
+        const inbox = teacher.getByRole('navigation', { name: '审核待办' });
+        const reads = [];
+        const collect = request => {
+          const path = new URL(request.url()).pathname;
+          if (/\/(summaries|hour-import-summaries|hour-correction-groups|appeals|incidents)$/.test(path)) reads.push(path);
+        };
+        teacher.on('request', collect);
+        if (width === 390) await teacher.route('**/admin/task-overview', route => route.abort(), { times: 1 });
         await teacher.goto(admin);
-        await visible(teacher.getByText('待审 1 项'));
+        await visible(teacher.locator('.record-list-pane .entry-list a'));
+        if (width === 390) {
+          await visible(button(teacher, '重读待办数量'));
+          assert.equal(await inbox.getByText('暂时无法读取').count(), 5);
+          await button(teacher, '重读待办数量').click();
+        }
+        await visible(link(inbox, '活动审核 待审 1 项'));
+        assert.equal(await inbox.getByRole('link').count(), 5);
+        teacher.off('request', collect);
+        assert.deepEqual(reads, ['/api/v1/admin/activity-reviews/summaries']);
+        await fits(teacher);
         if (await button(teacher, '展开导航').isVisible())
           await button(teacher, '展开导航').click();
         const nav = teacher.getByRole('navigation', { name: '后台导航' });
+        assert.deepEqual(await nav.getByRole('group').evaluateAll(groups => groups.map(group =>
+          [group.getAttribute('aria-label'), group.querySelectorAll('a').length])),
+          [['工作概览', 2], ['审核办理', 5], ['人员与组织', 3], ['运行记录', 2]]);
         const inboxTitleSize = await teacher.getByRole('heading', { level: 1, name: '待办' })
           .evaluate((el) => getComputedStyle(el).fontSize);
         for (const section of [
@@ -1762,10 +1783,13 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       const violations = student.locator('.incident-list').filter({has: student.getByRole('heading',{name:'个人违规记录'})});
       await visible(violations.getByText('暂无个人违规记录'));
       await teacher.goto(admin + '/manage/incidents?status=pending');
+      const pendingIncidents = await db.incident.count({ where: { status: 'pending' } });
+      await visible(link(teacher, '异常审核 待审 ' + pendingIncidents + ' 项'));
       await button(row(teacher), '审核异常').click();
       await teacher.getByLabel('异常处理原因').fill('核对签到记录');
       await button(row(teacher), '认定违规').click();
       await visible(teacher.getByRole('status').filter({hasText:'已认定违规'}));
+      await visible(link(teacher, '异常审核 待审 ' + (pendingIncidents - 1) + ' 项'));
       await student.reload();
       await visible(violations.getByText('记录编号 ' + id));
       const incident = await db.incident.findUniqueOrThrow({where: {id}});

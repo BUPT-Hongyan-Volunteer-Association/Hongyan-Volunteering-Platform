@@ -282,8 +282,14 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await visible(teacher.getByText(/若其担任主负责人，请到「活动团队」筛选待接管活动/));
       await button(teacher, '确认收回资格').click();
       await visible(teacher.getByText('已收回负责人资格，学生身份保留'));
-      await link(teacher, '活动团队').click();
-      await teacher.getByLabel('仅看待接管活动').check();
+      const { account_id } = await db.student.findUniqueOrThrow({ where: { student_no: '0000000003' } });
+      const scoped = teacher.waitForRequest(request => {
+        const query = new URL(request.url()).searchParams;
+        return query.get('owner_unavailable') === 'true' && query.get('owner_account_id') === account_id;
+      });
+      await link(teacher, '查看该账号待接管活动').click();
+      await scoped;
+      assert.ok(await teacher.getByLabel('仅看待接管活动').isChecked());
       await teacher.getByLabel('活动名称或编号').fill(demoActivities.open.code);
       await button(teacher, '查询活动').click();
       const teamRow = teacher.getByRole('listitem').filter({ has: link(teacher, demoActivities.open.title) });
@@ -313,6 +319,10 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await link(teacher, '返回活动团队').click();
       await visible(teacher.getByText('当前筛选范围内没有待接管活动'));
       assert.equal(await teacher.getByLabel('活动名称或编号').inputValue(), demoActivities.open.code);
+      assert.equal(new URL(teacher.url()).searchParams.get('owner_account_id'), account_id);
+      await button(teacher, '清除负责人筛选').click();
+      await teacher.waitForURL(url => !url.searchParams.has('owner_account_id'));
+      assert.ok(await teacher.getByLabel('仅看待接管活动').isChecked());
       await teacher.getByLabel('仅看待接管活动').uncheck();
       await visible(teamRow.getByText(/主负责人 同学甲/));
       assert.equal(await teamRow.getByText('待接管', { exact: true }).count(), 0);
@@ -820,7 +830,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await visible(helper.getByRole('heading', { name: '账号管理' }));
       } finally { await Promise.all([oldSession.context().close(), draft.close(), appeal.close(), ledger.close()]); }
     });
-    await t.test('审核员在第二页办理最后一项后回到仍有 20 项的待审首页', async () => {
+    await t.test('审核员在末页办理后保留回执，重读成功才继续待审首页下一条', async () => {
       const sample = await db.activityReview.findFirstOrThrow({ where: { status: 'pending' }, include: { reviewed_snapshot: true } });
       const existing = await db.activityReview.count({ where: { status: 'pending' } });
       const activities = await seedActivities(db, Array.from({ length: 21 - existing }, (_, i) => ({
@@ -831,16 +841,46 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         activity_id: id, revision: 1, submitted_by: sample.submitted_by, created_at: new Date(Date.UTC(2000, 0, 1 + i)),
       })) });
       await teacher.goto(admin);
-      await link(teacher, '查看活动审核队列').click();
+      await link(teacher, '活动审核 待审 21 项').click();
+      await teacher.waitForURL('**/reviews?status=pending');
+      const anchor = teacher.locator('.record-list-pane .entry-list a').nth(17);
+      await anchor.focus();
+      const scroll = await teacher.evaluate(() => scrollY);
+      await anchor.press('Enter');
+      await visible(button(teacher, '批准发布'));
+      assert.equal(new URL(teacher.url()).searchParams.get('status'), 'pending');
+      await link(teacher, '返回审核队列').click();
+      await visible(anchor);
+      assert.equal(new URL(teacher.url()).searchParams.get('status'), 'pending');
+      assert.ok(await anchor.evaluate(row => row === document.activeElement));
+      assert.ok(Math.abs(await teacher.evaluate(() => scrollY) - scroll) < 2);
       await button(teacher, '下一页').click();
       await teacher.getByRole('link', { name: /审核分页活动0 · 版本/ }).click();
       await teacher.getByLabel('审核意见（驳回必填）').fill('退回补充资料');
+      const first = teacher.url();
+      const next = button(teacher, '查看下一条待办');
       await button(teacher, '驳回').click();
-      await teacher.waitForURL(url => url.pathname === '/reviews' && !url.searchParams.has('page'));
-      await visible(teacher.getByText('已驳回', { exact: true }).first());
+      await visible(teacher.getByRole('status').filter({ hasText: '已驳回' }));
+      assert.equal(teacher.url(), first);
+      assert.equal(await button(teacher, '批准发布').count(), 0);
+      await teacher.route(url => url.pathname.endsWith('/activity-reviews/summaries'), route => route.abort(), { times: 1 });
+      await next.click();
+      await visible(teacher.getByRole('alert').filter({ hasText: '可重新读取队列' }));
+      assert.equal(teacher.url(), first);
+      await next.click();
+      await teacher.waitForURL(url => url.pathname.startsWith('/reviews/') && !url.searchParams.has('page'));
+      assert.equal(new URL(teacher.url()).searchParams.get('status'), 'pending');
       await teacher.locator('.record-list-pane .entry-list a').nth(19).waitFor();
       assert.equal(await teacher.locator('.record-list-pane .entry-list a').count(), 20);
       assert.equal(await db.activityReview.count({ where: { status: 'pending' } }), 20);
+      assert.equal(await teacher.getByLabel('审核意见（驳回必填）').inputValue(), '');
+      await teacher.getByLabel('审核意见（驳回必填）').fill('第二条单独核对');
+      await button(teacher, '驳回').click();
+      await visible(teacher.getByRole('status').filter({ hasText: '已驳回' }));
+      await link(teacher, '返回审核队列').click();
+      await teacher.waitForURL(url => url.pathname === '/reviews' && !url.searchParams.has('page'));
+      await visible(teacher.locator('.record-list-pane .entry-list a').nth(18));
+      assert.equal(await db.activityReview.count({ where: { status: 'pending' } }), 19);
     });
     await t.test('账号办理遇到同人会话轮换保留意见并手动重试，目标失权清空表单', async () => {
       // 两个标签共用会话 Cookie，各自持有页面启动时取到的写令牌。

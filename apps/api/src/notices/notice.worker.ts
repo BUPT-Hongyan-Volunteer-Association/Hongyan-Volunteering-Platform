@@ -299,7 +299,7 @@ function terminalPublication(
   return {
     title: title + (cancelled ? '已取消' : '已结束'),
     body: cancelled ? `「${title}」已取消，请勿按原安排前往。请确认收到`
-      : `「${title}」已结束，活动结束时尚未处理的报名不再办理。可在「我的报名」查看原报名记录`,
+      : `「${title}」已结束，活动结束时尚未处理的报名不再办理。可在「我的参与」查看原报名记录`,
     recipients: [...new Set(payload.recipient_student_ids.map(id => id.toLowerCase()))],
     requires_ack: cancelled,
     published_by: payload.actor_id ?? null,
