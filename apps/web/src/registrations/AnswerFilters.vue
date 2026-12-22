@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { answerFilters } from '@hongyan/contracts/fields';
 import { localDateTime } from '@hongyan/contracts/calendar';
 import { computed, ref, watch } from 'vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
@@ -83,7 +84,7 @@ function add() {
       <UiSelect v-else label="筛选答案" :options="[{value:'',label:'请选择答案'}, ...(question(rule)?.options ?? []).map(o => ({value:o.id,label:o.label}))]" v-model="rule.option" />
       <button type="button" class="quiet compact" @click="rules.splice(index,1)">移除条件</button>
     </div>
-    <button type="button" class="quiet compact" @click="add">{{ rules.length ? '添加答卷条件' : '按答卷筛选' }}</button>
+    <button type="button" class="quiet compact" :disabled="rules.length >= answerFilters.maxItems" @click="add">{{ rules.length ? '添加答卷条件' : '按答卷筛选' }}</button>
   </div>
 </template>
 <style scoped>

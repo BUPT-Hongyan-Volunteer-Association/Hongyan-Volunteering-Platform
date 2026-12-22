@@ -11,7 +11,7 @@ import UiIcon from '@hongyan/ui/UiIcon.vue';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import { onListReturn, useListEntry } from '@hongyan/ui/onPageReturn';
-import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(),
   router = useRouter();
@@ -67,7 +67,7 @@ const {
     const filter = range.value, q = search.value.trim(), activityId = activity.value, global = !q && !activityId;
     const { data } = await listMyNotices({
       query: {
-        activity_id: activityId, page: page.value, page_size: 10, q: q || undefined,
+        activity_id: activityId, page: page.value, page_size: listSize.summary, q: q || undefined,
         unread_only: filter === 'unread' || undefined,
         unacknowledged_only: filter === 'pending' || undefined,
         with_counts: true,

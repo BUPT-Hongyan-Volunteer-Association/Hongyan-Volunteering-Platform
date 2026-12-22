@@ -1,7 +1,11 @@
+import { pageSize } from '@hongyan/contracts/fields';
 import { onScopeDispose, ref, shallowRef, watch, type WatchSource } from 'vue';
 import { useRouter } from 'vue-router';
 import { ApiError } from '@hongyan/contracts';
 
+// 同类页面采用一致的每页条数。服务端上限改变时，选择器和摘要列表一起收缩。
+const rows = (size: number) => Math.max(pageSize.minimum, Math.min(size, pageSize.maximum));
+export const listSize = { picker: rows(8), summary: rows(10), review: rows(15) };
 export const message = (error: unknown) =>
   error instanceof Error ? error.message : '未能读取数据，请重试';
 export const noAccess = (error: unknown) =>

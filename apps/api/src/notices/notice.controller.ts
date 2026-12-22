@@ -13,7 +13,7 @@ import {
 import type { NoticePage, Notice, NotificationEventPage, ReceiptPage } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
 import { Database, type Tx, readSnapshot } from '../database.js';
-import { publicActivityStatuses } from '../activities/filters.js';
+import { isPublicActivityStatus } from '@hongyan/contracts/activity';
 import { approvedOrigin, approvedTitles, ledgerSource } from '../hours/read-ledger.js';
 import { audit } from '../audit.js';
 import { checkSearch, BusinessError, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, pagination } from '../http.js';
@@ -56,7 +56,7 @@ async function studentNoticeLinks(tx: Tx, student_id: string, notice: { activity
   const activity = await tx.activity.findUniqueOrThrow({ where: { id: activity_id }, select: { status: true, published_revision: true } });
   const links: Pick<Notice, 'activity_scope' | 'result_targets'> = {};
   if (activity.published_revision !== null) {
-    if (publicActivityStatuses.includes(activity.status)) links.activity_scope = 'public';
+    if (isPublicActivityStatus(activity.status)) links.activity_scope = 'public';
     else if (activity.status === 'archived' && await hasAcceptedRegistration(tx, activity_id, student_id)) links.activity_scope = 'mine';
   }
   if (!notice.source_event_id || !['hours_result', 'appeal_result'].includes(notice.notice_kind)) return links;

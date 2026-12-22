@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { localDateTime } from '@hongyan/contracts/calendar';
-import { maxLength } from '@hongyan/contracts/fields';
+import { pageSize, maxLength } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { onListReturn, useListEntry } from './onPageReturn';
 import { useReviewAction } from './useReviewAction';
@@ -13,7 +13,7 @@ import EvidenceFiles from './EvidenceFiles.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
 import RecordWorkspace from './RecordWorkspace.vue';
-import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
+import { listSize, onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 
 const props = defineProps<{ mode: 'self' | 'organizer' | 'admin'; writesPaused?: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -33,7 +33,7 @@ const selfActivity = computed(() => props.mode === 'self' && route.query.activit
   ? String(route.query.activity_id) : undefined);
 const listQuery = computed(() => ({ activity_id: selfActivity.value, page: route.query.page, appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status }));
 async function read(signal: AbortSignal, requestedId?: string) {
-  const query = requestedId ? { appeal_id: requestedId } : { page: page.value, page_size: 15, status: status.value };
+  const query = requestedId ? { appeal_id: requestedId } : { page: page.value, page_size: listSize.review, status: status.value };
   const options = { signal, query, throwOnError: true as const };
   if (props.mode === 'self') return (await listMyAppeals({ ...options, query: { ...query, activity_id: selfActivity.value } })).data.data;
   if (props.mode === 'admin') return (await listAppeals(options)).data.data;
@@ -65,7 +65,7 @@ const actions: Record<string, string> = {
 };
 const action = ref<AppealDecision['resolution_action']>('none');
 const originKind = ref<'batch' | 'group'>('batch'), originId = ref(''), originPage = ref(1);
-const originSize = 20;
+const originSize = pageSize.default;
 const allowed = computed(() => selected.value?.target_type === 'hours' ? ['correct_hours', 'void_hours', 'rekey_hours'] as const
   : selected.value?.target_type === 'missing_hours' ? ['add_missing_hours'] as const : ['revoke_incident'] as const);
 const open = computed(() => props.mode === 'admin' && !!selected.value && ['pending', 'in_review'].includes(selected.value.status));

@@ -6,7 +6,7 @@ import { validRoleAt, staff } from './auth/account-access.js';
 import { Database, json, stable, type Tx } from './database.js';
 import type { Activity } from './generated/prisma/client.js';
 import { BusinessError, denied, envelope, expired, invalid, invisible } from './http.js';
-import { publicActivityStatuses } from './activities/filters.js';
+import { isPublicActivityStatus } from '@hongyan/contracts/activity';
 import { managedScope, readWorkingActivity, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
 
 export type Reauthorize = () => Promise<Actor>;
@@ -152,7 +152,7 @@ export class Workflow {
           if (!account) expired();
           if (personal && studentId(actor) !== account.student?.id) invisible();
         }
-        if (access === 'apply' && (!row?.published_revision || !publicActivityStatuses.includes(row.status))) invisible();
+        if (access === 'apply' && (!row?.published_revision || !isPublicActivityStatus(row.status))) invisible();
         if (access === 'deleteDraft' && (!actor.roles.includes('organizer') || row?.members[0]?.account_id !== account_id))
           invisible();
         if (access === 'create' && !actor.roles.includes('organizer')) denied();

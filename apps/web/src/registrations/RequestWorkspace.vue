@@ -10,7 +10,7 @@ import {
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
-import { onPageOverflow, message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, onPageOverflow, message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import { requestStates, requestKinds, type RequestKind } from './labels';
 
 const props = defineProps<{ activityId: string; requestId?: string; writesPaused?: boolean }>();
@@ -45,7 +45,7 @@ const kind = computed<RequestKind>(() => resolvedKind.value ?? 'exit');
 const listQuery = computed(() => ({ ...route.query, kind: resolvedKind.value }));
 const { data: queue, loading, error: listError, refresh: reloadList, clear: clearList } = usePageRead(
   () => [props.activityId, resolvedKind.value, status.value, page.value],
-  async signal => resolvedKind.value && read(resolvedKind.value, signal, { page: page.value, page_size: 10,
+  async signal => resolvedKind.value && read(resolvedKind.value, signal, { page: page.value, page_size: listSize.summary,
     status: Object.hasOwn(requestStates, status.value) ? status.value as ExitRequest['status'] : undefined }),
   denied,
 );

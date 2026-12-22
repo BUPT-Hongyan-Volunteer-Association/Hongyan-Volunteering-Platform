@@ -1,3 +1,4 @@
+import { isPublicActivityStatus } from '@hongyan/contracts/activity';
 import { fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Param, ParseUUIDPipe, Req, Res } from '@nestjs/common';
@@ -76,7 +77,7 @@ export class GroupImageController {
           !manager &&
           (!accepted ||
             !activity.published_revision ||
-            !['published', 'completed', 'cancelled', 'archived'].includes(activity.status))
+            (activity.status !== 'archived' && !isPublicActivityStatus(activity.status)))
         )
           invisible();
         const visible = await tx.activityRevision.count({

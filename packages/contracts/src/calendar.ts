@@ -5,6 +5,13 @@ export function parseCalendarDate(value: unknown): Date | null {
 }
 
 // 业务日按北京时间的半开区间计算。纯日期用 UTC 日历做加减，与客户端所在时区无关。
+export const weekdays = '一二三四五六日';
+export const weekOffset = (date: Date) => (date.getUTCDay() + 6) % 7;
+export function monthDays(date: Date) {
+  const end = new Date(date);
+  end.setUTCMonth(date.getUTCMonth() + 1, 0);
+  return end.getUTCDate();
+}
 export const dayMs = 24 * 60 * 60 * 1000;
 export const timeZone = 'Asia/Shanghai';
 const offsetHours = 8;
@@ -50,13 +57,10 @@ export const validDate = (value: unknown): value is string => parseCalendarDate(
 export function dateWindow(date: string, unit: TimeUnit | 'day') {
   const calendar = new Date(date + 'T00:00:00Z');
   let start = startOfDay(date);
-  if (unit === 'week') start -= ((calendar.getUTCDay() + 6) % 7) * dayMs;
+  if (unit === 'week') start -= weekOffset(calendar) * dayMs;
   if (unit === 'month') {
     start -= (calendar.getUTCDate() - 1) * dayMs;
-    const daysInMonth = new Date(
-      Date.UTC(calendar.getUTCFullYear(), calendar.getUTCMonth() + 1, 0),
-    ).getUTCDate();
-    return { start, end: start + daysInMonth * dayMs };
+    return { start, end: start + monthDays(calendar) * dayMs };
   }
   return { start, end: start + (unit === 'week' ? 7 : 1) * dayMs };
 }

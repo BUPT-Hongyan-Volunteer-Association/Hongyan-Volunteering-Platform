@@ -1,6 +1,10 @@
-import { dayMs, localDate, localStamp, offset, startOfDay } from '@hongyan/contracts/calendar';
+import { dayMs, localDate, localStamp, offset, startOfDay, weekdays } from '@hongyan/contracts/calendar';
 import { campusDirectory } from '@hongyan/contracts/fields';
-import type { Activity, ActivityInput, ItemInventory, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision } from './generated/types.gen.js';
+import type { Activity, ActivityInput, ItemInventory, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision, WeeklySlot } from './generated/types.gen.js';
+
+// 公开活动与历史档案的可见范围由业务规则确定。新增状态须明确选择是否公开。
+export const publicActivityStatuses = ['published', 'completed', 'cancelled'] satisfies Activity['status'][];
+export const isPublicActivityStatus = (value: unknown) => publicActivityStatuses.some(status => status === value);
 
 export function isUnpublishedDraft(activity: Pick<Activity, 'status' | 'published_revision'>) {
   return activity.published_revision == null && activity.status === 'draft';
@@ -97,6 +101,11 @@ export function campusValues(filter: string) {
 export function matchesCampus(value: string | undefined, filter: string) {
   const name = campusName(value), selected = campusName(filter);
   return name === selected || campusRules[name]?.includes?.includes(selected) === true;
+}
+
+export function weeklySlotText(slot: WeeklySlot) {
+  return '每周' + weekdays[slot.weekday - 1] + ' ' + slot.start_time + '–' +
+    (slot.end_day_offset ? '次日 ' : '') + slot.end_time;
 }
 
 export function serviceSlotText(start: string, end: string, shownDate?: string) {

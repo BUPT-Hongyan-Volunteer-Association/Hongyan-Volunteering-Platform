@@ -1,5 +1,6 @@
+import { publicActivityStatuses } from '@hongyan/contracts/activity';
 import { collectReads } from '../collect-reads.js';
-import { parseActivityFilters, publicActivityStatuses, publishedActivityFilter } from './filters.js';
+import { parseActivityFilters, publishedActivityFilter } from './filters.js';
 import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req } from '@nestjs/common';
 import { Database, readSnapshot } from '../database.js';
 import { envelope, invalid, invisible } from '../http.js';

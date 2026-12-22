@@ -16,7 +16,7 @@ import RecordWorkspace from './RecordWorkspace.vue';
 import HourCorrectionForm from './HourCorrectionForm.vue';
 import HourWarnings from './HourWarnings.vue';
 import { useReviewWarnings } from './hourDisplay';
-import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
+import { listSize, onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 
 const props = defineProps<{ admin?: boolean; profile?: Profile; writesPaused?: boolean; activityId?: string; accountId?: string }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -32,7 +32,7 @@ const labels: Record<HourCorrectionGroup['status'], string> = {
 };
 const { data: queue, error: listError, loading: listLoading, refresh: loadQueue, clear: clearQueue } = usePageRead(
   () => [activityId.value, page.value, mode.value], async (signal) => {
-    const query = { page: page.value, page_size: 15, status: mode.value };
+    const query = { page: page.value, page_size: listSize.review, status: mode.value };
     const options = { signal, query, throwOnError: true as const };
     return props.admin ? (await listHourCorrectionGroups(options)).data.data
       : (await listActivityHourCorrectionGroups({ ...options, path: { id: activityId.value! } })).data.data;

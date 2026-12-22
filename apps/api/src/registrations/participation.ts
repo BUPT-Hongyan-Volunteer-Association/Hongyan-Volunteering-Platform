@@ -1,6 +1,6 @@
 import { maxItems } from '@hongyan/contracts/fields';
 import type { Participation } from '@hongyan/contracts/types';
-import { publicActivityStatuses } from '../activities/filters.js';
+import { publicActivityStatuses } from '@hongyan/contracts/activity';
 import { activityViews } from '../activities/list.js';
 import type { Tx } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';

@@ -1,3 +1,4 @@
+import { maxLength } from '@hongyan/contracts/fields';
 import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Response } from 'express';
@@ -25,7 +26,7 @@ export class AccountController {
   ) {
     const username = body?.username,
       password = body?.password;
-    if (typeof username !== 'string' || !username || username.length > 64)
+    if (typeof username !== 'string' || !username || username.length > maxLength.login_request.username)
       invalid('username', '请填写有效账号');
     if (typeof password !== 'string' || !password) invalid('password', '请输入密码');
     const key = createHash('sha256')

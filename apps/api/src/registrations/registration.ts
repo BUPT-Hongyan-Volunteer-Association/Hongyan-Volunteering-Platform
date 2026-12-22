@@ -1,3 +1,4 @@
+import { answerFilters } from '@hongyan/contracts/fields';
 import { activeRegistrationStatuses, canChangeRegistration, lastServiceEnd, occurrences } from '@hongyan/contracts/activity';
 import { audit } from '../audit.js';
 import { acceptedRegistration, currentGatheringSource } from '../notices/receipts.js';
@@ -42,14 +43,14 @@ type RosterFilters = {
 };
 function answerConditions(value?: string): Prisma.RegistrationWhereInput[] {
   if (value === undefined) return [];
-  if (typeof value !== 'string' || value.length > 32000) invalid('answer_filters', '答案筛选格式无效');
+  if (typeof value !== 'string' || value.length > answerFilters.maxLength) invalid('answer_filters', '答案筛选格式无效');
   let conditions: unknown;
   try {
     conditions = JSON.parse(value);
   } catch {
     invalid('answer_filters', '答案筛选格式无效');
   }
-  if (!Array.isArray(conditions) || conditions.length > 100) invalid('answer_filters', '答案筛选格式无效');
+  if (!Array.isArray(conditions) || conditions.length > answerFilters.maxItems) invalid('answer_filters', '答案筛选格式无效');
   const entries: Prisma.QuestionnaireResponseWhereInput[] = conditions.map((c) => {
     if (
       !c ||

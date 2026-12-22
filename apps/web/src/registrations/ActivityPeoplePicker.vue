@@ -2,7 +2,7 @@
 import type { Participant, PeopleSelection } from './people-handoff';
 import { computed, ref } from 'vue';
 import { listActivityParticipants } from '@hongyan/contracts';
-import { usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, usePageRead } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
 const props = defineProps<{ activityId: string; carried?: PeopleSelection; purpose: 'notice' | 'incident' }>();
@@ -17,7 +17,7 @@ const selectionNotice = ref('');
 const { data: result, error, refresh } = usePageRead(query, async (signal) =>
   (await listActivityParticipants({
     path: { id: props.activityId },
-    query: { page: query.value.page, page_size: 8, q: query.value.q || undefined, purpose: props.purpose === 'incident' ? 'incident' : undefined },
+    query: { page: query.value.page, page_size: listSize.picker, q: query.value.q || undefined, purpose: props.purpose === 'incident' ? 'incident' : undefined },
     signal, cache: 'no-store', throwOnError: true,
   })).data.data, () => emit('denied'));
 defineExpose({ refresh });

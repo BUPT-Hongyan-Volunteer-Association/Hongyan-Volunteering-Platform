@@ -1,5 +1,5 @@
 import type { TimeUnit } from '@hongyan/contracts/calendar';
-import { campuses, campusName } from '@hongyan/contracts/activity';
+import { campuses, campusName, isPublicActivityStatus } from '@hongyan/contracts/activity';
 import type { TimelineActivityPage } from '@hongyan/contracts';
 import { statusLabels } from '../activityDisplay';
 
@@ -16,7 +16,7 @@ export function statusOptionsFor(managed: boolean): { value: string; label: stri
   return [
     { value: '', label: '所有状态' },
     ...Object.entries(statusLabels)
-      .filter(([key]) => managed || ['published', 'cancelled', 'completed'].includes(key))
+      .filter(([key]) => managed || isPublicActivityStatus(key))
       .map(([value, label]) => ({ value, label })),
   ];
 }

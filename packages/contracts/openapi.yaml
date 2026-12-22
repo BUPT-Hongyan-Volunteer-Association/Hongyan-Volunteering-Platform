@@ -1209,7 +1209,7 @@ paths:
       - name: username
         in: query
         required: true
-        schema: {type: string, minLength: 1, maxLength: 64}
+        schema: {type: string, minLength: 1, maxLength: &loginLength 64}
       responses:
         '200':
           description: 符合条件的负责人
@@ -1285,7 +1285,7 @@ paths:
       summary: 查询活动日程时间轴
       description: 按活动分页，page_size默认20最大100，total为活动数。按角色和统一筛选选活动，每项返回所选版本完整的北京时间服务起止日期，含首尾两日。from/to必填，窗口最多31日且from <
         to。按activity_code、activity_id稳定排序。public默认published，可显式查看曾公开的completed/cancelled。mine为本人已录取（含退出待处理）且有获批版本的活动，包含历史档案中本人的旧录取。public/mine仅获批版本，不返回管理字段。managed为有效角色且当前成员，all为授权后台，默认不按生命周期或审核状态过滤。managed/all默认working，依次选待审版本、可编辑草稿、获批版本，均不存在时回退最近终态快照且仅供查看。published只选获批版本，没有获批版本则不返回该活动。所有内容字段与服务起止日期取所选版本，revision_state和schedule_revision明确所选版本。review_status按当前工作版本筛选，has_pending_review及current_review_id独立于展示版本。is_ongoing始终按完整获批安排计算，取消活动不计计划重叠。列表与日程共用权限、筛选、窗口及排序语义，禁止前端仅筛当前页。color_index为活动ID标准小写UUID字符串的UTF-8字节FNV-1a
-        32位无符号散列模6。甘特图每项绘制一条服务日期，按可见窗口裁剪。无人员名单或异常。 managed在兼任后台时仍限本人有效管理的活动，与管理列表的显式scope相同。每页返回统一的state_evaluated_at，空页也返回此值。
+        32位无符号散列对日程色表长度取模。甘特图每项绘制一条服务日期，按可见窗口裁剪。无人员名单或异常。 managed在兼任后台时仍限本人有效管理的活动，与管理列表的显式scope相同。每页返回统一的state_evaluated_at，空页也返回此值。
       tags:
       - 日程
       x-requirement: FR07
@@ -1799,6 +1799,7 @@ paths:
         schema: {type: string, format: uuid}
       - name: answer_filters
         in: query
+        x-max-items: 100
         description: JSON 条件数组。每项传 question_id 和 option_id 或 answer_text，可附 questionnaire_version。所有条件须由同一份当前或历史答卷满足。
         schema: {type: string, maxLength: 32000}
       - $ref: '#/components/parameters/workspace_scope'
@@ -6542,7 +6543,7 @@ paths:
         schema:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: *loginLength
       - name: role
         in: query
         required: false
@@ -7364,7 +7365,7 @@ components:
           type: string
           description: 学生为十位数字学号，按文本传输并保留前导零，后台人员为独立账号。
           minLength: 1
-          maxLength: 64
+          maxLength: *loginLength
         password:
           type: string
           format: password
@@ -9174,7 +9175,7 @@ components:
         username:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: *loginLength
         display_name:
           type: string
           minLength: 1
@@ -11925,6 +11926,8 @@ x-naming-convention: snake_case for application-owned identifiers. Preserve Open
   library APIs and protocol values.
 x-auth-future-integration: 后续联系学校信息化部门对接统一身份认证。
 x-student-template:
+  optional_columns: [college]
+  identifier_input_limit: 100
   filename: 学生建档导入模板_v1.5.xlsx
   version: v1.5
   worksheet: 学生建档
@@ -11965,6 +11968,8 @@ x-error-codes:
   notice_not_found: 未找到当前活动的集合源通知。
   conflict: 请求与已有状态或幂等内容冲突。
 x-timeline-interaction:
+  colors: ['#3B82F6', '#10B981', '#8B5CF6', '#06B6D4', '#F97316', '#84CC16']
+  max_window_days: 31
   rendering: Vue与SVG绘制，数据来自后端。支持筛选、列表与甘特图切换、选择与详情联动，不支持拖拽改期、拉伸时长或时间条直接审批。
   selection: 桌面点击名称或时间条打开详情侧栏，手机打开详情页。每项活动占一行，按activity_id保留选中。切换与返回保留窗口、筛选、选中活动及浏览位置。
   review: 管理详情展示待审提示，进入审核页后读取冻结快照及差异，再通过或驳回。打开详情、进入审核及提交时分别重新检查状态与权限。

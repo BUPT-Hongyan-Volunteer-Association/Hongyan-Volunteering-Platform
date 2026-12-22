@@ -9,8 +9,12 @@ const output = 'src/generated';
 const bodies = new Map();
 const { schemas, parameters } = spec.components;
 const sources = { ...schemas };
+const query = {};
 for (const path of Object.values(spec.paths)) {
   for (const operation of Object.values(path)) {
+    for (const param of operation.parameters ?? []) {
+      if (param.in === 'query') (query[operation.operationId] ??= {})[param.name] = param;
+    }
     const content = operation.requestBody?.content;
     const upload = content?.['multipart/form-data']?.schema;
     if (upload) sources[operation.operationId] = upload;
@@ -43,6 +47,10 @@ function bounds(keyword) {
   return groups;
 }
 
+const timeline = spec['x-timeline-interaction'];
+if (timeline.colors.length !== schemas.timeline_activity.properties.color_index.maximum + 1)
+  throw new Error('日程色表应与 color_index 的取值范围一致');
+const answers = query.list_activity_registrations.answer_filters;
 const hours = spec['x-template'];
 const students = spec['x-student-template'];
 for (const template of [hours, students]) await access('templates/' + template.filename);
@@ -51,12 +59,14 @@ const fields = {
   pageSize: parameters.page_size.schema,
   searchLength: parameters.search.schema.maxLength,
   idempotency: parameters.idempotency.schema,
-  participantLimit: spec.paths['/organizer/activities/{id}/participants'].get.parameters
-    .find(p => p.name === 'student_ids')['x-max-items'],
+  participantLimit: query.list_activity_participants.student_ids['x-max-items'],
+  answerFilters: { maxLength: answers.schema.maxLength, maxItems: answers['x-max-items'] },
+  timelineColors: timeline.colors, windowDays: timeline.max_window_days,
   maxFileBytes: spec['x-max-upload-bytes'], maxImportRows: hours.capacity.max_data_rows,
   hourSheet: hours.worksheet, hourColumns: hours.columns, legacyColumns: hours.legacy_columns,
   hourIndex: Object.fromEntries(hours.field_mapping.map((key, i) => [key, i])),
-  studentSheet: students.worksheet,
+  studentSheet: students.worksheet, optionalStudentColumns: students.optional_columns,
+  identifierInputLimit: students.identifier_input_limit,
   studentLabels: Object.fromEntries(students.field_mapping.map((key, i) => [key, students.columns[i]])),
   campusDirectory: spec['x-campuses'],
 };

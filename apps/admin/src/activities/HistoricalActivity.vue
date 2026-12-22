@@ -56,7 +56,7 @@ async function submit() {
           <label>活动地点<input v-model="location" required :maxlength="maxLength.historical_activity_input.location"></label>
           <label>来源说明<textarea v-model="source" rows="3" required :maxlength="maxLength.historical_activity_input.source_description"></textarea></label>
           <div class="page-actions owner">
-            <label>主负责人登录账号<input v-model="username" :maxlength="maxLength.staff_account_input.username" autocomplete="off" @keydown.enter.prevent="lookup"></label>
+            <label>主负责人登录账号<input v-model="username" :maxlength="maxLength.login_request.username" autocomplete="off" @keydown.enter.prevent="lookup"></label>
             <button type="button" :disabled="looking || !username.trim()" @click="lookup">{{ looking ? '正在核对…' : '核对主负责人' }}</button>
           </div>
           <p v-if="owner" role="status">已核对主负责人　<strong>{{ owner.display_name }}</strong> · {{ owner.student_no || username }}</p>

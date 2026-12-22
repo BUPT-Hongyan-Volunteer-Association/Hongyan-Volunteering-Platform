@@ -1,3 +1,4 @@
+import { maxLength } from '@hongyan/contracts/fields';
 import { Body, Controller, Get, Header, Post, Query, Req } from '@nestjs/common';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
@@ -17,8 +18,8 @@ export class HistoricalActivityController {
   @Header('Cache-Control', 'no-store')
   async candidates(@Req() req: SessionRequest, @Query('username') username: string) {
     if (!staff(req.actor)) denied();
-    if (typeof username !== 'string' || !username.trim() || username.length > 64)
-      invalid('username', '请输入完整登录账号，最多 64 字');
+    if (typeof username !== 'string' || !username.trim() || username.length > maxLength.login_request.username)
+      invalid('username', '请输入完整登录账号，最多 ' + maxLength.login_request.username + ' 字');
     const account = await this.db.account.findFirst({
       where: { username: username.trim(), ...eligibleOrganizer(new Date()) },
       select: { id: true, display_name: true, student: { select: { student_no: true } } },

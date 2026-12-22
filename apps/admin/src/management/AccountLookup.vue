@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { localDateTime } from '@hongyan/contracts/calendar';
-import { studentNumber } from '@hongyan/contracts/fields';
+import { maxLength, studentNumber } from '@hongyan/contracts/fields';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant, type Student } from '@hongyan/contracts';
@@ -191,7 +191,7 @@ function saved(roles: AccountRoles, notice: string) {
       <label for="student-lookup">{{ technical ? '登录账号' : '学生学号' }}</label>
       <p id="lookup-hint">{{ technical ? '可输入后台登录账号或十位学号' : '按完整十位学号查找，同名学生以学号区分' }}</p>
       <div class="entry">
-        <input id="student-lookup" v-model="number" :inputmode="technical ? 'text' : 'numeric'" autocomplete="off"
+        <input id="student-lookup" v-model="number" :maxlength="technical ? maxLength.login_request.username : maxLength.student.student_no" :inputmode="technical ? 'text' : 'numeric'" autocomplete="off"
           aria-describedby="lookup-hint" :placeholder="technical ? '输入完整登录账号' : '输入十位学号'" @input="reset" />
         <button class="primary" :disabled="busy">{{ busy ? '正在查询…' : '查询账号' }}</button>
       </div>

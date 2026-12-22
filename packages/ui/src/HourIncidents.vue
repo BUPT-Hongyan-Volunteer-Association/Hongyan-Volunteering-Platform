@@ -14,11 +14,11 @@ import IncidentEvidencePublication from './IncidentEvidencePublication.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
 import { incidentKinds } from './hourDisplay';
-import { message, noAccess, onPageOverflow, usePageRead } from './usePageRead';
+import { listSize, message, noAccess, onPageOverflow, usePageRead } from './usePageRead';
 
 const props = defineProps<{ mode: 'self' | 'organizer' | 'admin'; activityId?: string; serviceDate?: string; history?: boolean; paused?: boolean }>();
 const emit = defineEmits<{ denied: []; edit: [row: Incident]; reviewed: [] }>();
-const router = useRouter(), route = useRoute(), page = ref(1), size = 15;
+const router = useRouter(), route = useRoute(), page = ref(1);
 const studentId = computed(() => typeof route.query.student_id === 'string' ? route.query.student_id : undefined);
 const incidentId = computed(() => props.mode !== 'organizer' && typeof route.query.incident_id === 'string' ? route.query.incident_id : undefined);
 const sourceBatch = computed(() => props.mode === 'self' && typeof route.query.source_batch_id === 'string' ? route.query.source_batch_id : undefined);
@@ -32,7 +32,7 @@ const status = computed(() => {
 });
 const { data, loading, error, refresh } = usePageRead(
   () => [props.mode, props.history, props.serviceDate, activityFilter.value, route.params.id, studentId.value, incidentId.value, sourceBatch.value, page.value, status.value], async (signal) => {
-    const query = { page: page.value, page_size: size };
+    const query = { page: page.value, page_size: listSize.review };
     const options = { query, signal, throwOnError: true as const };
     if (props.mode === 'self') return (await listMyIncidents({ ...options, query: { ...query, view: props.history ? 'activity' : 'violations', activity_id: activityFilter.value, incident_id: incidentId.value, source_batch_id: sourceBatch.value } })).data.data;
     if (props.mode === 'organizer') return (await listActivityIncidents({

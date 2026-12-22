@@ -45,5 +45,3 @@ export const revisionLabels = {
   withdrawn: '已撤回',
   cancelled: '已取消',
 };
-
-export const timelineColors = ['#3B82F6', '#10B981', '#8B5CF6', '#06B6D4', '#F97316', '#84CC16'];

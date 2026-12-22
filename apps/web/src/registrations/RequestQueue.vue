@@ -9,7 +9,7 @@ import {
 } from '@hongyan/contracts';
 import Pager from '@hongyan/ui/Pager.vue';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
-import { pageCount, message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, pageCount, message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 import { requestKinds, requestStates, type RequestKind } from './labels';
 
 const props = defineProps<{ registration: Registration; writesPaused?: boolean }>();
@@ -38,7 +38,7 @@ watch(formKind, () => { reason.value = ''; error.value = ''; });
 const { data: queue, loading, error: readError, refresh: reload, clear } = usePageRead(
   () => [historyKind.value, page.value, props.registration],
   async signal => (await (historyKind.value === 'exit' ? listMyExitRequests : listMyRestorationRequests)({
-    query: { activity_id: props.registration.activity_id, registration_id: props.registration.id, page: page.value, page_size: 10 },
+    query: { activity_id: props.registration.activity_id, registration_id: props.registration.id, page: page.value, page_size: listSize.summary },
     signal, throwOnError: true,
   })).data.data, () => emit('denied'),
 );

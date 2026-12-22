@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { localDateTime as date } from '@hongyan/contracts/calendar';
-import { registrationItemLabel, serviceDateText } from '@hongyan/contracts/activity';
+import { registrationItemLabel, serviceDateText, weeklySlotText } from '@hongyan/contracts/activity';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useListEntry } from '@hongyan/ui/onPageReturn';
@@ -49,9 +49,7 @@ const serviceTimes = computed(() => {
   const schedule = props.activity.schedule;
   if (schedule?.schedule_type === 'continuous') return [registrationItemLabel(schedule)];
   if (schedule?.schedule_type === 'custom') return schedule.slots.map(registrationItemLabel);
-  if (schedule?.schedule_type === 'weekly') return schedule.weekly_slots.map(slot =>
-    '每周' + '一二三四五六日'[slot.weekday - 1] + ' ' + slot.start_time + '–' +
-    (slot.end_day_offset ? '次日 ' : '') + slot.end_time);
+  if (schedule?.schedule_type === 'weekly') return schedule.weekly_slots.map(weeklySlotText);
   return [];
 });
 const conditions: [keyof Activity, string, IconName][] = [

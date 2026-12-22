@@ -1,5 +1,5 @@
 import { Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import { publicActivityStatuses } from '../activities/filters.js';
+import { isPublicActivityStatus } from '@hongyan/contracts/activity';
 import { activityPage } from '../activities/list.js';
 import { managedScope } from '../activities/read.js';
 import { validate } from '../validation.js';
@@ -33,7 +33,7 @@ export class HourAppealsController {
     const scope = appealActivityScope(studentId(req.actor));
     const { activity_id, status = activity_id ? undefined : 'published', q, page, page_size } = query;
     if (activity_id !== undefined && !isUuid(activity_id)) invalid('activity_id', '活动编号无效');
-    if (status !== undefined && status !== 'archived' && !publicActivityStatuses.includes(status)) invalid('status', '活动状态筛选值无效');
+    if (status !== undefined && status !== 'archived' && !isPublicActivityStatus(status)) invalid('status', '活动状态筛选值无效');
     checkSearch(q);
     const result = await activityPage(this.db, { ...scope, ...(status && { status }), ...(activity_id && { id: activity_id }) }, 'public', { q, page, page_size }, { range: undefined });
     return envelope({ ...result, items: result.items.map(({ id, title, activity_code }) => ({ id, title, activity_code })) });

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { dateWindow, localDateTime, validDate, validUnit, windowLabel } from '@hongyan/contracts/calendar';
 import { searchLength } from '@hongyan/contracts/fields';
-import { occurrences, serviceDates, serviceDateText, serviceSlotText } from '@hongyan/contracts/activity';
+import { campuses, occurrences, publicActivityStatuses, serviceDates, serviceDateText, serviceSlotText, weeklySlotText } from '@hongyan/contracts/activity';
 import { hasStudentAccess } from '../identity';
 const UiSelect = defineAsyncComponent(() => import('@hongyan/ui/UiSelect.vue'));
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
@@ -13,7 +13,7 @@ import {
   type Profile,
   type Registration,
 } from '@hongyan/contracts';
-import { activityPrimaryStatus, capacityUnit, phaseLabels, phaseOptions } from '@hongyan/ui/activityDisplay';
+import { activityPrimaryStatus, capacityUnit, phaseLabels, phaseOptions, statusLabels } from '@hongyan/ui/activityDisplay';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 const ActivityDetail = defineAsyncComponent(() => import('./ActivityDetail.vue'));
 const ServiceCalendar = defineAsyncComponent(() => import('@hongyan/ui/ServiceCalendar.vue'));
@@ -40,21 +40,13 @@ const range = computed(() =>
   selectedDay.value ? dateWindow(selectedDay.value, unit.value) : undefined,
 );
 const campus = computed(() => (typeof route.query.campus === 'string' ? route.query.campus : ''));
-const publicStatuses = [
-  { value: 'published', label: '已发布' },
-  { value: 'completed', label: '已结束' },
-  { value: 'cancelled', label: '已取消' },
-];
+const publicStatuses = publicActivityStatuses.map(value => ({ value, label: statusLabels[value] }));
 const phase = computed(() =>
   Object.hasOwn(phaseLabels, String(route.query.phase))
     ? (route.query.phase as keyof typeof phaseLabels)
     : undefined,
 );
-const status = computed(() =>
-  route.query.status === 'completed' || route.query.status === 'cancelled'
-    ? route.query.status
-    : 'published',
-);
+const status = computed(() => publicActivityStatuses.find(value => value === route.query.status) ?? 'published');
 const filtersSet = computed(() => campus.value || phase.value || selectedDay.value || route.query.ongoing || status.value !== 'published');
 const listQuery = computed(() => ({
   ...route.query,
@@ -106,8 +98,7 @@ function serviceSummary(row: Activity) {
     return { row, firstDay, time: serviceSlotText(schedule.starts_at, schedule.ends_at, dates ? undefined : firstDay) };
   if (schedule.schedule_type === 'weekly' && dates) {
     const slot = schedule.weekly_slots[0];
-    const rule = slot && '每周' + '一二三四五六日'[slot.weekday - 1] + ' ' + slot.start_time + '–' +
-      (slot.end_day_offset ? '次日 ' : '') + slot.end_time + (schedule.weekly_slots.length > 1 ? ' 等' : '');
+    const rule = slot && weeklySlotText(slot) + (schedule.weekly_slots.length > 1 ? ' 等' : '');
     return { row, firstDay, time: [dates, rule].filter(Boolean).join(' · ') };
   }
   const slots = schedule.schedule_type === 'custom' ? schedule.slots : Array.from(occurrences(schedule), s => s.slot);
@@ -220,11 +211,14 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
             <label
               >校区<input
                 type="text"
-                class="campus-filter"
+                class="campus-filter" list="campus-options"
                 placeholder="全部校区"
                 :value="campus"
                 @change="filter({ campus: inputValue($event).trim() || undefined })"
             /></label>
+            <datalist id="campus-options">
+              <option v-for="campusName in campuses" :key="campusName" :value="campusName" />
+            </datalist>
             <label
               >报名阶段<UiSelect
                 label="报名阶段"

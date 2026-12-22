@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { nextTick, onMounted, onUnmounted, provide, ref } from 'vue';
 import {
   ApiError,
@@ -220,6 +221,7 @@ onUnmounted(() => {
           <span class="input-with-icon"
             ><UiIcon name="User" /><input
               v-model="username"
+              :maxlength="maxLength.login_request.username"
               required
               :placeholder="admin ? '输入后台账号' : '输入学号或平台账号'"
               autocomplete="username"

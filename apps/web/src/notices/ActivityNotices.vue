@@ -11,7 +11,7 @@ import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ExportButton from '@hongyan/ui/ExportButton.vue';
-import { message, noAccess, onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, message, noAccess, onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ writesPaused?: boolean; canPublishGathering: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -86,7 +86,7 @@ const {
       id = item.value;
     const { data } = await listActivityNotices({
       path,
-      query: { page: page.value, page_size: 10 },
+      query: { page: page.value, page_size: listSize.summary },
       signal,
       throwOnError: true,
     });

@@ -1,4 +1,4 @@
-import { localDateTime } from '@hongyan/contracts/calendar';
+import { weekdays, localDateTime } from '@hongyan/contracts/calendar';
 import { registrationItemLabel } from '@hongyan/contracts/activity';
 import type { RegistrationItem } from '@hongyan/contracts';
 import type { IconName } from './UiIcon.vue';
@@ -116,7 +116,7 @@ export function fieldValue(key: string, value: unknown): string {
   if (part === 'type') return ({ single: '单选题', multiple: '多选题', text: '填空题' } as Record<string,string>)[String(value)] ?? String(value);
   if (part === 'group_qr_id') return '已上传二维码';
   if (part === 'capacity' || part === 'waitlist_capacity') return value + ' 人';
-  if (part === 'weekday') return '周' + '一二三四五六日'[Number(value) - 1];
+  if (part === 'weekday') return '周' + weekdays[Number(value) - 1];
   if (part === 'end_day_offset') return value ? '次日' : '当日';
   return String(value);
 }

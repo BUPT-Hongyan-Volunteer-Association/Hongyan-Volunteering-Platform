@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { dateWindow, localDate, localDateTime, shiftDate, units, validDate, validUnit, windowLabel } from '@hongyan/contracts/calendar';
-import { pageSize as paginationSize } from '@hongyan/contracts/fields';
+import { pageSize as paginationSize, timelineColors } from '@hongyan/contracts/fields';
 import { serviceDateText } from '@hongyan/contracts/activity';
 import UiSelect from '../UiSelect.vue';
 import { onPageReturn } from '../onPageReturn';
@@ -14,7 +14,7 @@ import {
 import StatusFilter from '../StatusFilter.vue';
 import SegmentedControl from '../SegmentedControl.vue';
 import UiIcon from '../UiIcon.vue';
-import { activityPrimaryStatus, phaseOptions, statusLabels, timelineColors } from '../activityDisplay';
+import { activityPrimaryStatus, phaseOptions, statusLabels } from '../activityDisplay';
 import { createScheduleRange, type LoadMode } from './scheduleRange';
 import {
   campusOptionsFor,

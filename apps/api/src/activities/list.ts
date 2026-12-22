@@ -1,3 +1,4 @@
+import { pageSize } from '@hongyan/contracts/fields';
 import type { ActivityWindow } from './filters.js';
 import type { Activity as View, ListManagedActivitiesData } from '@hongyan/contracts/types';
 import { Prisma } from '../generated/prisma/client.js';
@@ -111,7 +112,7 @@ export async function activityViews(
   const derived = byTime || (byVersion && !filtered);
   const items: View[] = [];
   let total = filtered?.total ?? (derived ? 0 : await tx.activity.count({ where }));
-  const take = derived ? 100 : page_size;
+  const take = derived ? pageSize.maximum : page_size;
   const content = revisionContent(management && !onTimelineActivity, projection, !!onTimelineActivity && q.scope === 'mine');
   const needWorking = scope === 'working' || (management && !!q.review_status);
   let cursor: string | undefined;

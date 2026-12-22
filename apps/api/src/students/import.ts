@@ -1,4 +1,5 @@
-import { classNumber, maxImportRows, maxLength, studentLabels as fieldLabels, studentNumber, studentSheet } from '@hongyan/contracts/fields';
+import { classNumber, identifierInputLimit, maxImportRows, maxLength, optionalStudentColumns,
+  studentLabels as fieldLabels, studentNumber, studentSheet } from '@hongyan/contracts/fields';
 import { BusinessError } from '../http.js';
 import { readXlsxSheet, type SheetCell, type SheetRow } from '../ooxml.js';
 
@@ -14,13 +15,7 @@ export interface FieldIssue {
 type ImportAction = 'create' | 'skip_identical' | 'error';
 
 /** 规范化字段只在通过本字段格式校验时保留。 */
-interface NormalizedValues {
-  student_no?: string;
-  name?: string;
-  grade?: string;
-  class_name?: string;
-  college?: string;
-}
+type NormalizedValues = Partial<Record<ImportField, string>>;
 
 export interface EvaluatedRow {
   row_number: number;
@@ -31,12 +26,7 @@ export interface EvaluatedRow {
   resulting_account_status?: 'active' | 'inactive';
 }
 
-interface ProfileValues {
-  name?: string | null;
-  grade?: string | null;
-  class_name?: string | null;
-  college?: string | null;
-}
+type ProfileValues = Partial<Record<Exclude<ImportField, 'student_no'>, string | null>>;
 
 /** 名单资料与已有档案是否完全一致；用于预览跳过判定与确认时复核。 */
 export function profileMatches(
@@ -44,7 +34,7 @@ export function profileMatches(
   existing: ProfileValues,
   rawValues: Record<string, string>,
 ) {
-  return importFields.every(field => field === 'student_no' || (field === 'college' && !Object.hasOwn(rawValues, field))
+  return importFields.every(field => field === 'student_no' || (optional.has(field) && !Object.hasOwn(rawValues, field))
     || (values[field] ?? '') === (existing[field] ?? ''));
 }
 
@@ -78,7 +68,8 @@ const rowsExceeded = '数据行超过 ' + maxImportRows.toLocaleString('en-US') 
 const importFieldByHeader = new Map<string, ImportField>(
   importFields.map(field => [fieldLabels[field], field]),
 );
-const requiredImportFields: ImportField[] = ['student_no', 'name', 'grade', 'class_name'];
+const optional = new Set<ImportField>(optionalStudentColumns);
+const requiredImportFields = importFields.filter(field => !optional.has(field));
 
 /** 学号前四位为入学年份；非 19xx/20xx 开头时不推断。 */
 function gradeFromStudentNo(student_no: string) {
@@ -102,8 +93,9 @@ const text = (cell: SheetCell, field: ImportField, errors: FieldIssue[]) => {
     return undefined;
   }
   const value = cell.text.trim();
-  const max = maxLength.student[field];
-  if (field !== 'student_no' && field !== 'class_name' && value.length > max) {
+  // 学号和班级先限制原始文本，再校验十位格式，保留历史错误分类。
+  const max = field === 'student_no' || field === 'class_name' ? identifierInputLimit : maxLength.student[field];
+  if (value.length > max) {
     errors.push({ field, code: 'too_long', message: fieldLabels[field] + '超过长度限制' });
     return undefined;
   }
@@ -138,33 +130,20 @@ function parseRow(row: SheetRow, columns: Map<ImportField, number>): ParsedRow {
     const cell = column === undefined ? undefined : cells.get(column);
     // 保留列存在但单元格留空的情况，便于和省略学院列的旧模板区分。
     if (column !== undefined) raw_values[field] = cell?.text ?? '';
+    if (!cell) {
+      if (field === 'student_no' || field === 'name')
+        errors.push({ field, code: 'required', message: '请填写' + fieldLabels[field] });
+      continue;
+    }
+    const value = text(cell, field, errors);
+    if (value === undefined) continue;
     if (field === 'student_no') {
-      if (!cell) {
-        errors.push({ field, code: 'required', message: '请填写学号' });
-        continue;
-      }
-      const value = text(cell, field, errors);
-      if (value === undefined) continue;
       if (!studentNumber.test(value))
         errors.push({ field, code: 'format', message: '学号须为十位数字，按文本保存并保留前导零' });
       else values.student_no = value;
       continue;
     }
-    if (field === 'name') {
-      if (!cell) {
-        errors.push({ field, code: 'required', message: '请填写姓名' });
-        continue;
-      }
-      const value = text(cell, field, errors);
-      if (value === undefined) continue;
-      signature.name = value;
-      if (!value) errors.push({ field, code: 'required', message: '请填写姓名' });
-      else values.name = value;
-      continue;
-    }
-    if (!cell) continue;
-    const value = text(cell, field, errors);
-    if (value === undefined) continue;
+    if (field === 'name' && !value) errors.push({ field, code: 'required', message: '请填写姓名' });
     if (field === 'grade') {
       const grade = /^(\d{4})(?:级)?$/.exec(value)?.[1];
       if (value && !grade) {

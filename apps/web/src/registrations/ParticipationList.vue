@@ -10,7 +10,7 @@ import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { onListReturn } from '@hongyan/ui/onPageReturn';
-import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import PendingNotices from '../notices/PendingNotices.vue';
 import { denyInbox, onInboxEvents } from '../notices/inbox';
 import { decisionLabel, nextStep, registrationSummary } from './labels';
@@ -45,7 +45,7 @@ function filter(value: string) {
 const { data, error, loading, refresh, clear } = usePageRead(
   () => JSON.stringify([page.value, status.value, keyword.value, activityId.value]),
   async signal => (await listMyParticipations({
-    query: { activity_id: activityId.value, page: page.value, page_size: 10, status: status.value || undefined, q: keyword.value || undefined },
+    query: { activity_id: activityId.value, page: page.value, page_size: listSize.summary, status: status.value || undefined, q: keyword.value || undefined },
     signal, throwOnError: true,
   })).data.data, denyInbox,
 );

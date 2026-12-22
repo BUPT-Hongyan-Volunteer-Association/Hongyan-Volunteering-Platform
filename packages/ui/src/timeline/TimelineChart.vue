@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { dayMs as day, localDate, type TimeUnit } from '@hongyan/contracts/calendar';
+import { dayMs, localDate, weekdays, weekOffset, type TimeUnit } from '@hongyan/contracts/calendar';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { TimelineActivity } from '@hongyan/contracts';
 import { serviceDateText, serviceWindow } from '@hongyan/contracts/activity';
-import { timelineColors } from '../activityDisplay';
+import { timelineColors } from '@hongyan/contracts/fields';
 
 const props = defineProps<{
   rows: TimelineActivity[];
@@ -17,12 +17,12 @@ const emit = defineEmits<{ choose: [row: TimelineActivity, event: Event] }>();
 const scroller = ref<HTMLDivElement>();
 const available = ref(0);
 const nameWidth = computed(() => available.value && available.value < 560 ? 106 : 148);
-const columns = computed(() => (props.end - props.start) / day);
+const columns = computed(() => (props.end - props.start) / dayMs);
 const width = computed(() => Math.max(columns.value * (props.unit === 'month' ? 44 : 56), available.value - nameWidth.value - 2));
 const ticks = computed(() => Array.from({ length: columns.value }, (_, i) => {
-  const at = props.start + i * day;
+  const at = props.start + i * dayMs;
   const date = new Date(localDate(at));
-  const label = props.unit === 'week' ? '周' + '日一二三四五六'[date.getUTCDay()] + ' ' + date.getUTCDate()
+  const label = props.unit === 'week' ? '周' + weekdays[weekOffset(date)] + ' ' + date.getUTCDate()
     : String(date.getUTCDate());
   return { at, label, x: i * width.value / columns.value };
 }));
@@ -39,7 +39,7 @@ const selectedCol = computed(() => {
   return bar ? Math.floor(bar.left / width.value * columns.value) : -1;
 });
 const nowX = computed(() => props.now !== undefined && props.now >= props.start && props.now < props.end
-  ? (Math.floor((props.now - props.start) / day) + 0.5) * width.value / columns.value : undefined);
+  ? (Math.floor((props.now - props.start) / dayMs) + 0.5) * width.value / columns.value : undefined);
 function positionWindow() {
   if (!scroller.value) return;
   const left = bars.value.find(b => b.row.activity_id === props.selected)?.left ?? Math.min(...bars.value.map(b => b.left));
