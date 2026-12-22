@@ -5,7 +5,7 @@ import { demoActivities } from '../scripts/demo-scenarios.mjs';
 import { createScheduleDataset, seedActivities } from './timeline-fixture.mjs';
 import { seedStudents } from './prepare-test-database.mjs';
 import {
-  withPages, login, lostTeamMessage, loginFailureMessage, link, button, accountSecurity, visible, chooseDate, pickOption, signIn, fits, focusPage, holdResponse, requestsMatching, settleRender,
+  withPages, login, lostTeamMessage, loginFailureMessage, link, button, accountSecurity, visible, chooseDate, pickOption, signIn, fits, focusPage, holdResponse, loseWriteResponse, requestsMatching, settleRender,
 } from './page-environment.mjs';
 
 test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_000 }, async t => {
@@ -141,13 +141,8 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       try {
         await prepare(stale, '兼任审核员');
         await prepare(owner, '同学丙');
-        let firstKey;
-        await owner.route('**' + endpoint, async route => {
-          firstKey = await route.request().headerValue('idempotency-key');
-          assert.equal((await route.fetch()).status(), 200);
-          await route.abort('failed');
-        }, { times: 1 });
-        await button(owner, '确认交接').click();
+        const { request } = await loseWriteResponse(owner, endpoint, 200, () => button(owner, '确认交接').click());
+        const firstKey = await request.headerValue('idempotency-key');
         await visible(owner.getByRole('alert').filter({ hasText: '交接结果未确认' }));
         const replay = owner.waitForResponse(response => response.url().endsWith(endpoint));
         await button(owner, '重试交接').click();

@@ -99,7 +99,7 @@ pnpm --filter @hongyan/api test:pages
 
 `pnpm typecheck:frontend` 统一核对两个前端、共享组件、Vite 配置和契约。页面 CI 用这条命令配合 `pnpm test:pages`，API 只编译一次。PR 的「基础检查」汇总数据库和页面两个作业的结果。[测试命令](apps/api/package.json) · [CI 配置](.github/workflows/pr-ci.yml)
 
-跨浏览器复查可在页面测试命令前指定 `HY_BROWSER=chromium`、`HY_BROWSER=firefox` 或 `HY_BROWSER=webkit`，每次使用一个已安装的引擎。上传重试用例由浏览器原生发送工作簿，收到首次受理响应后再模拟页面丢失结果。
+自动化回归和本机体验默认依次尝试 Chromium、Edge、Chrome。可设置 `HY_BROWSER=chrome`、`HY_BROWSER=msedge` 或 `HY_BROWSER=chromium` 固定浏览器。Safari 通过 HTTPS 手动检查，单独记录设备、版本与结果。
 
 核对[会话与权限](apps/api/src/auth/session.guard.ts)时，先让一个窗口退出，再为同一账号授予新角色。旧会话及其在途请求不能使用后授的角色。只读请求可在同一处理入口合并查询，按每个会话分别匹配身份。写请求单独校验 CSRF，业务事务在获锁后再次核对原会话与角色。[会话交错回归](apps/api/test/account-lifecycle.test.mjs)
 

@@ -77,25 +77,19 @@ export async function login(page, username, password, initialPassword) {
   await visible(button(page, '退出登录'));
 }
 
-// WebKit 的 route.fetch() 会丢失 multipart 文件内容。让浏览器原样上传，只丢弃首次受理响应。
-export async function loseUploadResponse(page, path, upload) {
-  await page.evaluate(path => {
-    const original = window.fetch;
-    window.fetch = async (...args) => {
-      const response = await original(...args);
-      if (new URL(response.url).pathname === path) {
-        window.fetch = original;
-        if (response.status === 202) throw new TypeError('上传响应丢失');
-      }
-      return response;
-    };
-  }, path);
-  const [response] = await Promise.all([
-    page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === path),
-    upload(),
+// 让真实写请求完成，再丢弃首个响应。调用方分别核对重试键和业务结果。
+export async function loseWriteResponse(page, path, status, submit) {
+  let response;
+  await page.route('**' + path, async route => {
+    response = await route.fetch();
+    await route.abort('failed');
+  }, { times: 1 });
+  const [request] = await Promise.all([
+    page.waitForEvent('requestfailed', r => r.method() === 'POST' && r.url().endsWith(path)),
+    submit(),
   ]);
-  assert.equal(response.status(), 202);
-  return response.request();
+  assert.equal(response.status(), status);
+  return { request, response };
 }
 
 // Hold one real API response until the newer route has finished rendering.
@@ -158,7 +152,6 @@ export async function withPages(t, run, roles = ['student', 'owner', 'joined', '
   resources.defer(() => api.close());
   await api.listen(0, '127.0.0.1');
   const apiOrigin = await api.getUrl();
-  // All engines receive Secure session cookies over HTTPS, including on loopback.
   const servers = [];
   for (const app of ['web', 'admin']) {
     const server = await previewSite(app, apiOrigin);

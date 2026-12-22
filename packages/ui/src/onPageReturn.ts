@@ -1,5 +1,11 @@
-import { onMounted, onScopeDispose, shallowRef, watch, type WatchSource } from 'vue';
+import { nextTick, type Ref, onMounted, onScopeDispose, shallowRef, watch, type WatchSource } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, type RouteLocationNormalized } from 'vue-router';
+
+// 弹窗关闭后，等待触发按钮重新参与布局再还原焦点。
+export async function restoreFocus(opener: Ref<HTMLElement | undefined>) {
+  await nextTick();
+  if (opener.value?.getClientRects().length) opener.value.focus();
+}
 
 type ListOrigin = { returnFocus: string; returnTop: number; returnLeft?: number };
 

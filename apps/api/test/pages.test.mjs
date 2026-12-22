@@ -7,10 +7,7 @@ import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { createScheduleDataset, seedActivities } from './timeline-fixture.mjs';
 
 import { seedStudents } from './prepare-test-database.mjs';
-import { withPages, lostTeamMessage, link, button, visible, chooseDate, pickOption, focusPage, holdResponse, requestsMatching, settleRender, capture, fits } from './page-environment.mjs';
-
-// Firefox 分别换算边界和尺寸时，相同位置可能相差十万分之几 CSS 像素。
-const layoutPrecision = 0.001;
+import { withPages, lostTeamMessage, link, button, visible, chooseDate, pickOption, focusPage, holdResponse, loseWriteResponse, requestsMatching, settleRender, capture, fits } from './page-environment.mjs';
 
 test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 }, async t => {
   await withPages(t, async ({ password, web, admin, api, student, owner, joined, helper, teacher, db, first, firstDate }) => {
@@ -197,7 +194,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           }
         }
         await link(owner, demoActivities.open.title).click();
-        const workspace = owner.locator('nav[aria-label="活动工作区"]');
+        const workspace = owner.getByRole('navigation', { name: '活动工作区' });
         await visible(link(workspace, '团队与交接'));
         assert.deepEqual(await workspace.getByRole('link').allTextContents(),
           ['活动设置', '报名管理', '通知与现场', '时长管理', '团队与交接', '编辑与送审']);
@@ -222,7 +219,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           assert.equal(await workspace.locator('a[aria-current="page"]').count(), 1);
           if (tab === '通知与回执') {
             const box = await heading.boundingBox(), entry = await link(group, tab).boundingBox();
-            assert.ok(box && entry && entry.y + layoutPrecision >= box.y + box.height);
+            assert.ok(box && entry && entry.y >= box.y + box.height);
             await visible(owner.getByText(/本活动还没有发出过通知/));
             await fits(owner);
             continue;
@@ -481,7 +478,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await capture(helper, 'notice-summary');
       const readingWidth = (await inbox.boundingBox()).width;
       await helper.setViewportSize({ width: 1920, height: 1080 });
-      assert.ok(Math.abs((await inbox.boundingBox()).width - readingWidth) < layoutPrecision);
+      assert.equal((await inbox.boundingBox()).width, readingWidth);
       await fits(helper);
       await link(helper, '未读 1').click();
       const search = helper.getByRole('searchbox', { name: '搜索通知' });
@@ -881,14 +878,9 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       } finally {
         await db.registration.update({ where: { id: stale.id }, data: { status: stale.status } });
       }
-      // 服务端已发布，浏览器丢失首次响应。原表单重试应回到同一条通知。
-      let publishedId;
-      await owner.route('**/organizer/activities/' + first.id + '/notices', async route => {
-        const response = await route.fetch();
-        publishedId = (await response.json()).data.id;
-        await route.abort('failed');
-      }, { times: 1 });
-      await button(owner, '发布').click();
+      const { response } = await loseWriteResponse(owner, '/organizer/activities/' + first.id + '/notices', 201,
+        () => button(owner, '发布').click());
+      const publishedId = (await response.json()).data.id;
       await visible(owner.locator('.publish-form [role=alert]'));
       await button(owner, '发布').click();
       await visible(owner.getByText('接收 2 人 · 待跟进 2 人'));
@@ -1023,7 +1015,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await focusPage(owner);
       await verified;
       assert.equal(await title.inputValue(), '尚未保存的标题');
-      // Fail the revalidation request even in engines that keep loopback reachable offline.
+      // 只中断成员复核请求，保留正在编辑的表单。
       const membership = '**/organizer/activities/' + first.id + '/members';
       await owner.route(membership, (route) => route.abort('internetdisconnected'));
       try {
@@ -1768,15 +1760,9 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await owner.getByLabel('情况说明').fill(facts);
       await fits(owner);
       const endpoint = '/api/v1/organizer/activities/' + first.id + '/incidents';
-      let id, key;
-      await owner.route('**' + endpoint, async route => {
-        const response = await route.fetch();
-        assert.equal(response.status(), 201);
-        id = (await response.json()).data[0].id;
-        key = route.request().headers()['idempotency-key'];
-        await route.abort('failed');
-      }, { times: 1 });
-      await button(owner, '提交登记').click();
+      const lost = await loseWriteResponse(owner, endpoint, 201, () => button(owner, '提交登记').click());
+      const id = (await lost.response.json()).data[0].id;
+      const key = lost.request.headers()['idempotency-key'];
       await visible(owner.getByRole('alert'));
       const done = owner.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith(endpoint));
       await button(owner, '提交登记').click();

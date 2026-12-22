@@ -73,7 +73,6 @@ function render(message = '') {
 
 async function maximizeWindow(tab) {
   const context = tab.context();
-  if (context.browser().browserType().name() !== 'chromium') return;
   const session = await context.newCDPSession(tab);
   try {
     const { windowId } = await session.send('Browser.getWindowForTarget');
@@ -98,8 +97,6 @@ async function enter(id, account) {
   const browser = await launching;
   const site = account.admin ? admin : web;
   const https = site.url.protocol === 'https:';
-  if (!https && browser.browserType().name() === 'webkit')
-    throw new EntryError('WebKit 登录需要 HTTPS。请按 README 在 HTTPS 模式下启动两个前端和体验入口');
   const context = await browser.newContext({ viewport: null, ignoreHTTPSErrors: https });
   const base = site.url.origin + apiPath;
   try {

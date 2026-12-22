@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { seedStudents } from './prepare-test-database.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { chooseDate, fits, pickOption, holdResponse, loseUploadResponse, settleRender } from './page-environment.mjs';
+import { chooseDate, fits, pickOption, holdResponse, loseWriteResponse, settleRender } from './page-environment.mjs';
 import { prepareHourPreviewFixture } from './hour-preview-fixture.mjs';
 
 export async function checkHourPages({ owner: page, web, db, first }) {
@@ -96,7 +96,7 @@ export async function checkHourPages({ owner: page, web, db, first }) {
   await db.$executeRaw`ALTER TABLE hour_record RENAME TO test_only_unavailable_hour_record`;
   try {
     // The upload commits, but the organizer loses the response and reopens the form.
-    await loseUploadResponse(page, '/api/v1/organizer/activities/' + fixture.activityId + '/hour-imports',
+    await loseWriteResponse(page, '/api/v1/organizer/activities/' + fixture.activityId + '/hour-imports', 202,
       () => upload('修正时长表.xlsx', fixture.fixed));
     await page.locator('.hour-form [role="alert"]').waitFor();
     await button('收起上传表单').click();

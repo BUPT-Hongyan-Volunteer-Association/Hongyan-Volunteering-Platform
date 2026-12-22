@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { maxLength } from '@hongyan/contracts/fields';
-import { computed, nextTick, ref } from 'vue';
+import { computed, ref } from 'vue';
 import {
   ApiError, createCommand, isCsrfMismatch, resetPassword, setAccountStatus, updateStudent,
   type AccountStatusPatch, type AccountSummary, type Student,
 } from '@hongyan/contracts';
+import { restoreFocus } from '@hongyan/ui/onPageReturn';
 import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import { noAccess } from '@hongyan/ui/usePageRead';
 
@@ -37,12 +38,10 @@ function open() {
   reason.value = error.value = '';
   editing.value = true;
 }
-async function discard() {
+function discard() {
   editing.value = verified.value = false;
   temporaryPassword.value = reason.value = '';
-  await nextTick();
-  // WebKit 关闭确认框后需要先确认新挂载的按钮已参与布局。
-  if (opener.value?.getClientRects().length) opener.value.focus();
+  void restoreFocus(opener);
 }
 
 async function saveCredential(account: AccountSummary) {

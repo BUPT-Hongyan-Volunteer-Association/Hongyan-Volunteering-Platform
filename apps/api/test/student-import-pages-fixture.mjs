@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { button, fits, holdResponse, link, loseUploadResponse, pickOption, settleRender } from './page-environment.mjs';
+import { button, fits, holdResponse, link, loseWriteResponse, pickOption, settleRender } from './page-environment.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
 
 const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -56,7 +56,7 @@ export async function checkStudentImportPages({ teacher: page, admin, db }) {
   page.on('request', countRows);
   await page.route(pollRoute, holdValidation);
   const uploadPath = '/api/v1/admin/student-imports';
-  const first = await loseUploadResponse(page, uploadPath, () => upload({
+  const { request: first } = await loseWriteResponse(page, uploadPath, 202, () => upload({
     name: '含错误名单.xlsx',
     buffer: invalid,
     mimeType,

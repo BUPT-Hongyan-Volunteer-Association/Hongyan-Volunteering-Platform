@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { button, chooseDate, fits, focusPage, holdResponse, link, openOptions, pickOption, settleRender, shiftDay, visible, withPages } from './page-environment.mjs';
+import { button, chooseDate, fits, focusPage, holdResponse, loseWriteResponse, link, openOptions, pickOption, settleRender, shiftDay, visible, withPages } from './page-environment.mjs';
 
 test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_000 }, async t => {
   await withPages(t, async ({ db, owner, student, helper, joined, teacher, admin, web, first }) => {
@@ -418,11 +418,7 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       const writes = [];
       const collect = req => { if (req.method() === 'POST' && req.url().endsWith(path + '/registrations')) writes.push(req); };
       student.on('request', collect);
-      await student.route('**' + path + '/registrations', async route => {
-        assert.equal((await route.fetch()).status(), 201);
-        await route.abort('failed');
-      }, { times: 1 });
-      await button(student, '申请报名').click();
+      await loseWriteResponse(student, path + '/registrations', 201, () => button(student, '申请报名').click());
       await visible(student.getByText('报名结果未确认，请用原请求重试'));
       await student.route('**' + path, route => route.abort('failed'), { times: 1 });
       await button(student, '重试原报名').click();

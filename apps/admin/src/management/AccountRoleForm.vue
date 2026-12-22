@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { beijingInput, offset } from '@hongyan/contracts/calendar';
 import { maxLength } from '@hongyan/contracts/fields';
+import { restoreFocus } from '@hongyan/ui/onPageReturn';
 import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
-import { computed, nextTick, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { ApiError, isCsrfMismatch, createCommand, setAccountRoles, type AccountRoles, type AccountSummary, type RoleReplacement } from '@hongyan/contracts';
 
 const props = defineProps<{ account: AccountSummary; now: number; role: 'organizer' | 'reviewer' | 'tech_admin' }>();
@@ -35,12 +36,10 @@ function open(action: 'grant' | 'remove') {
   reason.value = '';
   error.value = '';
 }
-async function discard() {
+function discard() {
   const opener = editing.value === 'remove' ? removeButton : grantButton;
   editing.value = undefined;
-  await nextTick();
-  // WebKit 关闭确认框后需要先确认新挂载的按钮已参与布局。
-  if (opener.value?.getClientRects().length) opener.value.focus();
+  void restoreFocus(opener);
 }
 
 async function submit() {
