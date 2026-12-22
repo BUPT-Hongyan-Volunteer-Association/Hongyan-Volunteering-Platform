@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { localServices } from '../scripts/local.ts';
 import { accountArea, readAccounts } from '../scripts/demo-accounts.mjs';
 
 test('已有体验配置只补缺失管理员，重启保留手动凭证', () => {
@@ -34,4 +35,17 @@ test('已有体验配置只补缺失管理员，重启保留手动凭证', () =>
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
+});
+
+test('开发和试用共用端口覆盖，体验凭证只发往本机', () => {
+  const env = { HY_LOCAL_HOST: '::1', PORT: '6100', HY_WEB_PORT: '6101', HY_ADMIN_PORT: '6102', DEMO_LAUNCHER_PORT: '6103' };
+  for (const trial of [false, true]) {
+    const { api, web, admin, demo } = localServices(trial, env);
+    assert.equal(api.url.origin, 'http://[::1]:6100');
+    assert.equal(web.url.origin, (trial ? 'https' : 'http') + '://[::1]:6101');
+    assert.equal(admin.url.port, '6102');
+    assert.equal(demo.url.origin, 'http://[::1]:6103');
+  }
+  assert.throws(() => localServices(false, { HY_LOCAL_HOST: '0.0.0.0' }), /回环/);
+  assert.throws(() => localServices(true, { PORT: '65536' }), /端口/);
 });

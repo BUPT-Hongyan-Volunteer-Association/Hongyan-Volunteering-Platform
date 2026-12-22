@@ -104,8 +104,17 @@ test('空库仅初始化一次，独立测试库明确装载并停服重置', as
     await assert.rejects(trial('reset', name + '_other'), /标记/);
     await assert.rejects(trial('reset'), /断开其他数据库连接/);
     assert.equal(await db.httpSession.count(), 1);
+
+    // 即使有其他表引用平台账号，也不能级联清空其他表。
+    await db.$executeRaw`CREATE TABLE outside_platform (owner_id uuid CONSTRAINT keep_owner REFERENCES account)`;
+    await db.$executeRaw`INSERT INTO outside_platform VALUES (${admin.id}::uuid)`;
+    await db.$disconnect();
+    await assert.rejects(trial('reset'), /0A000|outside_platform/);
+    assert.equal(await db.httpSession.count(), 1);
+    await db.$executeRaw`ALTER TABLE outside_platform DROP CONSTRAINT keep_owner`;
     await db.$disconnect();
     await trial('reset');
+    assert.deepEqual(await db.$queryRaw`SELECT owner_id FROM outside_platform`, [{ owner_id: admin.id }]);
     for (const table of [db.account, db.httpSession, db.auditEvent, db.activity, db.noticeReceipt,
       db.notificationEvent, db.exportJob, db.hourImportFile, db.hourRecord]) assert.equal(await table.count(), 0);
     assert.deepEqual(await db.$queryRaw`SELECT nextval('activity_code_seq') AS n`, [{ n: 10001n }]);
