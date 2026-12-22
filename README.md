@@ -45,13 +45,15 @@ pnpm db:init-admin trial.root 测试管理员 < /path/to/private-input
 
 1. 每轮单独建库，例如 `hy_trial_r01`。由库所有者执行 `COMMENT ON DATABASE hy_trial_r01 IS 'hongyan:trial';`。核对连接指向该库，按上文迁移、构建并初始化首位技术管理员，账号须与下列测试账号错开。
 2. 仅在需要模拟数据时执行 `pnpm trial:load hy_trial_r01`。命令要求库中只有初始化的管理员且尚无活动。它会创建测试学生 `9900000001`、三名有负责人资格的学生 `9900000002` 至 `9900000004`、审核员 `trial.teacher` 和兼任负责人的审核员 `trial.dual`。账号均待发放，由技术管理员逐人签发临时凭证。只用合成资料，一人一号。
-3. 执行 `pnpm trial:start hy_trial_r01`。同一进程运行编译后的 API 和两个 HTTPS 预览入口。前台 `https://127.0.0.1:4173`、后台 `https://127.0.0.1:4174` 均通过同源 `/api/v1` 转发到 `127.0.0.1:3100`，支持深链接刷新、名单实时更新和文件上传。可用 `HY_WEB_PORT`、`HY_ADMIN_PORT`、`PORT` 分别调整。使用自签证书，仅供本机演练。不同身份用独立浏览器配置文件，端口不能隔离 Cookie。
+3. 执行 `pnpm trial:start hy_trial_r01`。同一进程运行编译后的 API 和两个 HTTPS 预览入口。前台 `https://127.0.0.1:4173`、后台 `https://127.0.0.1:4174` 均通过同源 `/api/v1` 转发到 `127.0.0.1:3100`，支持深链接刷新、名单实时更新和文件上传。使用自签证书，仅供本机演练。不同身份用独立浏览器配置文件，端口不能隔离 Cookie。
 4. 读书角活动用于整项报名与回执。开放日使用两个相邻时段的岗位，审核通过即可多岗报名。巡查已有两名录取者，仅一人列入时长表，可核对另一人，在后台重试一条失败的时长通知并检查学生收件箱。通知只写站内，导出文件名以“【测试】”开头。
 5. **重置会清空本轮全部业务数据，包括管理员、审计、会话、作业、附件和导出文件。** 先保留所需证据和备份，停止服务并断开其他连接，再执行 `pnpm trial:reset hy_trial_r01`。命令核对实际库名、库标记和本轮装载记录，保留迁移并复位活动编号序列。重开时重新初始化、装载并逐人签发新凭证。
 
 ### 本地开发与体验
 
 在三个终端分别运行 `pnpm dev:api`（127.0.0.1:3000）、`pnpm dev:web`（localhost:5173）和 `pnpm dev:admin`（localhost:5174）。默认使用 HTTP，Safari 手动登录时为两个前端设置 `HY_LOCAL_HTTPS=1` 并使用 HTTPS。
+
+开发、体验和独立试用共用[本机地址设置](apps/api/scripts/local.ts)。在各启动终端导出相同的 `PORT`（API）、`HY_WEB_PORT`（前台）、`HY_ADMIN_PORT`（后台）和 `DEMO_LAUNCHER_PORT`（体验入口）即可覆盖各自的默认端口。只需设置要改的项目。`HY_LOCAL_HOST` 可将本轮服务统一绑定到 `localhost`、`127.0.0.1` 或 `::1`。一键启动可在 `.local/env.sh` 中导出相同设置。数据库连接和体验凭证仍分别配置，独立试用始终使用 HTTPS 前后台。
 
 本机体验库在 `apps/api/.env` 中用 `HY_DEMO_DATABASE` 指定准确库名。首次体验时分别设置 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，两者均至少 12 个字符且互不相同，运行 `pnpm --filter @hongyan/api db:seed`。学生 `0000000001`、负责人 `0000000002` 首登使用学号后六位，审核员 `demo.teacher` 和技术管理员 `demo.admin` 使用各自的密码。已有体验账号可用 `pnpm --filter @hongyan/api db:seed --existing-accounts` 补齐场景，保留原凭证、活动日期和办理进度。
 

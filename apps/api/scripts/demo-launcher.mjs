@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { apiPath, localServices } from './local.ts';
 import { launchBrowser } from './browser.mjs';
 import { accountArea, readAccounts } from './demo-accounts.mjs';
 
+const { web, admin, demo } = localServices();
 const accounts = readAccounts(new URL('../../../.local/', import.meta.url), process.env);
-const port = Number(process.env.DEMO_LAUNCHER_PORT || 5180);
-const origin = 'http://127.0.0.1:' + port;
+const { origin, host } = demo.url;
 const escapeHtml = (value) =>
   String(value).replace(
     /[&<>"']/g,
@@ -95,17 +96,21 @@ async function enter(id, account) {
       throw error;
     });
   const browser = await launching;
-  const https = process.env.HY_LOCAL_HTTPS === '1';
+  const site = account.admin ? admin : web;
+  const https = site.url.protocol === 'https:';
   if (!https && browser.browserType().name() === 'webkit')
     throw new EntryError('WebKit 登录需要 HTTPS。请按 README 在 HTTPS 模式下启动两个前端和体验入口');
   const context = await browser.newContext({ viewport: null, ignoreHTTPSErrors: https });
-  const base = (https ? 'https' : 'http') + '://localhost:' + (account.admin ? 5174 : 5173);
+  const base = site.url.origin + apiPath;
   try {
     const client = context.request;
-    const csrf = async () =>
-      (await (await client.get(base + '/api/v1/auth/csrf')).json()).data.csrf_token;
+    const csrf = async () => {
+      const { data } = await (await client.get(base + '/auth/csrf')).json();
+      if (data.test_environment) throw new EntryError('独立试用需手动登录，不能使用本机体验凭证');
+      return data.csrf_token;
+    };
     const post = async (path, data) =>
-      client.post(base + '/api/v1/auth/' + path, {
+      client.post(base + '/auth/' + path, {
         headers: { 'X-CSRF-Token': await csrf() },
         data,
       });
@@ -123,12 +128,12 @@ async function enter(id, account) {
       });
       if (!result.ok()) throw new EntryError('首次改密未完成');
     }
-    const profile = await client.get(base + '/api/v1/me');
+    const profile = await client.get(base + '/me');
     if (!profile.ok() || (await profile.json()).data.username !== id)
       throw new EntryError('身份验证失败');
     const tab = await context.newPage();
     const organizer = accountArea(id, account) === 'organizer';
-    await tab.goto(organizer ? base + '/managed' : base);
+    await tab.goto(organizer ? site.url.origin + '/managed' : site.url.href);
     if (organizer) await tab.getByRole('heading', { name: '我的管理活动', exact: true }).waitFor();
     await tab.getByRole('button', { name: '退出登录' }).waitFor();
     tab.on('close', () => context.close().catch(() => {}));
@@ -141,10 +146,10 @@ async function enter(id, account) {
     throw e;
   }
 }
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Frame-Options', 'DENY');
-  if (req.headers.host !== '127.0.0.1:' + port || req.url !== '/') {
+  if (req.headers.host !== host || req.url !== '/') {
     res.writeHead(404).end();
     return;
   }
@@ -173,4 +178,7 @@ createServer(async (req, res) => {
         : '体验窗口未能打开，请检查 README 中的浏览器配置及本地服务后重试';
     res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' }).end(render(message));
   }
-}).listen(port, '127.0.0.1', () => console.log('本地测试入口 ' + origin));
+}).listen(demo.port, demo.host, () => console.log('本地测试入口 ' + origin));
+
+// Playwright 接管 SIGTERM 关闭浏览器后，还需释放体验入口的监听端口。
+process.once('SIGTERM', () => server.close());

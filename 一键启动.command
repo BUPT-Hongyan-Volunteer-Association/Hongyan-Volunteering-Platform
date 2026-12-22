@@ -12,23 +12,23 @@ if [[ -f .local/env.sh ]]; then source .local/env.sh; fi
 fail() { echo "$1" >&2; if [[ -t 0 ]]; then read -r -p "按回车关闭" || true; fi; exit 1; }
 command -v pnpm >/dev/null || fail "未找到 pnpm，请按 README 配置本地开发环境"
 [[ -f apps/api/.env ]] || fail "缺少数据库配置 apps/api/.env，请按 README 完成首次初始化"
+addresses=$(node apps/api/scripts/local.ts) || fail "请核对本机地址和端口设置"
+read -r api_port api_url web_port web_url admin_port admin_url demo_port demo_url <<< "$addresses"
 if [[ -f .local/pgdata/PG_VERSION ]]; then
   command -v pg_ctl >/dev/null || fail "未找到 pg_ctl"
   if ! pg_ctl -D .local/pgdata status >/dev/null; then
     pg_ctl -D .local/pgdata -l .local/postgres.log -o "-h 127.0.0.1 -p 55432" -w start || fail "数据库启动失败，请查看 .local/postgres.log"
   fi
 fi
-scheme=http
-if [[ "${HY_LOCAL_HTTPS:-0}" == 1 ]]; then scheme=https; fi
 
 api_build_id() (
   set -o pipefail
   # Hash build inputs, including local edits. Generated files are recreated on startup.
-  find apps/api/src apps/api/prisma apps/api/{package.json,prisma.config.ts,tsconfig.json} \
+  find apps/api/src apps/api/prisma apps/api/{scripts/local.ts,package.json,prisma.config.ts,tsconfig.json} \
     packages/contracts/{src,*.yaml,generate.mjs,package.json} config/tsconfig.base.json \
     package.json pnpm-lock.yaml pnpm-workspace.yaml \
     -type d -name generated -prune -o -type f -exec shasum -a 256 {} + |
-    LC_ALL=C sort | shasum -a 256 | cut -d ' ' -f 1
+    LC_ALL=C sort | { echo "$api_url"; cat; } | shasum -a 256 | cut -d ' ' -f 1
 )
 
 launch() {
@@ -50,13 +50,14 @@ owned_command() {
   local task="$1" pid="$2" cwd cmd dir="$PWD/apps/${1#dev:}" pattern
   [[ "$pid" =~ ^[0-9]+$ ]] || return 1
   cwd=$(LC_ALL=en_US.UTF-8 lsof -a -p "$pid" -d cwd -Fn | sed -n 's/^n//p')
-  cmd=$(ps -ww -p "$pid" -o command=) || return 1
   case "$task" in
     dev:api) pattern='(^|/)node --env-file=\.env dist/main\.js( --local-build=[0-9a-f]{64})?$' ;;
     demo:open) dir="$PWD"; pattern='(^|/)node --env-file-if-exists=\.local/demo\.env apps/api/scripts/demo-launcher\.mjs( --local-build=[0-9a-f]{64})?$' ;;
     *) pattern='(^|/)node .*/vite/bin/vite\.js$' ;;
   esac
-  [[ "$cwd" == "$dir" && "$cmd" =~ $pattern ]] || return 1
+  [[ "$cwd" == "$dir" ]] || return 1
+  cmd=$(ps -ww -p "$pid" -o command=) || return 1
+  [[ "$cmd" =~ $pattern ]] || return 1
   printf '%s\n' "$cmd"
 }
 
@@ -73,7 +74,9 @@ start() {
   pid=$(listener "$port")
   if [[ -n "$pid" ]]; then
     cmd=$(owned_command "$task" "$pid") || fail "端口 $port 由其他进程占用，请核对后重新启动"
-    if ! current_build "$cmd" "$url" "$build"; then
+    # Vite 监听端口不变时，代理的 API 也可能已经换了地址。
+    if ! current_build "$cmd" "$url" "$build" ||
+       [[ -z "$build" && ( ! -f "$log.target" || "$(<"$log.target")" != "$pid $url $api_url" ) ]]; then
       echo "正在重启本仓库的 $task …"
       kill -TERM "$pid"
       for ((i=0;i<100;i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
@@ -93,8 +96,10 @@ start() {
   fi
   for ((i=0;i<limit;i++)); do
     if fetch "$url" | grep -Fq "$marker"; then
-      cmd=$(owned_command "$task" "$(listener "$port")") || fail "端口 $port 与本仓库不符"
+      pid=$(listener "$port")
+      cmd=$(owned_command "$task" "$pid") || fail "端口 $port 与本仓库不符"
       current_build "$cmd" "$url" "$build" || fail "$task 版本或资源检查失败，请查看 $log"
+      if [[ -z "$build" ]]; then echo "$pid $url $api_url" > "$log.target"; fi
       echo "$task 已就绪"
       return
     fi
@@ -105,10 +110,10 @@ start() {
 }
 
 api=$(api_build_id) || fail "无法核对 API 源码与契约"
-demo=$(set -o pipefail; { echo "$scheme"; shasum -a 256 apps/api/scripts/{demo-*,browser.mjs}; } | shasum -a 256 | cut -d ' ' -f 1) || fail "无法核对体验入口"
-start dev:api 3000 http://127.0.0.1:3000/api/v1/auth/csrf csrf_token "--local-build=$api"
-start dev:web 5173 "$scheme://localhost:5173/" '/src/main.ts'
-start dev:admin 5174 "$scheme://localhost:5174/" '/src/main.ts'
-start demo:open 5180 http://127.0.0.1:5180/ 选择测试身份 "--local-build=$demo"
-open http://127.0.0.1:5180/
+demo=$(set -o pipefail; { echo "$addresses"; shasum -a 256 apps/api/scripts/{demo-*,browser.mjs,local.ts}; } | shasum -a 256 | cut -d ' ' -f 1) || fail "无法核对体验入口"
+start dev:api "$api_port" "$api_url" csrf_token "--local-build=$api"
+start dev:web "$web_port" "$web_url" '/src/main.ts'
+start dev:admin "$admin_port" "$admin_url" '/src/main.ts'
+start demo:open "$demo_port" "$demo_url" 选择测试身份 "--local-build=$demo"
+open "$demo_url"
 echo "身份选择页已打开"
