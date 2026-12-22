@@ -1,3 +1,4 @@
+import { hourColumns, hourSheet } from '@hongyan/contracts/uploads';
 import { randomUUID } from 'node:crypto';
 import { demoPeople } from './demo-accounts.mjs';
 import { demoActivities } from './demo-scenarios.mjs';
@@ -17,7 +18,7 @@ const today = Date.parse(beijingDay(now) + 'T00:00:00+08:00');
 const day = offset => beijingDay(new Date(today + offset * 86400000));
 const at = (offset, time) => new Date(day(offset) + 'T' + time + ':00+08:00');
 
-function activityContent(scene) {
+function activityContent(scene, splitRoles) {
   const d = scene.serviceDay;
   return validateContent({
     title: scene.title, description: scene.description, beneficiaries: '在校师生及访客',
@@ -26,29 +27,36 @@ function activityContent(scene) {
     registration_opens_at: at(d - 10, '09:00').toISOString(),
     registration_closes_at: at(d - 2, '18:00').toISOString(),
     schedule: { schedule_type: 'continuous', starts_at: at(d, '09:00').toISOString(), ends_at: at(d, '11:00').toISOString() },
-    registration_mode: 'whole', waitlist_capacity: 6, questions: [],
+    questions: [], waitlist_capacity: 6,
+    ...(splitRoles ? {
+      registration_mode: 'batch', allow_multiple_roles: true, allow_multiple_slots: true,
+      registration_items: ['入校引导岗', '场馆讲解岗'].map((role, i) => ({
+        id: randomUUID(), role, capacity: 15, waitlist_capacity: 3,
+        starts_at: at(d, i ? '10:00' : '09:00').toISOString(), ends_at: at(d, i ? '11:00' : '10:00').toISOString(),
+      })),
+    } : { registration_mode: 'whole' }),
     precautions: '请提前到达集合地点', related_notes: '负责人审核报名后发布录取结果',
     hours_rule_text: '按实际服务和审核结果认定', hours_import_date: day(d + 2),
     contacts: ['志协办公室'], group_join_instructions: '录取后向负责人领取群号',
   }, true);
 }
 
-async function acceptedRegistration(tx, activityId, student, ownerId, submittedAt, acceptedAt) {
+async function acceptedRegistration(tx, activityId, participant, ownerId, submittedAt, acceptedAt) {
   await tx.registration.create({ data: {
-    activity_id: activityId, student_id: student.id, status: 'accepted', version: 2,
+    activity_id: activityId, student_id: participant.student.id, status: 'accepted', version: 2,
     submitted_at: submittedAt, history: { create: [
-      { version: 1, status: 'submitted', submitted_at: submittedAt, changed_at: submittedAt, actor_id: student.account_id },
+      { version: 1, status: 'submitted', submitted_at: submittedAt, changed_at: submittedAt, actor_id: participant.account_id },
       { version: 2, status: 'accepted', submitted_at: submittedAt, changed_at: acceptedAt, actor_id: ownerId },
     ] },
   } });
 }
 
-async function creditService(tx, activity, student, owner, reviewer, { title: name, serviceDay }) {
+async function creditService(tx, activity, participant, owner, reviewer, { title: name, serviceDay }) {
   const serviceDate = day(serviceDay);
   const fileName = name + '时长录入.xlsx';
   const contents = exportWorkbook({
-    name: '时长录入', headers: ['学号','姓名','活动编号','服务日期','认证时长（小时）','备注','是否有违纪情况'],
-    rows: [[student.student_no, student.account.display_name, activity.activity_code, serviceDate, 2, '完成巡查并提交清单', '无']],
+    name: hourSheet, headers: hourColumns,
+    rows: [[participant.student.student_no, participant.display_name, activity.activity_code, serviceDate, 2, '完成巡查并提交清单', '无']],
   });
   const source = await tx.hourImportFile.create({ data: {
     activity_id: activity.id, name: fileName, purpose: 'hour_import_source', size: contents.length, contents,
@@ -82,7 +90,8 @@ async function creditService(tx, activity, student, owner, reviewer, { title: na
 async function scenarioAccount(tx, key, person, { trial, existingAccounts, staffPassword, adminPassword }) {
   const student = person.roles.includes('student');
   const username = trial ? (student ? '99' + person.username.slice(2) : 'trial.' + key) : person.username;
-  const select = { id: true, display_name: true, roles: { select: { role: true } } };
+  const select = { id: true, display_name: true, roles: { select: { role: true } },
+    student: { select: { id: true, student_no: true } } };
   const where = { username };
   if (existingAccounts) return tx.account.findUniqueOrThrow({ where, select });
 
@@ -104,14 +113,15 @@ export async function seedScenarios(tx, options) {
   for (const [key, person] of Object.entries(demoPeople)) {
     if (key === 'admin' && (trial || existingAccounts || !adminPassword)) continue;
     const row = await scenarioAccount(tx, key, person, options);
-    accounts[key] = { account_id: row.id, display_name: row.display_name, roles: row.roles.map(g => g.role) };
+    accounts[key] = { account_id: row.id, display_name: row.display_name, student: row.student, roles: row.roles.map(g => g.role) };
   }
   if (!existingAccounts && !(await tx.$queryRaw`SELECT id FROM (${permanentAdmins}) admins LIMIT 1`).length)
     throw Error('建种需要至少一名可登录的长期技术管理员。首次建种请设置独立的 DEMO_ADMIN_PASSWORD，已有同名账号时请核对其状态');
 
   const { teacher } = accounts;
   for (const original of Object.values(demoActivities)) {
-    const scene = trial ? { ...original, title: '【测试】' + original.title } : original;
+    const splitRoles = trial && original.status === 'pending_review';
+    const scene = trial ? { ...original, title: '【测试】' + original.title, ...(splitRoles && { serviceDay: 5 }) } : original;
     const { status, serviceDay } = scene;
     if (coreOnly && status === 'completed') continue;
     if (await tx.activity.findUnique({ where: { activity_code: scene.code } })) continue;
@@ -129,7 +139,7 @@ export async function seedScenarios(tx, options) {
       activity_code: scene.code, status, working_revision: 1, published_revision: pending ? null : 1,
       members: { create: members }, revisions: { create: {
         revision: 1, revision_state: pending ? 'pending_review' : 'approved',
-        content: activityContent(scene), created_by: owner.account_id,
+        content: activityContent(scene, splitRoles), created_by: owner.account_id,
         created_at: pending ? now : created, approved_at: pending ? null : approved,
       } },
       reviews: { create: { id: reviewId, revision: 1, submitted_by: owner.account_id,
@@ -144,13 +154,14 @@ export async function seedScenarios(tx, options) {
       before: { ...source, status: 'pending', published_revision: null },
       after: { ...source, status: 'approved', published_revision: 1 },
     } });
-    const student = await tx.student.findUniqueOrThrow({
-      where: { account_id: (status === 'completed' ? accounts.student : accounts.helper).account_id }, include: { account: true },
-    });
-    await acceptedRegistration(tx, activity.id, student, owner.account_id, at(serviceDay - 9, '10:00'), at(serviceDay - 8, '16:00'));
+    const participant = status === 'completed' ? accounts.student : accounts.helper;
+    const accept = person => acceptedRegistration(tx, activity.id, person, owner.account_id,
+      at(serviceDay - 9, '10:00'), at(serviceDay - 8, '16:00'));
+    await accept(participant);
     if (coreOnly) continue;
     if (status === 'completed') {
-      await creditService(tx, activity, student, owner, teacher, scene);
+      if (trial) await accept(accounts.helper); // 模拟一名已录取、表内未列且没有其他入账的学生。
+      await creditService(tx, activity, participant, owner, teacher, scene);
       if (trial) await tx.notificationEvent.updateMany({
         where: { activity_id: activity.id, event_type: 'hours_result' },
         data: { status: 'failed', attempt_count: 6, last_error: '【测试】模拟投递失败，可在后台重试' },
@@ -158,7 +169,7 @@ export async function seedScenarios(tx, options) {
     } else await tx.notice.create({ data: {
       activity_id: activity.id, title: '读书角整理集合提醒', body: '请在活动室一层大厅集合，向负责人领取书架清单',
       published_by: owner.account_id, notice_kind: 'other', requires_ack: true,
-      receipts: { create: { student_id: student.id } },
+      receipts: { create: { student_id: participant.student.id } },
     } });
   }
 }
