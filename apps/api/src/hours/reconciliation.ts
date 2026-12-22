@@ -1,5 +1,5 @@
-import { registrationItemLabel, parseCalendarDate } from '@hongyan/contracts/activity';
-import type { ActivitySchedule, HourReconciliation, RegistrationItem } from '@hongyan/contracts/types';
+import { parseCalendarDate, serviceSlotText, serviceWindow } from '@hongyan/contracts/activity';
+import type { ActivitySchedule, HourReconciliation, HourRow, RegistrationItem } from '@hongyan/contracts/types';
 import { managedScope } from '../activities/read.js';
 import { servicePeriods } from '../activities/schedule.js';
 import { validRoleAt } from '../auth/account-access.js';
@@ -15,23 +15,28 @@ type Registration = {
   item_id: string; item_label: string | null; status: string; submitted_at: Date; version: number;
   history: { version: number; status: string; changed_at: Date | null; submitted_at: Date }[];
 };
-type Schedule = { schedule: ActivitySchedule; registration_items: RegistrationItem[] | null };
+type Schedule = { revision: number; schedule: ActivitySchedule; registration_items: RegistrationItem[] | null };
 
-function daySchedule({ schedule, registration_items }: Schedule, day: string) {
-  const from = Date.parse(day + 'T00:00:00+08:00'), to = from + 86400000;
-  const periods = [...servicePeriods(schedule, from, to)];
-  const items = new Map(registration_items?.map(item => [item.id, item]));
-  return { periods, items, from, to, dateOnly: schedule.schedule_type === 'date_range' };
+function daySchedule({ revision, schedule, registration_items }: Schedule, day: string) {
+  const { start, end } = serviceWindow({ duration_start_date: day, duration_end_date: day })!;
+  const periods = [...servicePeriods(schedule, start, end)];
+  const jobs = periods.length ? registration_items : null;
+  const items = new Map(jobs?.map(({ id, role, starts_at, ends_at }) => {
+    const slot = starts_at && ends_at && serviceSlotText(starts_at, ends_at, day);
+    return [id, { label: [role, slot].filter(Boolean).join(' · '),
+      from: starts_at ? Math.max(start, Date.parse(starts_at)) : start,
+      to: ends_at ? Math.min(end, Date.parse(ends_at)) : end }];
+  }));
+  return { revision, periods, items, from: start, to: end, dateOnly: schedule.schedule_type === 'date_range' };
 }
 
 // 服务日、当次服务、本人岗位、录取至退出四段须同时有正交集。缺失决定时间时只判断可能性。
 function assignment(r: Registration, plan?: ReturnType<typeof daySchedule>) {
   const item = plan?.items.get(r.item_id);
-  const label = item ? registrationItemLabel(item) : r.item_label ?? (r.item_id === wholeItemId ? '整批报名' : '未知报名项');
+  const label = item?.label ?? r.item_label ?? (r.item_id === wholeItemId ? '整批报名' : '未知报名项');
   if (!plan) return { label, issue: '无法确认获批版本' };
   if (!plan.periods.length) return;
-  const from = item?.starts_at ? Math.max(plan.from, Date.parse(item.starts_at)) : plan.from;
-  const to = item?.ends_at ? Math.min(plan.to, Date.parse(item.ends_at)) : plan.to;
+  const { from, to } = item ?? plan;
   const overlaps = (start: number, end: number) => plan.periods.some(p =>
     Math.max(from, p.start, start) < Math.min(to, p.end, end));
   let uncertain = false;
@@ -51,12 +56,53 @@ function assignment(r: Registration, plan?: ReturnType<typeof daySchedule>) {
     return { label, issue: '录取或退出历史不完整' };
 }
 
+async function dayPlans(tx: Tx, activityId: string, day: string, batchRevision?: number) {
+  const schedules = await tx.$queryRaw<Schedule[]>`
+    SELECT revision, content->'schedule' AS schedule, content->'registration_items' AS registration_items
+    FROM activity_revision WHERE activity_id = ${activityId}::uuid AND revision_state = 'approved'
+      AND content->'schedule'->>'schedule_type' IS NOT NULL ORDER BY revision`;
+  const plans = schedules.map(row => daySchedule(row, day));
+  const byVersion = new Map(plans.map(plan => [plan.revision, plan]));
+  const reference = batchRevision ? byVersion.get(batchRevision) : plans.length === 1 ? plans[0] : undefined;
+  const active = plans.filter(plan => plan.periods.length);
+  const alternatives = active.filter(plan => plan !== reference);
+  const basis = !plans.length ? '未找到可核对的获批安排' : !active.length ? '该日无服务时段'
+    : reference?.periods.length ? '无个人记录时按获批版本 ' + reference.revision + ' 核对'
+    : '本批无法确定当日安排，其他版本的匹配仅供参考';
+
+  function match(registrations: Registration[], revision?: number | null) {
+    const plan = revision ? byVersion.get(revision) : reference;
+    const inspect = (candidate?: typeof plan) => registrations.map(r => assignment(r, candidate)).filter(r => !!r);
+    if (revision || !plans.length) return { matches: inspect(plan), plan };
+    const matches = reference && inspect(reference);
+    if (matches?.length) return { matches, plan: reference };
+
+    // 不用其他人的行推断本人版本。只有其他获批安排能匹配时，保留依据，单列待人工确认。
+    const candidates = alternatives.map(plan => ({ plan, matches: inspect(plan) })).filter(c => c.matches.length);
+    const versions = candidates.map(c => c.plan.revision).join('、');
+    return { matches: candidates.flatMap(c => c.matches), plan: undefined,
+      note: '个人安排不明确，可能对应获批版本 ' + versions +
+        (candidates.some(c => c.plan.dateOnly) ? '（含仅有日期的安排）' : '') };
+  }
+  return { basis, match };
+}
+
 type Entry = { student_id: string; revision: number | null; source: string };
+type BatchRow = Entry & { own: boolean; action: HourRow['action']; existing_id: string | null };
+
+// 已批准后以当前来源为准。预览里的更正、重复行和仅核实行须仍指向原账。
+function inPreview(row?: BatchRow, record?: { id: string; status: string }) {
+  if (!row || row.action === 'error' || row.action === 'void') return false;
+  if (row.action === 'add') return !record;
+  if (!record || record.id !== row.existing_id) return false;
+  return row.action === 'correct' || record.status === 'current';
+}
+
 async function batchEntries(tx: Tx, activityId: string, batchId: string, day: string) {
   // 只读原表匹配键。其他待审批次仅新增、更正可能产生时长，修复组只取本活动的目标键。
-  const rows = await tx.$queryRaw<(Entry & { own: boolean; action: string })[]>`
+  const rows = await tx.$queryRaw<BatchRow[]>`
     SELECT detail->>'student_id' AS student_id, detail->'bound_schedule_revision' AS revision,
-      b.id = ${batchId}::uuid AS own, r.action, '第 ' || r.row_number || ' 行' AS source
+      b.id = ${batchId}::uuid AS own, r.action, detail->>'existing_record_id' AS existing_id, '第 ' || r.row_number || ' 行' AS source
     FROM hour_import_batch b JOIN hour_import_row r ON r.batch_id = b.id
     WHERE b.activity_id = ${activityId}::uuid AND detail->>'service_date' = ${day}
       AND (b.id = ${batchId}::uuid OR (b.status = 'pending_review' AND r.action IN ('add','correct')))
@@ -68,7 +114,7 @@ async function batchEntries(tx: Tx, activityId: string, batchId: string, day: st
     WHERE a.activity_id = ${activityId}::uuid AND g.status = 'pending_review'
       AND item->>'target_activity_id' = a.activity_id::text AND item->>'target_service_date' = ${day}
     ORDER BY g.created_at, g.id`;
-  const own = new Map<string, typeof rows[number]>();
+  const own = new Map<string, BatchRow>();
   const pending = new Map(targets.map(row => [row.student_id, row]));
   for (const row of rows) {
     if (!row.own) pending.set(row.student_id, { ...row, source: '其他批次' });
@@ -81,7 +127,7 @@ export async function reconcileHours(tx: Tx, req: SessionRequest, activityId: st
   query: Record<string, string>): Promise<HourReconciliation> {
   const { page, page_size, skip } = pagination(query);
   const day = query.service_date, date = parseCalendarDate(day) ?? invalid('service_date', '请选择有效的服务日期');
-  const counts = { needs_check: 0, listed: 0, credited: 0, pending: 0, uncertain: 0 };
+  const counts: HourReconciliation['counts'] = { needs_check: 0, listed: 0, credited: 0, pending: 0, uncertain: 0 };
   const status = (query.status ?? 'needs_check') as HourReconciliation['status'];
   if (typeof status !== 'string' || !Object.hasOwn(counts, status)) invalid('status', '请选择核对状态');
   const now = new Date();
@@ -93,34 +139,21 @@ export async function reconcileHours(tx: Tx, req: SessionRequest, activityId: st
   const batch = await tx.hourImportBatch.findFirst({
     where: { id: batchId, activity_id: activityId, activity: { ...managedScope(req.actor, 'managed'),
       AND: { members: { some: { account } } } } },
-    select: { status: true, metadata: true, activity: { select: { published_revision: true } } },
+    select: { id: true, status: true, metadata: true },
   }) ?? invisible();
   if (['validating', 'failed'].includes(batch.status)) wrongState();
   const { own, pending } = await batchEntries(tx, activityId, batchId, day);
   const records = await tx.hourRecord.findMany({
     where: { activity_id: activityId, service_date: date, status: { in: ['current', 'voided'] }, ...approvedOrigin },
-    select: { student_id: true, origin_schedule_revision: true, status: true, correction_group_id: true },
+    select: { id: true, student_id: true, origin_schedule_revision: true, status: true, batch_id: true, correction_group_id: true },
     orderBy: { version: 'desc' },
   });
-  // 更正按原账版本核对。未出现的学生只能参考当日唯一绑定版本或当前获批版本。
+  // 撤销后仍可核对原安排，但只有现行账目能证明已经入账。
   const ledger = new Map<string, typeof records[number]>();
   for (const record of records) {
     if (record.status === 'current' || !ledger.has(record.student_id)) ledger.set(record.student_id, record);
   }
-  const bound = new Set([...own.values()].map(row => row.revision).filter(validScheduleRevision));
-  const revision = (batch.metadata as unknown as SourceInfo).schedule_revision ??
-    (bound.size === 1 ? [...bound][0] : undefined);
-  const fallback = revision ?? batch.activity.published_revision ?? undefined;
-  const revisions = [fallback, ...bound, ...records.map(r => r.origin_schedule_revision),
-    ...[...pending.values()].map(r => r.revision)].filter(validScheduleRevision);
-  const schedules = await tx.$queryRaw<(Schedule & { revision: number })[]>`
-    SELECT revision, content->'schedule' AS schedule, content->'registration_items' AS registration_items
-    FROM activity_revision WHERE activity_id = ${activityId}::uuid AND revision_state = 'approved'
-      AND content->'schedule'->>'schedule_type' IS NOT NULL AND revision = ANY(${[...new Set(revisions)]}::int[])`;
-  const plans = new Map(schedules.map(row => [row.revision, daySchedule(row, day)]));
-  const reference = fallback && plans.get(fallback);
-  const basis = reference ? (revision ? '无个人记录时按获批版本 ' : '版本不明时仅参考当前获批版本 ') +
-    fallback + (reference.periods.length ? '' : '，该日无服务时段') : '无法确定本批适用的获批版本';
+  const { basis, match } = await dayPlans(tx, activityId, day, (batch.metadata as unknown as SourceInfo).schedule_revision);
   const where = { activity_id: activityId, OR: [
     { status: { in: ['accepted', 'exited'] } }, { history: { some: { status: 'accepted' } } },
   ] };
@@ -132,28 +165,29 @@ export async function reconcileHours(tx: Tx, req: SessionRequest, activityId: st
         history: { orderBy: { version: 'asc' }, select: { status: true, version: true, submitted_at: true, changed_at: true } },
       } } },
   });
+  const preview = !['approved', 'rejected'].includes(batch.status);
   const items: HourReconciliation['items'] = [];
   for (const student of students) {
     const row = own.get(student.id), record = ledger.get(student.id), review = pending.get(student.id);
-    const version = row?.revision ?? record?.origin_schedule_revision ?? review?.revision ?? fallback;
-    const plan = version ? plans.get(version) : undefined;
-    const matches = student.registrations.map(r => assignment(r, plan)).filter(r => !!r);
+    const rowVersion = row?.action === 'error' ? undefined : row?.revision;
+    const { matches, plan, note } = match(student.registrations,
+      record?.origin_schedule_revision ?? rowVersion ?? review?.revision);
     if (!matches.length) continue;
     const current = record?.status === 'current';
-    const listed = row && row.action !== 'error' && row.action !== 'void' && batch.status !== 'rejected'
-      && (current || (batch.status !== 'approved' && ['add', 'correct'].includes(row.action)));
-    const group = matches.every(m => m.issue) ? 'uncertain' : listed ? 'listed' : current ? 'credited'
+    const postedHere = current && record.batch_id === batch.id;
+    const listed = postedHere || (preview && inPreview(row, record));
+    const group = !plan || matches.every(m => m.issue) ? 'uncertain' : listed ? 'listed' : current ? 'credited'
       : review ? 'pending' : 'needs_check';
     counts[group]++;
     if (group !== status || counts[group] <= skip || items.length >= page_size) continue;
-    const notes = [plan?.dateOnly && '安排仅有日期，按北京时间自然日核对',
+    const notes = [note, plan?.dateOnly && '安排仅有日期，按北京时间自然日核对',
       row && '本批' + row.source + (row.action === 'error' ? '有误' : ''),
-      row && !row.revision && '原表行缺少安排版本',
-      current && (record.correction_group_id ? '修复组已入账' : '批次已入账'),
+      row && !validScheduleRevision(row.revision) && '原表行缺少有效安排版本',
+      current && (postedHere ? '本批已入账' : record.correction_group_id ? '修复组已入账' : '其他批次已入账'),
       record?.status === 'voided' && '原账已撤销', review && review.source + '审批中'];
     items.push({ student_id: student.id, student_no: student.student_no, student_name: student.account.display_name,
-      schedule_revision: plan ? version : undefined, note: notes.filter(Boolean).join(' · ') || undefined,
-      assignments: matches.map(m => m.issue ? m.label + '（' + m.issue + '）' : m.label) });
+      schedule_revision: plan?.revision, note: notes.filter(Boolean).join(' · ') || undefined,
+      assignments: [...new Set(matches.map(m => m.issue ? m.label + '（' + m.issue + '）' : m.label))] });
   }
   return { service_date: day, read_at: now.toISOString(), basis, status, counts, items, page, page_size, total: counts[status] };
 }
