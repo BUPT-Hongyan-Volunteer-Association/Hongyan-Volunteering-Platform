@@ -4,7 +4,7 @@ info:
   version: 1.3.0
   description: 鸿雁志愿服务平台现行接口契约。沿用/api/v1，本次校订后按本文件重新生成客户端。确认学生初始密码为学号后六位，首次登录强制改密。学号和班级均为十位数字，建档不含在校状态。时长以录入单为准，整数部分最多三位、最多一位小数。本人参与记录按活动归组。时长差异仅供负责人核对。活动列表和通知支持按需读取。业务字段、枚举及错误码使用snake_case，自动限制固定off。
     时长模板末列为“是否有违纪情况”，时长与违规核实合并审批。规则未确定时正常审核时长，处罚固定未启用。按表头识别七列与兼容六列，不仅依赖文件名或版本号。
-  x-document-revision: 2026-12-22-r13
+  x-document-revision: 2026-12-22-r14
 servers:
 - url: /api/v1
   description: 同源相对路径，不指向已部署服务
@@ -575,6 +575,7 @@ paths:
     get:
       operationId: get_activity_group_image
       summary: 读取有权查看的版本使用的入群二维码
+      tags: [活动]
       x-requirement: FR01
       x-acceptance: [AC02, AC03, AC04]
       parameters:
@@ -668,7 +669,7 @@ paths:
       description: 有效活动成员或后台读取。公开版本和最新工作版本分开返回，未发布活动不返回published_snapshot。current_review关联确切审核快照。 点击列表或时间条后重新请求详情，不把列表摘要作为完整详情。提供is_ongoing和state_evaluated_at。
         管理详情activity与working_snapshot使用同一工作版本，依次选待审版本、可编辑草稿、获批版本，均不存在时回退最近终态快照且仅供查看。published_snapshot单独返回已获批版本，无获批版本时省略。has_pending_review独立于用户选中的展示快照，true时current_review_id必须等于current_review.id。前端按已选版本展示相应快照，已失效的版本选择提示刷新。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -2583,7 +2584,7 @@ paths:
       summary: 查询活动导入批次历史
       description: 当前有效成员或后台查询全部相关批次，支持刷新、换设备及负责人交接，包含失败及驳回批次。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC07
@@ -5408,7 +5409,7 @@ paths:
       summary: 查询活动版本历史
       description: 按版本号倒序，包含各审核终态，不授予普通学生访问权。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -5459,7 +5460,7 @@ paths:
       summary: 读取指定活动版本快照
       description: 按活动与revision精确读取不可变快照。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -5516,7 +5517,7 @@ paths:
       summary: 读取待审快照及与公开版本的差异
       description: 审核页以snapshot.content为唯一审核对象，展示previous_published_snapshot与changes，禁止用公开详情代替待审内容。 进入审核页时重新获取详情。is_current_pending 在同一快照中判断该版本是否仍待审，符合权限的非提交人可办理决定。审核已经处理、撤回或活动取消结束时更新页面状态，不沿用侧栏旧数据提交。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -5553,7 +5554,7 @@ paths:
       summary: 撤回未处理活动审核
       description: 仅pending，当前活动成员或后台操作。与审批竞争时仅一个版本条件更新成功。撤回后可复制内容为新草稿再提交，公开版本保持原值。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -5597,7 +5598,7 @@ paths:
       description: 同一活动1—100个不重复报名ID。事务内核验全部成员授权、学生状态、报名版本及可转换状态，录取检查新增人数和当前余量。活动须published，须在已批准的活动总结束前办理。任一失败整批回滚，409 details逐行返回resource_id（报名ID）及失败码，不返回部分成功。通知事件与状态同事务写入，按幂等键重试不重复决定。
         首次报名截止只关闭学生主动报名。结果通知投递前复核报名版本；已失效的待投递结果跳过，已送达的旧结果及回执可在历史中查看。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5677,7 +5678,7 @@ paths:
       summary: 撤回尚未处理的退出申请
       description: 仅本人pending申请，撤回不改变accepted报名或名额，与负责人审批按版本竞争。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5722,7 +5723,7 @@ paths:
       summary: 退出后申请恢复报名
       description: 仅本人exited、学生启用且活动published，原报名窗口截止不阻止此恢复申请。同一条报名记录（分批时为同一报名项）最多成功提交一次恢复申请，已有历史申请同样计入。提交后即用尽次数，撤回、驳回或再次退出都不重置。幂等重试返回原申请，另行重复提交返回409 invalid_state。待处理期间不占名额。分批按原报名项的服务结束核验，整批按日期发布可办理至北京时间结束日当天，整批精确安排须有未开始的获批时段。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5775,7 +5776,7 @@ paths:
       operationId: list_my_restoration_requests
       summary: 查询本人恢复申请
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5815,7 +5816,7 @@ paths:
       summary: 撤回待处理恢复申请
       description: 仅本人pending，原报名保持exited。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5857,7 +5858,7 @@ paths:
       operationId: list_activity_restoration_requests
       summary: 查询活动恢复申请
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5910,7 +5911,7 @@ paths:
       description: 仅pending。批准时锁定活动与原报名，复核有效授权、学生启用、exited状态、有效安排和余量。同一事务将原registration_id改回accepted、增加名额占用、写历史及通知事件。名额或版本冲突整笔失败，申请保持pending。拒绝保留exited并说明原因，取消或结束自动cancelled。
         首次报名截止只关闭学生主动报名。分批按原报名项的服务结束核验，整批按日期发布可办理至北京时间结束日当天，整批精确安排须有未开始的获批时段。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5954,7 +5955,7 @@ paths:
       summary: 重试系统失败的导入校验
       description: 仅failed且仍有当前活动权限，复用不可变源文件重启异步校验。invalid需修正后新建批次，pending_review不得重试或修改。相同幂等键只排队一次。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC07
@@ -5997,7 +5998,7 @@ paths:
       summary: 下载全部导入行错误
       description: 读取校验阶段生成的受控xlsx行错误报告资源，包含全部错误行号、字段和原因，非入账模板。仅当前活动成员或后台可访问，file_id经/files/{id}/download再次授权。尚未产生错误报告返回404，不含额外人员资料。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC06
@@ -6049,7 +6050,7 @@ paths:
       description: 一次1—100对旧记录与目标数据，直接进入pending_review并冻结快照。负责人必须同时有所有源及目标活动管理权，不具备时由后台接手。源记录须current且版本匹配，每个源只能有一个待审修复组。目标姓名学号一致，日期属于目标获批历史版本且非未来，时长为正数、整数部分最多三位且最多一位小数，以录入单为准，同组目标键唯一。目标键曾被使用则409
         target_key_conflict，不自动合并或恢复，留给独立更正处理。源目标键必须不同。提交不改累计。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6112,7 +6113,7 @@ paths:
       summary: 查询与活动相关的错账修复组
       description: 组中所有源和目标活动均仍有管理权才返回完整组，范围不全则不泄露其他活动或人员，由后台查询处理。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC07
@@ -6150,7 +6151,7 @@ paths:
       summary: 读取修复组快照和处理结果
       description: 当前具有全部源目标活动权限的负责人或后台。学生通过本人申诉与时长结果查询，不读取含其他学生的修复组。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6185,7 +6186,7 @@ paths:
       summary: 撤回待审修复组
       description: 仅pending_review且为提交者或后台，并仍有组内全部活动权限。与审批竞争时按expected_version决定，撤回不改累计。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6227,7 +6228,7 @@ paths:
       operationId: list_hour_correction_groups
       summary: 查询错账修复审核队列
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6270,7 +6271,7 @@ paths:
         投影当日累计先扣除全组源有效值，再加全组目标值，跨学生、活动或日期分别核算。 目标记录写correction_group_id，源记录另写voided_by_group_id并保留原创建来源。 批准前在事务中重算警告。警告新增、消失、数值已变或当前有警告却缺少匹配摘要时，返回409
         warning_review_required，context含最新warnings与warning_snapshot_hash。审核人复看后用新幂等键与新摘要重试。警告仍存在但仅缺非空白接受依据时返回422 validation_error。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC07
@@ -6328,7 +6329,7 @@ paths:
       summary: 查询本活动时长更正和漏记反馈
       description: 只返回hours、missing_hours且当前活动有关的申请。负责人核实后通过时长批次或修复组提交处理，结案由后台完成。本接口不返回学生在其他活动的记录或异常申诉。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6376,7 +6377,7 @@ paths:
       summary: 读取当前有效集合信息
       description: 当前活动管理者或授权后台读取本活动最新的集合源通知。尚无集合源时返回 404 notice_not_found。活动取消或结束后保留最后一版，集合回执停止催办。
       tags:
-      - FR03
+      - 通知
       x-requirement: FR03
       x-acceptance:
       - AC05
@@ -6410,7 +6411,7 @@ paths:
       operationId: list_notification_events
       summary: 查询通知失败及重试队列
       tags:
-      - FR03
+      - 通知
       x-requirement: FR03
       x-acceptance:
       - AC05
@@ -6475,7 +6476,7 @@ paths:
       summary: 重试失败通知事件
       description: 仅failed，复用原事件ID重新排队，业务状态不重做。再次确认当前对象及有效信息版本，已被替代的事件标superseded而不发送。以原事件与接收人唯一键防重复。自动重试5次，间隔1、2、5、15、30分钟，之后failed并在后台显示。
       tags:
-      - FR03
+      - 通知
       x-requirement: FR03
       x-acceptance:
       - AC05
@@ -6532,7 +6533,7 @@ paths:
       summary: 检索学生与独立后台账号
       description: tech_admin可检索全部账号。reviewer仅返回学生档案关联且无reviewer/tech_admin角色的账号，以办理负责人授权和重置。不返回密码、凭证或会话。
       tags:
-      - FR06
+      - 账号
       x-requirement: FR06
       x-acceptance:
       - AC02
@@ -6603,7 +6604,7 @@ paths:
       summary: 读取授权范围内的账号摘要
       description: 范围与/admin/accounts一致，其他账号对reviewer返回forbidden。
       tags:
-      - FR06
+      - 账号
       x-requirement: FR06
       x-acceptance:
       - AC02
@@ -6637,7 +6638,7 @@ paths:
       summary: 启停独立后台账号
       description: 仅tech_admin。停用撤销会话，不删除历史。学生账号仍由学生资料接口统一启停。任何操作后必须至少保留一个启用、凭证有效且tech_admin角色无到期日的技术管理员。
       tags:
-      - FR06
+      - 账号
       x-requirement: FR06
       x-acceptance:
       - AC02
@@ -6681,7 +6682,7 @@ paths:
       summary: 设置向本人展示的处理后证据
       description: 仅后台审核者。原始证据不覆盖，先上传已遮蔽第三方信息的redacted_evidence，再关联至同一incident。允许空数组并说明不展示附件的原因。所有变更审计，学生下载只能访问获准的处理后附件。
       tags:
-      - FR05
+      - 名单
       x-requirement: FR05
       x-acceptance:
       - AC09
