@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import type { Profile } from '@hongyan/contracts';
 import BrandName from '@hongyan/ui/BrandName.vue';
-import UiIcon, { type IconName } from '@hongyan/ui/UiIcon.vue';
+import UiIcon from '@hongyan/ui/UiIcon.vue';
 import AccountIdentity from '@hongyan/ui/AccountIdentity.vue';
 import TaskInbox from '../TaskInbox.vue';
 import { navigation, groups } from '../navigation';
@@ -19,12 +19,13 @@ const pageProps = computed(() => {
   if (entry.value === navigation.incidents) return { onReviewed: () => inbox.value?.refresh(false) };
 });
 const queue = computed(() => {
-  if (entry.value === navigation.inbox) return navigation.reviews.to;
-  if (route.query.new || route.query.incident_id || route.params.item || route.params.id) return;
-  if ('count' in entry.value) return entry.value.to;
+  const item = entry.value;
+  if (item === navigation.inbox) return navigation.reviews.to;
+  if (!('count' in item) || Object.values(route.params).some(Boolean)) return;
+  if ('detailQuery' in item && route.query[item.detailQuery]) return;
+  return item.to;
 });
 const crumb = computed(() => route.meta.title ?? entry.value?.label);
-const current = (to: string) => entry.value?.to === to;
 </script>
 <template>
   <VbenLayout>
@@ -36,9 +37,9 @@ const current = (to: string) => entry.value?.to === to;
           v-for="item in group.items"
           :key="item.to"
           :to="item.to"
-          :class="{ current: current(item.to) }"
-          :aria-current="current(item.to) ? 'page' : undefined"
-          ><UiIcon :name="item.icon as IconName" />{{ item.label }}</RouterLink
+          :class="{ current: entry === item }"
+          :aria-current="entry === item ? 'page' : undefined"
+          ><UiIcon :name="item.icon" />{{ item.label }}</RouterLink
         >
       </div>
     </template>
