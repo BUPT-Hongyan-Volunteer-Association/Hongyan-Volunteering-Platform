@@ -1,8 +1,8 @@
 import type { ActivityInput, ActivityPublicationContent } from '@hongyan/contracts/types';
-import { activeRegistrationStatuses, activityBounds, sameRegistrationItem } from '@hongyan/contracts/activity';
+import { activeRegistrationStatuses, activityBounds, registrationCapacity, sameRegistrationItem } from '@hongyan/contracts/activity';
 import type { Tx } from '../database.js';
 import { BusinessError, invalid } from '../http.js';
-import { capacityConflict, checkStudentSelections, inventoryFromCounts, wholeItemId } from '../registrations/enrollment.js';
+import { checkStudentSelections, inventoryFromCounts, wholeItemId } from '../registrations/enrollment.js';
 
 function checkIds(entries: { id: string }[], field: string) {
   const seen = new Set<string>();
@@ -103,6 +103,6 @@ export async function checkRecruitmentRevision(
     checkStudentSelections(next, active);
   }
   for (const pool of inventoryFromCounts(next, counts)) {
-    if (capacityConflict(pool)) conflict(pool.item_label + '的名额不能少于当前已占人数');
+    if (registrationCapacity(pool).conflict()) conflict(pool.item_label + '的名额不能少于当前已占人数');
   }
 }

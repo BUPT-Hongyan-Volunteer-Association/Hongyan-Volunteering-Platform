@@ -134,7 +134,12 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     assert.equal((await bulk(Array(101).fill(a), 'accepted')).status, 422);
     const stale = await bulk([a, { ...b, version: b.version + 1 }], 'accepted');
     assert.equal(stale.details[0].resource_id, b.id);
-    assert.equal((await bulk([a, b], 'accepted')).code, 'capacity_conflict');
+    const full = await bulk([b, a], 'accepted');
+    assert.equal(full.status, 409);
+    assert.equal(full.code, 'capacity_conflict');
+    assert.deepEqual(full.details.map(d => [d.row, d.resource_id, d.message]), [
+      [1, b.id, '整批报名 · 录取名额不足'], [2, a.id, '整批报名 · 录取名额不足'],
+    ]);
     assert.deepEqual(await counts(), before);
     const key = randomUUID();
     const decision = await bulk([a, b], 'rejected', owner, key);
@@ -676,15 +681,22 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     assert.ok(rows.every(r=>r.status==='submitted'));
     const decide = (rows, decision) => write(owner,'/organizer/activities/'+next.id+'/registration-decisions',{items:items(rows),decision});
     success(await decide(rows.slice(0,9),'accepted'));
-    assert.equal((await decide(rows.slice(9,10),'accepted')).code,'capacity_conflict');
-    success(await decide(rows.slice(9),'waitlisted'));
     const noWait = success(await post(lose,[free]),201).items[0];
+    const blocked = await decide([noWait, rows[9]], 'accepted');
+    assert.equal(blocked.code, 'capacity_conflict');
+    assert.deepEqual(blocked.details.map(d => [d.row, d.resource_id]), [[2, rows[9].id]]);
+    assert.equal((await registration(noWait)).status, 'submitted');
+    success(await decide(rows.slice(9),'waitlisted'));
     assert.equal((await decide([noWait],'waitlisted')).code,'capacity_conflict');
     const winner = lose === alice ? bob : alice;
     const conflict = await post(winner, [full, free]);
     assert.equal(conflict.code, 'capacity_conflict');
     assert.equal(conflict.details[0].row, 2);
     assert.equal(conflict.details[0].resource_id, free);
+    const refused = success(await decide([noWait], 'rejected')).items[0];
+    success(await post(winner, [full, free]), 201);
+    assert.equal((await decide([refused], 'accepted')).details[0].message, '引导 · 报名已满');
+    assert.equal((await registration(refused)).status, 'rejected');
   });
 
   await t.test('按统一窗口报名和办理已过及进行中场次，未来场次可独立申请退出', async () => {

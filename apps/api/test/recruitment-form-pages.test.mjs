@@ -118,7 +118,12 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
         await visible(button(owner,'按答卷筛选'));
       } finally { await editor.close(); }
       await student.goto(web);
-      await visible(student.locator('.activity-list li').filter({ hasText: title }).getByText('录取名额 4 人次', { exact: true }));
+      const card = student.locator('.activity-list li').filter({ hasText: title });
+      await visible(card.getByText('录取名额 4 人次', { exact: true }));
+      assert.equal(await card.locator('.date-tile').getAttribute('datetime'), day);
+      assert.ok(!(await card.locator('.meta-line').innerText()).includes(day));
+      await visible(card.getByText('报名截止', { exact: false }));
+      await visible(card.getByText('沙河校区 · 天文馆'));
       await link(student,title).click();
       await visible(student.getByText('请携带学生证'));
       assert.deepEqual(await student.locator('dt').filter({ hasText: /^(录取|候补)名额$/ }).locator('+ dd').allTextContents(),
@@ -151,6 +156,10 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await visible(owner.getByText('共 3 人次、1 人',{exact:false}));
       await owner.getByLabel('选择本页').check();
       await visible(owner.getByText('已选 3 项（1 人）', { exact: true }));
+      const balances = owner.getByLabel('所选报名项余量').getByRole('listitem');
+      assert.equal(await balances.count(), 3);
+      for (const role of roles.slice(0, 3))
+        assert.match(await balances.filter({ hasText: role }).innerText(), /已选 1 人 · 录取余 1 人 · 候补余 1 人 · 可新增报名 1 人/);
       await owner.getByLabel('选择本页').uncheck();
       const studentCount = await db.questionnaireResponse.count({where:{activity_id:activityId}});
       assert.equal(studentCount,1);
@@ -362,11 +371,54 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await visible(signup.getByRole('alert').filter({hasText:'重新报名机会已用完'}));
     });
 
+    await t.test('提交报名时失去学生身份，在身份复核返回前撤下详情与表单', async () => {
+      await student.goto(web + '/activities/' + first.id);
+      await visible(button(student, '申请报名'));
+      const where = { account: { username: '0000000001' }, role: 'student' };
+      const grant = await db.roleGrant.findFirstOrThrow({ where });
+      const late = await holdResponse(student, '**/api/v1/me');
+      await db.roleGrant.deleteMany({ where });
+      try {
+        const refused = student.waitForResponse(r => r.url().endsWith('/' + first.id + '/registrations'));
+        await button(student, '申请报名').click();
+        assert.equal((await refused).status(), 403);
+        await late.received;
+        await visible(student.getByRole('alert').filter({ hasText: '当前身份无法办理报名' }));
+        assert.equal(await student.locator('.activity-detail, form.signup').count(), 0);
+        assert.equal(await db.registration.count({ where: { activity_id: first.id, student: { account_id: grant.account_id } } }), 0);
+      } finally {
+        await db.roleGrant.create({ data: grant });
+        await late.release();
+      }
+    });
     await t.test('整批报名用完重报机会后，报名详情和旧活动链接都不能再次提交', async () => {
       await student.goto(web + '/activities/' + first.id);
+      const path = '/api/v1/activities/' + first.id;
+      const writes = [];
+      const collect = req => { if (req.method() === 'POST' && req.url().endsWith(path + '/registrations')) writes.push(req); };
+      student.on('request', collect);
+      await student.route('**' + path + '/registrations', async route => {
+        assert.equal((await route.fetch()).status(), 201);
+        await route.abort('failed');
+      }, { times: 1 });
       await button(student, '申请报名').click();
+      await visible(student.getByText('报名结果未确认，请用原请求重试'));
+      await student.route('**' + path, route => route.abort('failed'), { times: 1 });
+      await button(student, '重试原报名').click();
+      await visible(student.getByText('报名已提交，详情刷新失败，无需重复报名'));
       await visible(button(student, '已提交，待审核'));
+      assert.ok(await button(student, '已提交，待审核').isDisabled());
+      const read = student.waitForResponse(r => r.url().endsWith(path));
+      await button(student, '重新读取详情').click();
+      assert.equal((await read).status(), 200);
+      student.off('request', collect);
+      assert.equal(writes.length, 2);
+      const key = await writes[0].headerValue('idempotency-key');
+      assert.ok(key);
+      assert.equal(await writes[1].headerValue('idempotency-key'), key);
+      assert.equal(writes[0].postData(), writes[1].postData());
       const row = await db.registration.findFirstOrThrow({ where: { activity_id: first.id, student: { student_no: '0000000001' } } });
+      assert.equal(await db.registrationHistory.count({ where: { registration_id: row.id } }), 1);
       const detail = web + '/registrations/' + row.id;
       async function retract() {
         await student.goto(detail);

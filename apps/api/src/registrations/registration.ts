@@ -249,7 +249,7 @@ export async function apply(
   // 已有有效报名不再占用名额，但后续冲突仍须指向原请求中的报名项。
   const adding = ids.flatMap((item_id, index) => {
     const existing = byItem.get(item_id);
-    return !existing || existing.status === 'withdrawn' ? [{ item_id, status: 'submitted', row: index + 1 }] : [];
+    return !existing || existing.status === 'withdrawn' ? [{ item_id, row: index + 1 }] : [];
   });
   let freshWithoutAnswers: Registration[] | undefined;
   if (adding.length) {
@@ -260,7 +260,7 @@ export async function apply(
         .map((row) => row.item_id),
       ...adding.map(change => change.item_id),
     ]);
-    await checkCapacity(tx, activity.id, approved, adding);
+    await checkCapacity(tx, activity.id, approved, adding, 'submitted');
     const response_id = await responseFor(tx, activity.id, student_id, approved.questions ?? [], input);
     const data = {
       status: 'submitted',
@@ -373,10 +373,7 @@ export async function decideBatch(
   });
   if (failures.length) throw new BusinessError(409, failures[0].code, failures[0].message, failures);
   if (input.decision !== 'rejected') {
-    await checkCapacity(tx, activity.id, approved!, ids.map(id => {
-      const row = byId.get(id)!;
-      return { id, item_id: row.item_id, status: input.decision, previous: row.status };
-    }));
+    await checkCapacity(tx, activity.id, approved!, ids.map(id => byId.get(id)!), input.decision);
     await checkReactivation(tx, activity.id, approved!, rows.filter(row => row.status === 'rejected'));
   }
   const changed = await tx.registration.updateManyAndReturn({

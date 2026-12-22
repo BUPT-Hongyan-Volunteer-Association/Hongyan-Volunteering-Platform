@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { activityBounds, lastServiceEnd, serviceDates, serviceDateText } from '@hongyan/contracts/activity';
+import { occurrences, serviceDates, serviceDateText, serviceSlotText } from '@hongyan/contracts/activity';
 import { hasStudentAccess } from '../identity';
 const UiSelect = defineAsyncComponent(() => import('@hongyan/ui/UiSelect.vue'));
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import {
-  ApiError,
   listActivities,
   getActivity,
   type Activity,
@@ -16,26 +15,20 @@ import { dateWindow, validDate, validUnit, windowLabel } from '@hongyan/ui/timeW
 import {
   activityPrimaryStatus,
   capacityUnit,
+  localDateTime,
   phaseLabels,
   phaseOptions,
 } from '@hongyan/ui/activityDisplay';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 const ActivityDetail = defineAsyncComponent(() => import('./ActivityDetail.vue'));
 const ServiceCalendar = defineAsyncComponent(() => import('@hongyan/ui/ServiceCalendar.vue'));
-import { onPageReturn } from '@hongyan/ui/onPageReturn';
-import { onPageOverflow, pageNumber } from '@hongyan/ui/usePageRead';
+import { signupDenied, useActivityRead } from './useActivityRead';
+import { pageNumber } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
 const props = defineProps<{ profile: Profile }>();
 const route = useRoute(),
   router = useRouter();
-const rows = ref<Activity[]>([]),
-  detail = ref<Activity>(),
-  loadedListPath = ref(''),
-  total = ref(0),
-  pageSize = ref(20),
-  busy = ref(true),
-  error = ref('');
 const search = ref('');
 const filtersOpen = ref(false);
 const narrow = window.matchMedia('(max-width: 700px)');
@@ -45,14 +38,7 @@ function resize() {
   showFilters.value = !narrow.matches;
   showCalendar.value = !calendarHidden.matches;
 }
-// Public list rows already contain the approved introduction; private signup data only comes from detail.
-const visibleDetail = computed(() => detail.value?.id === route.params.id ? detail.value
-  : !error.value ? rows.value.find(row => row.id === route.params.id) : undefined);
-const listChanging = computed(() => busy.value && loadedListPath.value !== route.fullPath);
-const cards = computed(() => rows.value.map(row => ({ row, firstDay: serviceDates(row.schedule).duration_start_date })));
 const page = computed(() => pageNumber(route.query.page));
-onPageOverflow(() => loadedListPath.value === route.fullPath
-  ? { page: page.value, total: total.value, page_size: pageSize.value } : undefined);
 const selectedDay = computed(() => (validDate(route.query.date) ? route.query.date : ''));
 const unit = computed(() => (validUnit(route.query.unit) ? route.query.unit : 'day'));
 const range = computed(() =>
@@ -74,17 +60,7 @@ const status = computed(() =>
     ? route.query.status
     : 'published',
 );
-const filtered = computed(
-  () =>
-    !!(
-      route.query.q ||
-      campus.value ||
-      phase.value ||
-      selectedDay.value ||
-      route.query.ongoing ||
-      status.value !== 'published'
-    ),
-);
+const filtersSet = computed(() => campus.value || phase.value || selectedDay.value || route.query.ongoing || status.value !== 'published');
 const listQuery = computed(() => ({
   ...route.query,
   item: undefined,
@@ -92,166 +68,123 @@ const listQuery = computed(() => ({
   detail: undefined,
   view: undefined,
 }));
-let serial = 0;
-let pendingPath = '';
-let leftPage = false;
-function invalidateReturnRead() {
-  leftPage = true;
-}
-function onVisibilityChange() {
-  if (document.hidden) invalidateReturnRead();
-}
-let scrollPosition = 0;
-let returnActivity = '';
-const rememberScroll = (id: string) => {
-  returnActivity = id;
-  scrollPosition = window.scrollY;
-};
-function filter(changes: LocationQueryRaw) {
-  scrollPosition = 0;
-  const target = { path: '/', query: { ...listQuery.value, ...changes, page: undefined } };
-  if (router.resolve(target).fullPath !== route.fullPath) return router.push(target);
-  if (pendingPath !== route.fullPath) return load();
-}
-async function load(keepDetail = false) {
-  const index = ++serial;
-  pendingPath = route.fullPath;
-  busy.value = true;
-  error.value = '';
-  if (!keepDetail) {
-    detail.value = undefined;
-    search.value = String(route.query.q ?? '');
-    // Restore against the retained list height before waiting for the network.
-    void nextTick(() => {
-      if (index !== serial) return;
-      window.scrollTo(0, route.params.id ? 0 : scrollPosition);
-      if (!route.params.id && returnActivity) {
-        document.getElementById('public-' + returnActivity)?.focus({ preventScroll: true });
-        returnActivity = '';
-      }
+const { list, detail, changing, loading, error, load, clear } = useActivityRead(async signal => {
+  if (route.params.id) {
+    const { data } = await getActivity({
+      path: { id: String(route.params.id) },
+      query: { scope: route.query.scope === 'mine' ? 'mine' : undefined },
+      signal, throwOnError: true,
     });
+    return data.data;
   }
-  try {
-    if (route.params.id) {
-      const response = await getActivity({
-        path: { id: String(route.params.id) },
-        query: { scope: route.query.scope === 'mine' ? 'mine' : undefined },
-        throwOnError: true,
-      });
-      if (index === serial) detail.value = response.data.data;
-    } else {
-      const response = await listActivities({
-        query: {
-          scope: 'public',
-          page: page.value,
-          q: String(route.query.q || '') || undefined,
-          status: status.value,
-          campus: campus.value || undefined,
-          registration_phase: phase.value,
-          is_ongoing: route.query.ongoing ? true : undefined,
-          from: range.value && new Date(range.value.start).toISOString(),
-          to: range.value && new Date(range.value.end).toISOString(),
-        },
-        throwOnError: true,
-      });
-      if (index === serial) {
-        loadedListPath.value = route.fullPath;
-        rows.value = response.data.data.items;
-        total.value = response.data.data.total;
-        pageSize.value = response.data.data.page_size;
-      }
-    }
-  } catch (e) {
-    if (index === serial) {
-      if (e instanceof ApiError && [401, 403, 404].includes(e.status ?? 0)) {
-        detail.value = undefined;
-        rows.value = [];
-        loadedListPath.value = '';
-      }
-      error.value = e instanceof Error ? e.message : '读取失败';
-    }
-  } finally {
-    if (index === serial) {
-      pendingPath = '';
-      busy.value = false;
-    }
+  const { data } = await listActivities({
+    query: {
+      scope: 'public', page: page.value, status: status.value,
+      q: String(route.query.q || '') || undefined,
+      campus: campus.value || undefined,
+      registration_phase: phase.value,
+      is_ongoing: route.query.ongoing ? true : undefined,
+      from: range.value && new Date(range.value.start).toISOString(),
+      to: range.value && new Date(range.value.end).toISOString(),
+    },
+    signal, throwOnError: true,
+  });
+  return data.data;
+});
+const deniedProfile = shallowRef<Profile>();
+provide(signupDenied, id => {
+  if (id !== detail.value?.id) return;
+  deniedProfile.value = props.profile;
+  clear();
+  error.value = '当前身份无法办理报名，请重新核对';
+  window.dispatchEvent(new Event('hongyan-roles-changed'));
+});
+// 列表只预览获批简介，报名表必须等本人详情。
+const visibleDetail = computed(() => detail.value ?? (!error.value
+  ? list.value?.items.find(row => row.id === route.params.id) : undefined));
+function serviceSummary(row: Activity) {
+  const schedule = row.schedule;
+  const { duration_start_date: firstDay, duration_end_date: end } = serviceDates(schedule);
+  const dates = firstDay && firstDay === end ? '' : serviceDateText(schedule);
+  if (!schedule || schedule.schedule_type === 'date_range') return { row, firstDay, time: dates };
+  if (schedule.schedule_type === 'continuous')
+    return { row, firstDay, time: serviceSlotText(schedule.starts_at, schedule.ends_at, dates ? undefined : firstDay) };
+  if (schedule.schedule_type === 'weekly' && dates) {
+    const slot = schedule.weekly_slots[0];
+    const rule = slot && '每周' + '一二三四五六日'[slot.weekday - 1] + ' ' + slot.start_time + '–' +
+      (slot.end_day_offset ? '次日 ' : '') + slot.end_time + (schedule.weekly_slots.length > 1 ? ' 等' : '');
+    return { row, firstDay, time: [dates, rule].filter(Boolean).join(' · ') };
   }
+  const slots = schedule.schedule_type === 'custom' ? schedule.slots : Array.from(occurrences(schedule), s => s.slot);
+  const first = slots[0];
+  const time = first && serviceSlotText(first.starts_at, first.ends_at, firstDay) +
+    (slots.length > 1 ? ' 等 ' + slots.length + ' 段' : '');
+  return { row, firstDay, time: [dates, time].filter(Boolean).join(' · ') };
 }
+const cards = computed(() => list.value?.items.map(serviceSummary) ?? []);
+let origin: { id: string; top: number; path: string } | undefined;
+function rememberScroll(id: string) {
+  origin = { id, top: window.scrollY, path: route.fullPath };
+}
+function filter(changes: LocationQueryRaw) {
+  const target = { path: '/', query: { ...listQuery.value, ...changes, page: undefined } };
+  return router.resolve(target).fullPath === route.fullPath ? load() : router.push(target);
+}
+const submitted = ref(false);
+watch(detail, () => { submitted.value = false; }, { flush: 'sync' });
 function applied(records: Registration[]) {
   if (!detail.value || !records.length || records.some(record => record.activity_id !== detail.value?.id)) return;
   const own = new Map((detail.value.my_registrations ?? []).map(row => [row.id, row]));
   for (const record of records) own.set(record.id, record);
   detail.value = { ...detail.value, my_registrations: [...own.values()], ...(detail.value.registration_mode !== 'batch' && { my_registration_status: records[0].status }) };
-  void load(true);
-}
-function refreshDetail() {
-  void load(true);
-}
-watch(
-  () => route.fullPath,
-  () => { if (route.path === '/' || route.path.startsWith('/activities/')) void load(); },
-  { immediate: true },
-);
-// Re-read at the next server-evaluated boundary even if the student keeps this tab open.
-watch([detail, rows], ([current, list], _, cleanup) => {
-  // A currently hidden activity can enter a time-based list filter while the page stays open.
-  let delay = !current && (phase.value || route.query.ongoing) ? 60_000 : Infinity;
-  for (const activity of current ? [current] : list) {
-    if (!activity.state_evaluated_at || activity.status !== 'published') continue;
-    const now = Date.parse(activity.state_evaluated_at);
-    const bounds = activityBounds(activity.schedule);
-    const boundaries = [Date.parse(activity.registration_opens_at ?? ''), Date.parse(activity.registration_closes_at ?? ''), bounds?.start, bounds?.end, lastServiceEnd(activity.schedule)];
-    for (const at of boundaries) if (at !== undefined && at > now) delay = Math.min(delay, at - now);
-  }
-  if (delay === Infinity) return;
-  const timer = window.setTimeout(() => {
-    if (document.visibilityState === 'visible') refreshDetail();
-  }, Math.min(2147483647, delay));
-  cleanup(() => window.clearTimeout(timer));
-});
-watch(() => hasStudentAccess(props.profile) && props.profile.student?.id, () => {
-  rows.value = [];
-  loadedListPath.value = '';
+  submitted.value = true;
   void load();
-});
-// A focus event during navigation can use the ongoing read. Returning after a blur
-// must verify the current permissions and registration state with a new request.
-onPageReturn(() => {
-  if (leftPage || pendingPath !== route.fullPath) refreshDetail();
-  leftPage = false;
-});
+}
+watch(() => route.fullPath, async path => {
+  search.value = String(route.query.q ?? '');
+  await nextTick();
+  if (path !== route.fullPath) return;
+  if (!route.params.id && origin?.path === path) {
+    window.scrollTo(0, origin.top);
+    const entry = document.getElementById('public-' + origin.id);
+    entry?.focus({ preventScroll: true });
+    entry?.scrollIntoView({ block: 'nearest' });
+    origin = undefined;
+  } else window.scrollTo(0, 0);
+}, { immediate: true });
+watch(() => hasStudentAccess(props.profile) && props.profile.student?.id, () => {
+  clear();
+  void load();
+}, { flush: 'sync' });
 onMounted(() => {
-  window.addEventListener('blur', invalidateReturnRead);
-  document.addEventListener('visibilitychange', onVisibilityChange);
-  narrow.addEventListener('change', resize); calendarHidden.addEventListener('change', resize);
+  narrow.addEventListener('change', resize);
+  calendarHidden.addEventListener('change', resize);
 });
 onUnmounted(() => {
-  window.removeEventListener('blur', invalidateReturnRead);
-  document.removeEventListener('visibilitychange', onVisibilityChange);
-  narrow.removeEventListener('change', resize); calendarHidden.removeEventListener('change', resize);
-  serial++;
+  narrow.removeEventListener('change', resize);
+  calendarHidden.removeEventListener('change', resize);
 });
 const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
 </script>
 <template>
   <template v-if="route.params.id">
     <p v-if="detail && error" role="alert">
-      {{ error }} <button @click="refreshDetail">重新读取详情</button>
+      {{ submitted ? '报名已提交，详情刷新失败，无需重复报名' : error }} <button @click="load">重新读取详情</button>
     </p>
     <ActivityDetail
       v-if="visibleDetail"
       :activity="visibleDetail"
       :key="visibleDetail.id" :preview="!detail"
-      :refreshing="busy || !!error" :student="profile.student" @refresh="refreshDetail"
+      :refreshing="loading || !!error" :student="profile.student" @refresh="load"
       @applied="applied"
-      :show-registrations="hasStudentAccess(profile)"
+      :show-registrations="profile !== deniedProfile && hasStudentAccess(profile)"
     />
     <template v-else>
       <RouterLink class="back-link" :to="{ path: '/', query: listQuery }"
         ><UiIcon name="ArrowLeft" />返回活动列表</RouterLink
       >
       <h1>活动详情</h1>
-      <p v-if="busy" role="status">正在读取…</p>
+      <p v-if="loading" role="status">正在读取…</p>
       <p v-else-if="error" role="alert">{{ error }} <button @click="load()">重试</button></p>
     </template>
   </template>
@@ -284,7 +217,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
             @click="filtersOpen = !filtersOpen"
           >
             <UiIcon name="Filter" />筛选<span
-              v-if="campus || phase || selectedDay || route.query.ongoing || status !== 'published'"
+              v-if="filtersSet"
               >（已设置）</span
             ><UiIcon name="ArrowDown" />
           </button>
@@ -328,14 +261,12 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
         </div>
         <div class="result-heading">
           <h2>公开活动</h2>
-          <span v-if="loadedListPath && !error">共 {{ total }} 项</span>
+          <span v-if="loading" role="status">正在读取活动…</span>
+          <span v-else-if="list && !error">共 {{ list.total }} 项</span>
           <button
-            v-if="filtered"
+            v-if="filtersSet || route.query.q"
             class="quiet compact reset"
-            @click="
-              scrollPosition = 0;
-              router.push('/');
-            "
+            @click="router.push('/')"
           >
             清除筛选
           </button>
@@ -353,14 +284,13 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
             <UiIcon name="Close" />
           </button>
         </p>
-        <p v-if="listChanging && !rows.length" class="notice" role="status">正在读取活动…</p>
-        <p v-else-if="error" role="alert">{{ error }} <button @click="load()">重试</button></p>
-        <div v-else-if="!rows.length" class="empty-state">
+        <p v-if="error" role="alert">{{ error }} <button @click="load()">重试</button></p>
+        <div v-else-if="!loading && !cards.length" class="empty-state">
           <UiIcon name="Search" />
           <p>暂无匹配的公开活动</p>
         </div>
-        <ul v-else class="activity-list" :aria-busy="busy" :inert="listChanging">
-          <li v-for="{ row, firstDay } in cards" :key="row.id">
+        <ul v-else-if="cards.length" class="activity-list" :aria-busy="loading" :inert="changing">
+          <li v-for="{ row, firstDay, time } in cards" :key="row.id">
             <time
               class="date-tile"
               v-if="firstDay"
@@ -392,9 +322,12 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
                     [row.campus, row.location].filter(Boolean).join(' · ')
                   }}</span
                 >
-                <span><UiIcon name="Calendar" />{{ serviceDateText(row.schedule) }}</span>
+                <span v-if="time"><UiIcon name="Calendar" />{{ time }}</span>
               </div>
               <div class="entry-foot">
+                <span v-if="row.status === 'published' && row.registration_closes_at">
+                  报名截止 <time :datetime="row.registration_closes_at">{{ localDateTime(row.registration_closes_at) }}</time>
+                </span>
                 <span>录取名额 {{ row.capacity }} {{ capacityUnit(row) }}</span>
               </div>
             </div>
@@ -402,16 +335,11 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
           </li>
         </ul>
         <Pager
-          v-if="loadedListPath && !error && total > pageSize"
+          v-if="list && !error && list.total > list.page_size"
           :page="page"
-          :size="pageSize"
-          :total="total"
-          @change="
-            (p) => {
-              scrollPosition = 0;
-              router.push({ query: { ...listQuery, page: p } });
-            }
-          "
+          :size="list.page_size"
+          :total="list.total"
+          @change="p => router.push({ query: { ...listQuery, page: p } })"
         />
       </section>
       <ServiceCalendar v-if="showCalendar"
@@ -588,6 +516,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
 .meta-line {
   margin-block: 8px;
 }
+.meta-line > span { min-width: 0; overflow-wrap: anywhere; }
 .entry-foot {
   display: flex;
   flex-wrap: wrap;

@@ -1,4 +1,4 @@
-import type { Activity, ActivityInput, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision } from './generated/types.gen.js';
+import type { Activity, ActivityInput, ItemInventory, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision } from './generated/types.gen.js';
 
 export function isUnpublishedDraft(activity: Pick<Activity, 'status' | 'published_revision'>) {
   return activity.published_revision == null && activity.status === 'draft';
@@ -17,6 +17,38 @@ export const registrationLabels: Record<Registration['status'], string> = {
 
 export function canChangeRegistration(status: string, decision: RegistrationDecision['decision']) {
   return ['submitted', 'waitlisted', 'rejected'].includes(status) && status !== decision;
+}
+
+type Capacity = Pick<ItemInventory, 'capacity' | 'waitlist_capacity' | 'accepted_count' | 'waitlisted_count' | 'active_count'>;
+type Target = RegistrationDecision['decision'] | 'submitted';
+const emptySelection = { count: 0, accepted: 0, waitlisted: 0, active: 0 };
+
+/** 按报名项统计变更前的占位。待处理转录取或候补不再占一份有效报名。 */
+export function selectedByItem(rows: readonly { item_id?: string; status?: string }[]) {
+  const groups = new Map<string | undefined, typeof emptySelection>();
+  for (const row of rows) {
+    const group = groups.get(row.item_id) ?? { ...emptySelection };
+    group.count++;
+    if (row.status === 'accepted') group.accepted++;
+    if (row.status === 'waitlisted') group.waitlisted++;
+    if (activeRegistrationStatuses.some(status => status === row.status)) group.active++;
+    groups.set(row.item_id, group);
+  }
+  return groups;
+}
+
+export function registrationCapacity(pool: Capacity, selected = emptySelection) {
+  const accepted = pool.capacity - pool.accepted_count;
+  const waitlisted = pool.waitlist_capacity - pool.waitlisted_count;
+  const active = pool.capacity + pool.waitlist_capacity - pool.active_count;
+  function conflict(target: Target = 'submitted') {
+    if (target === 'rejected') return '';
+    if (accepted + selected.accepted < (target === 'accepted' ? selected.count : 0)) return '录取名额不足';
+    if (waitlisted + selected.waitlisted < (target === 'waitlisted' ? selected.count : 0)) return '候补名额不足';
+    if (active + selected.active < selected.count) return '报名已满';
+    return '';
+  }
+  return { accepted, waitlisted, active, conflict };
 }
 
 export function sameRegistrationItem(before: RegistrationItem, after: RegistrationItem) {
@@ -78,20 +110,21 @@ export function parseCalendarDate(value: unknown): Date | null {
 export const localDate = (value: string | number | Date) =>
   new Date(new Date(value).getTime() + 8 * 3600000).toISOString().slice(0, 10);
 
-function registrationSlotText(start: string, end: string) {
+export function serviceSlotText(start: string, end: string, shownDate?: string) {
   const beijing = (value: string) => new Date(Date.parse(value) + 8 * 3600000).toISOString();
   const first = beijing(start), last = beijing(end);
   const date = first.slice(0, 10);
+  const prefix = date === shownDate ? '' : date + ' ';
   if (first.endsWith('T00:00:00.000Z') && Date.parse(end) - Date.parse(start) === 86400000)
-    return date + ' 全天';
-  const from = date + ' ' + first.slice(11, 16);
+    return prefix + '全天';
+  const from = prefix + first.slice(11, 16);
   return date === last.slice(0, 10)
     ? from + '–' + last.slice(11, 16)
     : from + ' 至 ' + last.slice(0, 16).replace('T', ' ');
 }
 
 export function registrationItemLabel(item: Pick<RegistrationItem, 'role' | 'starts_at' | 'ends_at'>) {
-  const slot = item.starts_at && item.ends_at && registrationSlotText(item.starts_at, item.ends_at);
+  const slot = item.starts_at && item.ends_at && serviceSlotText(item.starts_at, item.ends_at);
   return [item.role, slot].filter(Boolean).join(' · ');
 }
 
