@@ -11,7 +11,8 @@ import { computed, provide, onUnmounted, ref, watch } from 'vue';
 import { message, noAccess } from '@hongyan/ui/usePageRead';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, type HistoryState } from 'vue-router';
+import { activityGroups, activityNotices, corrections, edit, incidents, managed, managedSchedule, managedSource, overview } from '../router';
 import {
   getActivityMembers, listActivityParticipants,
   getManagedActivity,
@@ -23,15 +24,23 @@ import {
 const props = defineProps<{ profile: Profile }>();
 const route = useRoute(), router = useRouter();
 const origin = window.history.state?.scheduleReturn;
-const scheduleReturn =
-  typeof origin === 'string' && /^\/managed-schedule(?:\?|$)/.test(origin) ? origin : undefined;
-const base = computed(() => '/managed/' + route.params.id);
+const scheduleReturn = typeof origin === 'string' && router.resolve(origin).name === managedSchedule.name ? origin : undefined;
+const listOrigin = route.meta.listOrigin as HistoryState | undefined;
+useListOrigin();
+const sourceQuery = computed(() => managedSource(route.query));
+const tab = computed(() => route.meta.tab ?? route.name);
+const isEditor = computed(() => tab.value === edit.name);
+const isTeam = computed(() => tab.value === overview.name);
+const group = computed(() => activityGroups.find(group => group.links.some(link => link.name === tab.value)));
+function destination(name: string) {
+  return { name, params: { id: route.params.id }, query: sourceQuery.value };
+}
 const detail = ref<ManagedActivityDetail>();
 const activity = computed(() => detail.value?.activity);
 const editingOnly = computed(() => !!activity.value && isUnpublishedDraft(activity.value));
 watch([editingOnly, () => route.fullPath], ([limited]) => {
-  if (limited && activity.value?.id === route.params.id && route.name !== 'activity-edit')
-    void router.replace({ path: base.value + '/edit', query: route.query,
+  if (limited && activity.value?.id === route.params.id && !isEditor.value)
+    void router.replace({ name: edit.name, query: route.query,
       state: scheduleReturn ? { scheduleReturn } : undefined });
 });
 function showDetail(next: ManagedActivityDetail) {
@@ -40,17 +49,6 @@ function showDetail(next: ManagedActivityDetail) {
     next.activity.version >= (activity.value?.version ?? 0)
   )
     detail.value = next;
-}
-const groups = [
-  { name: '活动设置', links: [['', '团队与交接'], ['edit', '编辑与送审']] },
-  { name: '报名管理', links: [['roster', '报名名单'], ['requests', '退出与恢复']] },
-  { name: '通知与现场', links: [['notices', '通知与回执'], ['incidents', '异常登记']] },
-  { name: '时长管理', links: [['batches', '时长批次'], ['hours', '时长台账'], ['corrections', '错账修复'], ['appeals', '时长反馈']] },
-] as const;
-const area = computed(() => route.meta.area ?? '');
-const group = computed(() => groups.find(g => g.links.some(([path]) => path === area.value))!);
-function destination(path: string) {
-  return { path: path ? base.value + '/' + path : base.value, query: sourceQuery.value };
 }
 let handoff: { purpose: PeoplePurpose; activityId: string; actorId: string; selection: PeopleSelection } | undefined;
 let rosterFilters: RosterFilters | undefined;
@@ -62,7 +60,7 @@ provide(peopleHandoff, {
   },
   async open(purpose, studentIds, stillCurrent, filters) {
     const activityId = activity.value?.id, actorId = props.profile.account_id;
-    const from = route.name === 'activity-notices' ? 'notice' : 'roster';
+    const from = tab.value === activityNotices.name ? 'notice' : 'roster';
     const turn = generation;
     const current = () => generation === turn && stillCurrent() && activity.value?.id === activityId && self.value &&
       actorId === props.profile.account_id && !verifying.value && !error.value;
@@ -84,8 +82,9 @@ provide(peopleHandoff, {
     if (filters) rosterFilters = filters;
     let opened = false;
     try {
-      opened = !await router.push({ path: base.value + (purpose === 'notice' ? '/notices' : '/incidents'),
-        query: { ...sourceQuery.value, ...(purpose === 'notice' && { compose: '1' }) } });
+      opened = !await router.push(purpose === 'notice'
+        ? { ...destination(activityNotices.name), query: { ...sourceQuery.value, compose: '1' } }
+        : destination(incidents.name));
     } finally {
       if (!opened && handoff === next) {
         handoff = undefined;
@@ -110,9 +109,6 @@ const access = ref<'unknown' | 'member' | 'lost' | 'unavailable'>('unknown');
 const inaccessible = computed(() => access.value === 'lost' || access.value === 'unavailable');
 const backSchedule = computed(() => !inaccessible.value && scheduleReturn);
 const verifying = ref(false);
-const sourceQuery = computed(() => ({ page: route.query.page, managed_q: route.query.managed_q }));
-const originArea = route.meta.area === 'roster' || route.meta.area === 'incidents' ? route.meta.area : 'managed';
-const returnTop = useListOrigin();
 const self = computed(() => members.value.find((m) => m.account_id === props.profile.account_id));
 const transferTarget = ref('');
 const transferMessage = computed(() => {
@@ -176,7 +172,7 @@ async function load(clear = true) {
 }
 const refresh = () => load(false);
 function recheckAccess() {
-  if (route.name === 'activity-notices') clearWorkspace();
+  if (tab.value === activityNotices.name) clearWorkspace();
   void refresh();
 }
 function refreshLifecycle(notice?: string) {
@@ -188,8 +184,8 @@ onPageReturn(refresh);
 onUnmounted(() => { generation++; });
 </script>
 <template>
-  <RouterLink class="back-link" :to="backSchedule || { path: '/managed', query: { page: sourceQuery.page, q: sourceQuery.managed_q },
-    state: { returnFocus: originArea + '-' + route.params.id, returnTop } }"
+  <RouterLink class="back-link" :to="backSchedule || { name: managed.name, query: { page: sourceQuery.page, q: sourceQuery.managed_q },
+    state: listOrigin }"
     ><UiIcon name="ArrowLeft" />{{ backSchedule ? '返回日程' : '返回我的管理活动' }}</RouterLink
   >
   <p v-if="error" role="alert">{{ error }} <button @click="refresh">重试</button></p>
@@ -206,29 +202,28 @@ onUnmounted(() => { generation++; });
       ><span v-if="activity.campus"><UiIcon name="Location" />{{ activity.campus }}</span
       ><span><UiIcon name="Calendar" />{{ serviceDateText(activity.schedule) }}</span>
     </p>
-    <nav v-if="!editingOnly" class="workspace-nav" aria-label="活动工作区">
+    <nav v-if="!editingOnly && group" class="workspace-nav" aria-label="活动工作区">
       <div class="groups">
-        <RouterLink v-for="entry in groups" :key="entry.name" :to="destination(entry.links[0][0])"
-          :aria-current="entry === group ? 'location' : undefined">{{ entry.name }}</RouterLink>
+        <RouterLink v-for="entry in activityGroups" :key="entry.label" :to="destination(entry.start.name)"
+          :aria-current="entry === group ? 'location' : undefined">{{ entry.label }}</RouterLink>
       </div>
-      <div class="section-nav" role="group" :aria-label="group.name">
-        <RouterLink v-for="[path, label] in group.links" :key="path" :to="destination(path)"
-          :class="{ current: area === path }" :aria-current="area === path ? 'page' : undefined">{{ label }}</RouterLink>
+      <div class="section-nav" role="group" :aria-label="group.label">
+        <RouterLink v-for="link in group.links" :key="link.name" :to="destination(link.name)"
+          :class="{ current: tab === link.name }" :aria-current="tab === link.name ? 'page' : undefined">{{ link.label }}</RouterLink>
       </div>
     </nav>
     <p v-if="lifecycleNotice" class="notice" role="status">{{ lifecycleNotice }}</p>
-    <RouterView v-if="route.name === 'activity-edit' || (!editingOnly && route.name !== 'managed-overview')" v-slot="{ Component }">
+    <RouterView v-if="isEditor || (!editingOnly && !isTeam)" v-slot="{ Component }">
       <component
         :is="Component"
         @denied="recheckAccess"
-        v-bind="
-          route.name === 'activity-edit'
-            ? { writesPaused: verifying || !!error, snapshot: detail, onLoaded: showDetail }
-            : { writesPaused: verifying || !!error,
-                ...(route.name === 'activity-notices' && { canPublishGathering: activity.status === 'published' }),
-                ...(route.name === 'activity-hour-corrections' && { accountId: profile.account_id }) }
-        "
-        :key="[profile.account_id, base, route.name === 'hour-batch' ? route.params.item : ''].join('/')"
+        :writes-paused="verifying || !!error"
+        v-bind="{
+          ...(isEditor && { snapshot: detail, onLoaded: showDetail }),
+          ...(tab === activityNotices.name && { canPublishGathering: activity.status === 'published' }),
+          ...(tab === corrections.name && { accountId: profile.account_id }),
+        }"
+        :key="[profile.account_id, route.params.id, route.meta.keyByItem ? route.params.item : ''].join('/')"
       />
     </RouterView>
     <section v-else-if="!editingOnly" class="reading-area">
@@ -242,7 +237,7 @@ onUnmounted(() => { generation++; });
         :team="team" :paused="verifying || !!error" @target="transferTarget = $event" @saved="applyTeam" @refresh="refresh" />
       <p v-else>你是本活动的协作者。成员变更由主负责人或授权后台办理</p>
     </section>
-    <ActivityLifecycle v-if="detail && (route.name === 'managed-overview' || route.name === 'activity-edit')" :key="activity.id"
+    <ActivityLifecycle v-if="detail && (isTeam || isEditor)" :key="activity.id"
       :detail="detail" :paused="verifying || !!error" @refresh="refreshLifecycle" />
   </template>
 </template>
@@ -254,12 +249,13 @@ onUnmounted(() => { generation++; });
   margin: 0 0 16px;
 }
 .groups {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   background: var(--surface);
   border-radius: var(--radius);
 }
 .groups a {
+  flex: 1 1 7em;
   display: grid;
   place-items: center;
   min-height: 44px;
@@ -272,7 +268,7 @@ onUnmounted(() => { generation++; });
 .groups a[aria-current] { color: white; background: var(--brand); }
 .section-nav { margin: 0 0 16px; gap: 0 24px; }
 @media (max-width: 700px) {
-  .groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .groups a { flex-basis: 50%; }
   .section-nav { gap: 0; }
   .section-nav a {
     flex: 1;

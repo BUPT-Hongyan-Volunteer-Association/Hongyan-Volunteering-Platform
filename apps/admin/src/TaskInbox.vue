@@ -2,7 +2,7 @@
 import { getTaskOverview } from '@hongyan/contracts';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
-import { queues } from './navigation';
+import { navigation, queues } from './navigation';
 
 defineProps<{ current: string }>();
 const { data, error, refresh } = usePageRead(() => true, async signal =>
@@ -13,7 +13,7 @@ defineExpose({ refresh });
 </script>
 
 <template>
-  <h1 v-if="$route.meta.section === 'inbox'">待办</h1>
+  <h1 v-if="$route.meta.section === 'inbox'">{{ navigation.inbox.label }}</h1>
   <nav aria-label="审核待办" class="tasks">
     <RouterLink v-for="item in queues" :key="item.to" :to="{ path: item.to, query: item.query }"
       :aria-current="current === item.to ? 'true' : undefined">
