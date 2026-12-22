@@ -9,9 +9,9 @@ import { Database } from '../dist/database.js';
 import { StudentImportService } from '../dist/students/import.service.js';
 import { WorkbookCpu } from '../dist/jobs/workbook-cpu.js';
 import { validate } from '../dist/validation.js';
-import { browser, result, waitForBatch, withFlowAccounts, xlsxType } from './api-client.mjs';
+import { browser, result, waitForBatch, withFlowAccounts } from './api-client.mjs';
 import { prepareTestDatabase, revokeWhileBlocked, seedStudents } from './prepare-test-database.mjs';
-import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
+import { buildWorkbook, rosterWorkbook as workbook, xlsxType } from './xlsx-fixture.mjs';
 
 const template = readFileSync(
   new URL('../../../packages/contracts/templates/学生建档导入模板_v1.5.xlsx', import.meta.url),
@@ -34,8 +34,6 @@ const batchPath = batch => imports + '/' + batch.id;
 const uploadRoster = (client, bytes, filename = '学生建档导入模板.xlsx', options) =>
   client.upload(imports, bytes, filename, { type: xlsxType, ...options });
 
-const workbook = (rows, options = {}) =>
-  buildWorkbook({ sheets: [rosterSheet(rows, options)], prefix: true, sharedStrings: true });
 const num = (value) => ({ n: String(value) });
 const formula = (value, result) => ({ f: value, v: result });
 
@@ -84,16 +82,13 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.equal(blank.status, 'invalid');
       assert.match(blank.error_message, /未找到可导入的数据行/);
 
-      const wrongSheet = await previewFile(buildWorkbook({
-        sheets: [rosterSheet([{ number: 2, values: ['0000000901', '测试', '', ''] }], { name: '填写说明' })],
-      }));
+      const wrongSheet = await previewRows([{ number: 2, values: ['0000000901', '测试', '', ''] }],
+        { name: '填写说明', sharedStrings: false });
       assert.equal(wrongSheet.status, 'invalid');
       assert.match(wrongSheet.error_message, /学生建档/);
 
-      const wrongHeader = await previewFile(buildWorkbook({
-        sheets: [rosterSheet([{ number: 2, values: ['0000000902', '测试'] }],
-          { columnOrder: ['学号', '姓名', '年级', '编号'] })],
-      }));
+      const wrongHeader = await previewRows([{ number: 2, values: ['0000000902', '测试'] }],
+        { columnOrder: ['学号', '姓名', '年级', '编号'], sharedStrings: false });
       assert.equal(wrongHeader.status, 'invalid');
       assert.match(wrongHeader.error_message, /表头/);
 
@@ -491,7 +486,7 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       ]) {
         const xml = '<?xml version="1.0" encoding="utf-8"?><x:worksheet ' + namespace +
           '><x:sheetData>' + data + '</x:sheetData></x:worksheet>';
-        const bytes = buildWorkbook({ sheets: [{ name: '学生建档', xml }], prefix: true });
+        const bytes = buildWorkbook({ xml });
         const start = Date.now();
         const batch = await previewFile(bytes, name + '.xlsx');
         const elapsed = Date.now() - start;

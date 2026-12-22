@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { button, capture, chooseDate, fits, focusPage, holdResponse, link, pickOption, settleRender, visible as shown } from './page-environment.mjs';
+import { uploadHourWorkbook } from './hour-pages-fixture.mjs';
 import { approvedBatch, ledgerActivity, ledgerDay, ledgerWorkbook, seedApprovedHours } from './hour-ledger-fixture.mjs';
 
 const text = (page, value) => page.getByText(value, { exact: typeof value === 'string' });
@@ -13,10 +14,7 @@ async function tab(page, name) {
 }
 
 async function sendWorkbook(page, name, bytes) {
-  await page.getByLabel('工作簿', { exact: true }).setInputFiles({
-    name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: bytes,
-  });
-  await button(page, '上传并预览').click();
+  await uploadHourWorkbook(page, name, bytes);
   await shown(text(page, '校验完成'));
   await button(page, '提交审核').click();
   await shown(text(page, '批次已提交审核'));

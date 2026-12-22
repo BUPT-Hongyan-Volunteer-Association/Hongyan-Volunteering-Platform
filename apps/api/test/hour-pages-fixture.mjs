@@ -3,8 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { seedStudents } from './prepare-test-database.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { chooseDate, fits, pickOption, holdResponse, loseWriteResponse, settleRender } from './page-environment.mjs';
+import { button as pageButton, chooseDate, fits, pickOption, holdResponse, loseWriteResponse, settleRender } from './page-environment.mjs';
 import { prepareHourPreviewFixture } from './hour-preview-fixture.mjs';
+import { xlsxType } from './xlsx-fixture.mjs';
+
+export async function uploadHourWorkbook(page, name, buffer) {
+  await page.getByLabel('工作簿', { exact: true }).setInputFiles({ name, buffer, mimeType: xlsxType });
+  await pageButton(page, '上传并预览').click();
+}
 
 export async function checkHourPages({ owner: page, web, db, first }) {
   const fixture = await prepareHourPreviewFixture(db, first);
@@ -16,13 +22,8 @@ export async function checkHourPages({ owner: page, web, db, first }) {
     await writeFile(resolve(evidence, '修正时长表.xlsx'), fixture.fixed);
   }
   const text = (value) => page.getByText(value, { exact: true });
-  const button = (name) => page.getByRole('button', { name, exact: true });
-  const upload = async (name, buffer) => {
-    await page.getByLabel('工作簿', { exact: true }).setInputFiles({
-      name, buffer, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    });
-    await button('上传并预览').click();
-  };
+  const button = name => pageButton(page, name);
+  const upload = (name, buffer) => uploadHourWorkbook(page, name, buffer);
   const download = async (label) => {
     const [file] = await Promise.all([page.waitForEvent('download'), button(label).click()]);
     return readFile(await file.path());

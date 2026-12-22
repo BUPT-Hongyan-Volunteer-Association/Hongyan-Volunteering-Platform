@@ -6,8 +6,6 @@ import { prepareTestDatabase } from './prepare-test-database.mjs';
 import { demoActivities } from '../scripts/demo-scenarios.mjs';
 import { pollUntil } from './poll-until.mjs';
 
-export const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
 export function result(response, expected = 200) {
   assert.equal(response.status, expected, response.message ?? response.code);
   return response.data;

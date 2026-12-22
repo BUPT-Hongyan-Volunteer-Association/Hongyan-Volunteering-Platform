@@ -11,6 +11,13 @@ import { withPages, shiftDay, link, button, fits, visible, openOptions, pickOpti
 
 const timelineRequest = url => url.pathname === '/api/v1/timeline';
 
+const pageOnly = page => url => timelineRequest(url) && url.searchParams.get('page') === page;
+const unavailable = route => route.fulfill({ status: 503, body: '' });
+const revoked = route => route.fulfill({
+  status: 403,
+  json: { code: 'forbidden', message: '当前身份无权执行此操作', request_id: randomUUID() },
+});
+
 function requestedPages(t, page, match = timelineRequest) {
   const requested = [];
   const record = request => {
@@ -479,17 +486,21 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await teacher.goto(scheduleAt('published'));
       await visible(row);
       assert.equal(await row.locator('.service-period').innerText(), date);
-      await teacher.goto(scheduleAt('working'));
-      await visible(row);
-      assert.equal(await row.locator('.service-period').innerText(), changedDates);
-      assert.match(await row.locator('.meta-line').innerText(), /待审核/);
+      async function openPendingRevision() {
+        await teacher.goto(scheduleAt('working'));
+        await visible(row);
+        assert.equal(await row.locator('.service-period').innerText(), changedDates);
+        assert.match(await row.locator('.meta-line').innerText(), /待审核/);
+        await row.getByRole('button').first().click();
+        await visible(detail.getByRole('heading', { name: title }));
+        const origin = new URL(teacher.url());
+        assert.equal(origin.searchParams.get('item'), pair.activity.id);
+        await link(teacher, '查看待审版本').click();
+        return origin;
+      }
 
       // 驳回后保留选中活动，日程恢复为获批版本的日期。
-      await row.getByRole('button').first().click();
-      await visible(detail.getByRole('heading', { name: title }));
-      assert.equal(new URL(teacher.url()).searchParams.get('item'), pair.activity.id);
-      const beforeReject = new URL(teacher.url());
-      await link(teacher, '查看待审版本').click();
+      const beforeReject = await openPendingRevision();
       await visible(button(teacher, '驳回'));
       await teacher.getByLabel('审核意见（驳回必填）').fill('按原安排执行');
       await button(teacher, '驳回').click();
@@ -535,14 +546,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
         },
       });
 
-      await teacher.goto(scheduleAt('working'));
-      await visible(row);
-      assert.equal(await row.locator('.service-period').innerText(), changedDates);
-      assert.match(await row.locator('.meta-line').innerText(), /待审核/);
-      await row.getByRole('button').first().click();
-      await visible(detail.getByRole('heading', { name: title }));
-      const beforeApprove = new URL(teacher.url());
-      await link(teacher, '查看待审版本').click();
+      const beforeApprove = await openPendingRevision();
       await visible(button(teacher, '批准发布'));
       await button(teacher, '批准发布').click();
       await visible(teacher.getByRole('status').filter({ hasText: '已批准发布' }));
@@ -830,13 +834,11 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       const query = '?' + new URLSearchParams({ date: paged, unit: 'week', view: 'list', q: '分页演示' });
       const requested = requestedPages(t, student);
       t.after(() => db.activity.deleteMany({ where: { activity_code: { startsWith: 'TL-92' } } }));
-      const failOnce = (route) => route.fulfill({ status: 503, body: '' });
-      const pageOnly = (page) => (url) => timelineRequest(url) && url.searchParams.get('page') === page;
 
       await student.goto(web + '/schedule' + query);
       const rows = student.locator('.schedule-list li');
       await visible(student.getByText('41 项（已显示 20）', { exact: false }));
-      await student.route(pageOnly('2'), failOnce, { times: 1 });
+      await student.route(pageOnly('2'), unavailable, { times: 1 });
       await student.locator('.schedule-more button').click();
       await button(student, '重试').click();
       await visible(student.getByText('41 项（已显示 40）', { exact: false }));
@@ -849,7 +851,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await link(student, '查看真实获批详情').click();
       await visible(student.getByRole('heading', { name: '分页演示 21', exact: true }));
       requested.length = 0;
-      await student.route(pageOnly('1'), failOnce, { times: 1 });
+      await student.route(pageOnly('1'), unavailable, { times: 1 });
       await link(student, '返回日程').click();
       await button(student, '重新读取').click();
       await visible(detail.getByRole('heading', { name: '分页演示 21' }));
@@ -955,21 +957,11 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await visible(teacher.locator('.schedule-list li').first());
       await teacher.locator('.schedule-list li').first().getByRole('button').first().click();
       await visible(teacher.getByRole('complementary', { name: '日程详情' }));
-      await teacher.route('**/api/v1/timeline**', (route) => route.fulfill({ status: 503, body: '' }), { times: 1 });
+      await teacher.route('**/api/v1/timeline**', unavailable, { times: 1 });
       await focusPage(teacher);
       await visible(teacher.getByText('状态待刷新，请重试', { exact: false }));
       assert.ok(await teacher.locator('.schedule-detail').isVisible());
-      await teacher.route('**/api/v1/timeline**', (route) =>
-        route.fulfill({
-          status: 403,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 'forbidden',
-            message: '当前身份无权执行此操作',
-            request_id: randomUUID(),
-          }),
-        }),
-      );
+      await teacher.route('**/api/v1/timeline**', revoked);
       try {
         await button(teacher, '重试').click();
         await visible(teacher.getByText(/无权查看该日程范围/));
@@ -988,18 +980,6 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await student.setViewportSize({ width: 1440, height: 900 });
       const timeline = (url) =>
         url.pathname === '/api/v1/timeline' && url.searchParams.get('q') === title;
-      const pageOnly = (page) => (url) => timelineRequest(url) && url.searchParams.get('page') === page;
-      const unavailable = (route) => route.fulfill({ status: 503, body: '' });
-      const revoked = (route) =>
-        route.fulfill({
-          status: 403,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 'forbidden',
-            message: '当前身份无权执行此操作',
-            request_id: randomUUID(),
-          }),
-        });
       const at = web + '/schedule?date=' + date + '&unit=week&view=list&q=' + encodeURIComponent(title);
       const loadTwoPages = async () => {
         await student.locator('.schedule-more button').click();
@@ -1114,7 +1094,7 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       const requested = requestedPages(t, student, timeline);
       await student.route(
         (url) => timeline(url) && url.searchParams.get('page') === '2',
-        (route) => route.fulfill({ status: 503, body: '' }),
+        unavailable,
         { times: 1 },
       );
       await focusPage(student);

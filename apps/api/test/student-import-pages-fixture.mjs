@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import { button, fits, holdResponse, link, loseWriteResponse, pickOption, settleRender } from './page-environment.mjs';
-import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
-
-const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const workbook = (rows) =>
-  buildWorkbook({ sheets: [rosterSheet(rows)], prefix: true, sharedStrings: true });
+import { rosterWorkbook as workbook, xlsxType as mimeType } from './xlsx-fixture.mjs';
 
 async function chooseRoster(page, file) {
   const picker = page.getByRole('button', { name: /选择或拖入学生建档模板|开始新批次|重新选择文件/ });
