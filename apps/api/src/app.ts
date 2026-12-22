@@ -1,4 +1,4 @@
-import { bodyLimits } from '@hongyan/contracts/validation';
+import { bodyLimits, defaultJsonBytes } from '@hongyan/contracts/validation';
 import { apiPath, fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -55,21 +55,18 @@ import { TimelineController } from './timeline/timeline.controller.js';
 class HttpErrorFilter implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost) {
     const response = host.switchToHttp().getResponse<Response>();
-    const status = error instanceof HttpException ? error.getStatus() : 500;
     const request_id = randomUUID();
-    if (status === 413) {
-      // 契约将上传超限归为字段错误。
+    response.set('Cache-Control', 'no-store');
+    if (error instanceof Error && 'type' in error && error.type === 'entity.too.large') {
+      error = new BusinessError(413, 'payload_too_large', '提交内容过大，请精简后重试');
+    } else if (error instanceof HttpException && error.getStatus() === 413) {
+      // 上传超限是文件字段的校验错误。
       const message = '文件不得超过 ' + fileLimit + '（' + maxFileBytes.toLocaleString('en-US') + ' 字节）';
-      response.status(422).set('Cache-Control', 'no-store').json({
-        code: 'validation_error', message, details: [{ field: 'file', code: 'validation_error', message }], request_id,
-      });
-      return;
+      error = new BusinessError(422, 'validation_error', message, [{ field: 'file', code: 'validation_error', message }]);
     }
+    const status = error instanceof HttpException ? error.getStatus() : 500;
     if (error instanceof BusinessError) {
-      response
-        .status(status)
-        .set('Cache-Control', 'no-store')
-        .json({ ...(error.getResponse() as object), request_id });
+      response.status(status).json({ ...(error.getResponse() as object), request_id });
       return;
     }
     let code = 'internal_error';
@@ -80,7 +77,7 @@ class HttpErrorFilter implements ExceptionFilter {
       code = STATUS_CODES[status]?.toLowerCase().replaceAll(' ', '_') ?? 'http_error';
       message = status === 404 ? '接口不存在' : '请求未能处理，请检查请求内容';
     }
-    response.status(status).set('Cache-Control', 'no-store').json({ code, message, request_id });
+    response.status(status).json({ code, message, request_id });
   }
 }
 
@@ -145,7 +142,7 @@ export async function createApp() {
         && path.test(req.url ?? ''),
     });
   }
-  app.useBodyParser('json', { limit: '100kb' });
+  app.useBodyParser('json', { limit: defaultJsonBytes });
   app.useGlobalGuards(app.get(SessionGuard));
   app.setGlobalPrefix(apiPath.slice(1));
   app.useGlobalFilters(new HttpErrorFilter());

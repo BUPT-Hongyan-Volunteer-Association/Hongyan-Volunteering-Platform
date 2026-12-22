@@ -37,6 +37,7 @@ const server = [
   'export type RequestBodies = {',
   ...Array.from(bodies, ([name, type]) => `  ${name}: Api.${type}['body'];`),
   '};',
+  'export const defaultJsonBytes = ' + spec['x-default-json-bytes'] + ';',
   'export const bodyLimits = ' + JSON.stringify(bodyLimits) + ' as const;',
   'export const components: object = ' + JSON.stringify(spec.components) + ';',
   '',

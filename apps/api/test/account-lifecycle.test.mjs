@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { defaultJsonBytes } from '@hongyan/contracts/validation';
 import { issueSession, SessionService } from '../dist/auth/session.service.js';
 import { Workflow } from '../dist/workflow.js';
 import { changeWhileBlocked } from './prepare-test-database.mjs';
@@ -114,6 +115,8 @@ test('账号凭证、角色授权与启停', t => withFlowAccounts(t, async ({
     const post = (data, token) => tech.write('POST', endpoint, data, token);
     assert.equal((await teacher.write('POST', endpoint, body)).status, 403);
     assert.equal((await student.write('POST', endpoint, body)).status, 403);
+    const oversized = await post({ ...body, reason: 'a'.repeat(defaultJsonBytes) });
+    assert.deepEqual([oversized.status, oversized.code], [413, 'payload_too_large']);
     assert.equal((await post({ ...body, role: 'student' })).status, 422);
     assert.equal((await post({ ...body, reason: '  ' })).status, 422);
     const [created, replay] = await Promise.all([post(body, key), post(body, key)]);
