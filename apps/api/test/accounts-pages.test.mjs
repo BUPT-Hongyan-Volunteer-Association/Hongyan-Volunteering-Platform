@@ -453,7 +453,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       assert.ok(writes[1] && writes[1] === writes[2], '用户复核后重试沿用幂等键');
     });
     await t.test('从我的账号管理核验原密码，沿用密码规则并轮换会话', async () => {
-      const username = '0000000004', replacement = 'A9' + randomUUID().slice(0, 6);
+      const username = '0000000004', replacement = 'A9' + randomUUID();
       await helper.goto(web);
       await link(helper, '我的').click();
       await link(helper, '账号管理').click();
