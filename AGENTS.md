@@ -6,7 +6,8 @@
 
 - 学生与负责人页面在 `apps/web`，审核后台在 `apps/admin`。页面专用组件就近放置，两端共用的组件与样式放在 `packages/ui`。界面改动遵循[三端界面规范](DESIGN.md)。
 - 服务端按业务归入 `apps/api/src` 的 `auth`、`activities` 或 `registrations` 等模块。时长工作簿解析、批次预览和错误报告归入 `hours`。
-- 接口变更先更新 `packages/contracts` 中的 OpenAPI，再生成客户端并更新调用方。页面通过共享请求层访问同源 `/api/v1`。
+- 接口变更先更新 `packages/contracts` 中的 OpenAPI，再生成客户端并更新调用方。页面通过共享请求层访问同源 `/api/v1`。请求体类型、表单约束、校区别名、工作簿元数据和资源链接由[同一生成命令](packages/contracts/generate.mjs)提供。运行 `pnpm contracts:generate` 刷新，生成目录不提交。权限和事务规则仍在服务端核验。
+- 导航标题、分组和高亮随[前台路由](apps/web/src/router.ts)与[后台导航](apps/admin/src/navigation.ts)声明维护。用[日期函数](packages/contracts/src/calendar.ts)处理北京时间，用[活动规则](packages/contracts/src/activity.ts)计算服务时段、报名项限制和余量。
 
 ## 数据与写入
 
@@ -17,6 +18,7 @@
 - 活动读取复用 `activities/read.ts`，时段校验复用 `activities/schedule.ts`。公开端只读获批版本。已发布活动的修订被驳回或撤回后，管理页回到获批版本。
 - 活动与报名写入复用 `workflow.ts` 的事务锁、授权和幂等回放。按服务器接收时间判定报名窗口，录取时在锁内复核版本、学生状态、获批安排及余量。各报名项共用活动报名窗口，录取、候补及有效报名容量分别按项核验。按北京时间计算活动总起止和进行中状态。决定、历史和事件一起提交。
 - 前端重试结果未知的写请求时沿用原幂等键。写入成功而刷新失败时只重试读取，版本冲突时先刷新复核。
+- 学生「我的参与」按本人可见活动筛选、计数并取页，再汇总各报名项、有效台账、通知与反馈。个人日程只看已录取活动。负责人[时长差异清单](apps/api/src/hours/reconciliation.ts)按服务日、录取历史与个人获批安排核对，不能写入时长、登记缺席或改变审批。
 - 后台活动审核队列使用 `GET /api/v1/admin/activity-reviews/summaries` 读取标题、版本、状态、送审时间和 ID。获取详情时再读冻结内容和变更差异，原完整列表保留兼容。
 - 负责人和审核员的时长批次列表使用 `GET /api/v1/hour-import-summaries`，分别传 `scope=activity`（必填 `activity_id`）或 `scope=review`。详情保留完整警告和审核快照。
 - 活动台账、学生本人查账和后台按学生查账共用 `readHourLedger`。旧记录保留原 ID 和数值，只有已批准批次或修复组产生的记录进入正式台账。
@@ -26,5 +28,7 @@
 ## 验证与交付
 
 优先运行已有回归用例。仅在需求明确要求，或现有用例无法覆盖本次改动的具体验收条件或回归风险时补充测试，避免重复覆盖同一行为。权限与并发用真实 API 和独立测试库验证，界面从对应角色的正常入口走查。[启动与测试命令](README.md#开发检查) · [共享记录组件](DESIGN.md#桌面布局与共享记录组件) · [三端运行示例](docs/ui-samples/README.md)
+
+试用使用专库和合成材料，启动、装载与清空见[独立试用](README.md#独立试用)。数据库客户端升级时复核 `trial:reset` 使用的 Prisma 表映射、非平台表隔离和事务回退。
 
 仅清理本轮生成的临时产物。`.local/` 包含开发库、工具链和体验凭证，按子目录核对后清理。凭证与令牌不得进入提交或日志。
