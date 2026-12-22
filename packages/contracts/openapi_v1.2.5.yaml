@@ -10164,7 +10164,7 @@ components:
       - total
     participation:
       type: object
-      required: [activity_id, activity_code, activity_title, activity_status, registrations, total_hours, incident_count, appeal_count]
+      required: [activity_id, activity_code, activity_title, activity_status, registrations, total_hours, incident_count, appeal_count, pending_notice_count, recent_notices]
       additionalProperties: false
       properties:
         activity_id: {type: string, format: uuid}
@@ -10179,6 +10179,21 @@ components:
           type: array
           items: {$ref: '#/components/schemas/registration'}
         total_hours: {type: string, description: 仅合计本人本活动已批准的有效时长，单位为小时。}
+        pending_notice_count: {type: integer, minimum: 0, description: 本人仍有确认资格的待确认通知总数，含已读未确认。}
+        recent_notices:
+          type: array
+          description: 本人收到的最近三条通知摘要，不含正文。
+          maxItems: 3
+          items:
+            type: object
+            required: [id, title, published_at, read, acknowledged]
+            additionalProperties: false
+            properties:
+              id: {type: string, format: uuid}
+              title: {type: string}
+              published_at: {type: string, format: date-time}
+              read: {type: boolean}
+              acknowledged: {type: boolean}
         incident_count: {type: integer, minimum: 0}
         appeal_count: {type: integer, minimum: 0}
     participation_page:

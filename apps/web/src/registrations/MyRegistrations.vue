@@ -44,7 +44,7 @@ function denied() {
 <template>
   <ParticipationList v-if="!item" @preview="preview = $event" />
   <section v-else class="reading-area">
-    <RouterLink class="back-link" :to="{ path: '/registrations', query: route.query, state: origin }">
+    <RouterLink class="back-link" :to="{ path: '/registrations', query: route.query, state: origin ?? { returnFocus: 'registration-' + item } }">
       <UiIcon name="ArrowLeft" />返回我的参与
     </RouterLink>
     <h1>报名详情</h1>

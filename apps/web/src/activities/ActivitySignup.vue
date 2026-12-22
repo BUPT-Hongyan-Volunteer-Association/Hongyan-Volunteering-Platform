@@ -171,7 +171,8 @@ async function submit() {
 }
 </script>
 <template>
-  <form ref="signupForm" class="signup" tabindex="-1" aria-label="活动报名" @submit.prevent="submit">
+  <slot v-if="activity.status !== 'published'" />
+  <form v-else ref="signupForm" class="signup" tabindex="-1" aria-label="活动报名" @submit.prevent="submit">
     <fieldset v-if="batch" id="signup-items" tabindex="-1" class="signup-group">
       <legend>报名项目</legend>
       <label v-for="{ item, label, remaining, reason } in itemOptions.values()" :key="item.id" class="signup-item">

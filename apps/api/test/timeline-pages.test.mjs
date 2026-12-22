@@ -582,11 +582,12 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       await student.waitForURL(url => url.pathname === '/activities/' + pair.activity.id);
       await visible(student.getByRole('heading', { name: title, exact: true }));
       assert.equal(new URL(student.url()).searchParams.get('scope'), 'mine');
-      await link(student, '我的参与').first().click();
+      assert.equal(await button(student, '申请报名').count(), 0);
+      await link(student.locator('.activity-detail'), '我的参与').click();
       const participation = student.getByRole('article').filter({ hasText: title });
-      await button(participation, '查看参与').click();
-      await visible(link(participation, '查看报名记录'));
-      assert.equal(await link(participation, '办理与进度').count(), 0);
+      await visible(participation.getByText('已归档 · 查看记录'));
+      await visible(participation.getByRole('link', {name: /查看报名记录/}));
+      assert.equal(await participation.getByRole('link', {name: /办理与进度/}).count(), 0);
       await link(participation, '查看活动详情').click();
       await visible(student.getByRole('heading', { name: title, exact: true }));
     });

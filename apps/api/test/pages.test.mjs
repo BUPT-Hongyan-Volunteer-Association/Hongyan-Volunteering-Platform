@@ -819,9 +819,34 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(pending.getByText('已确认收到，负责人可在回执里看到'));
       await button(pending, '重读通知').click();
       await visible(pending.getByText('本活动有 9 条通知待确认'));
-      assert.equal(writes, 2);
+      assert.equal(writes.length, 2);
       assert.equal(await db.noticeReceipt.count({ where: { student_id: studentId, read_at: { not: null },
         notice_id: { in: notices.map(n => n.id) } } }), 3, '仅标记点开的两条与此前在收件箱确认的一条');
+
+      const prior = await db.registration.create({ data: { activity_id: first.id, student_id: studentId, status: 'withdrawn' } });
+      t.after(() => db.registration.delete({ where: { id: prior.id } }));
+      await link(student.locator('.activity-detail'), '我的参与').click();
+      await link(student, '查看全部参与').click();
+      await visible(student.getByText('9 条通知待确认', { exact: true }));
+      await button(student, '查看参与').click();
+      await visible(button(pending, '展开通知'));
+      assert.equal(await db.noticeReceipt.count({ where: { student_id: studentId, read_at: null,
+        notice_id: { in: notices.map(n => n.id) } } }), 8);
+      const badge = student.locator('.notice-badge [aria-hidden=true]');
+      const before = Number(await badge.textContent());
+      await student.route(url => url.pathname.endsWith('/me/notices') && url.searchParams.get('activity_id') === first.id,
+        route => route.abort('failed'), { times: 1 });
+      await button(pending, '展开通知').click();
+      await visible(link(student, '查看本活动时长'));
+      await button(pending, '重读通知').click();
+      await button(pending, '下一页').click();
+      await visible(pending.getByText(prefix + '3', { exact: true }));
+      await button(pending, '下一页').click();
+      await visible(pending.getByText(prefix + '4', { exact: true }));
+      await button(pending, '确认收到').click();
+      await visible(student.getByText('8 条通知待确认', { exact: true }));
+      await visible(student.locator('.notice-badge').getByText(String(before - 1), { exact: true }));
+      assert.equal(writes.length, 3);
     });
 
     await t.test('指定通知接收人可跨页勾选，回执只含所选学生', async () => {
@@ -1520,11 +1545,13 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await button(student, '申请报名').click();
       await visible(button(student, '已提交，待审核'));
 
-      await student.locator('.activity-detail a[href="/registrations"]').click();
+      await link(student.locator('.activity-detail'), '我的参与').click();
+      await student.waitForURL(url => url.pathname === '/registrations');
+      assert.equal(new URL(student.url()).searchParams.get('activity_id'), first.id);
       await visible(student.getByRole('heading', { name: '我的参与' }));
-      await button(student.getByRole('article').filter({ hasText: demoActivities.open.title }), '查看参与').click();
+      await visible(student.getByText('等待审核结果', { exact: true }));
       const record = await holdResponse(student, url => url.pathname.endsWith('/me/registrations') && url.searchParams.has('id'));
-      await link(student, '办理与进度').click();
+      await student.getByRole('link', { name: /整项活动.*办理与进度/ }).click();
       try {
         await record.received;
         await visible(student.locator('.summary-list[inert]').getByText(demoActivities.open.title));
@@ -1574,7 +1601,8 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(student.getByText('已录取', { exact: true }));
       await link(student, '查看活动详情').click();
       await visible(student.getByText(instructions, { exact: true }));
-      await student.locator('.activity-detail a[href^="/registrations?expanded="]').click();
+      await link(student, '返回我的参与').click();
+      await student.waitForFunction(id => document.activeElement?.id === 'activity-' + id, first.id);
       await visible(student.getByRole('heading', { name: '我的参与' }));
       await visible(student.locator('.summary-list').getByText('已录取'));
       const row = await db.registration.findFirstOrThrow({
@@ -1589,7 +1617,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
     });
 
     await t.test('学生和负责人办理退出与恢复，保留原报名', async t => {
-      await link(student, '办理与进度').click();
+      await student.getByRole('link', { name: /整项活动.*办理与进度/ }).click();
       const detail = student.url();
       await student.getByLabel('申请原因').fill('时间冲突');
       const refreshed = student.waitForResponse(r => r.url().includes('/me/exit-requests?'));

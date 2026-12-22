@@ -202,7 +202,11 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await visible(owner.getByText('共 1 人次、1 人',{exact:false}));
       await firstRow.getByRole('button',{name:/查看/}).click();
       await answerValues(owner, firstAnswers);
-      await student.locator('.activity-detail a[href="/registrations"]').click();
+      await link(student.locator('.activity-detail'), '我的参与').click();
+      await student.waitForURL(url => url.pathname === '/registrations');
+      assert.equal(new URL(student.url()).searchParams.get('activity_id'), activityId);
+      await visible(student.locator('.summary-list').getByText(/讲解岗/));
+      await link(student, '查看全部参与').click();
       await visible(student.getByRole('heading', {name:'我的参与'}));
       await pickOption(student, '报名状态', '已录取');
       await visible(student.getByText('共 1 个活动', {exact:true}));
@@ -211,7 +215,9 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await fits(student);
       const registration = student.locator('.summary-list li').filter({hasText:'讲解岗'});
       await visible(registration.getByText('已录取',{exact:true}));
-      await link(registration,'办理与进度').click();
+      await visible(registration.locator('.matched'));
+      assert.equal(await student.locator('.summary-list .matched').count(), 1);
+      await registration.getByRole('link', {name:/办理与进度/}).click();
       await answerValues(student, firstAnswers);
       await student.getByLabel('申请原因').fill('需要退出这一岗');
       await button(student,'申请退出该报名项').click();
@@ -232,7 +238,7 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await visible(student.locator('.summary-list li').filter({hasText:'讲解岗'}).getByText('已退出',{exact:true}));
       await visible(student.locator('.summary-list li').filter({hasText:'签到岗'}).getByText('已提交，待审核',{exact:true}));
 
-      await link(student.locator('.summary-list li').filter({hasText:'讲解岗'}),'办理与进度').click();
+      await student.getByRole('link', {name:/讲解岗.*办理与进度/}).click();
       await student.getByLabel('申请原因').fill('时间可以重新安排');
       await button(student,'申请恢复报名').click();
       await button(student,'撤回恢复申请').click();
@@ -245,7 +251,9 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await visible(student.getByText('已批准',{exact:true}));
       await button(student,'恢复申请记录').click();
       await visible(student.getByText('已撤回',{exact:true}));
+      const currentRegistration = new URL(student.url()).pathname.split('/').at(-1);
       await link(student,'返回我的参与').click();
+      await student.waitForFunction(id => document.activeElement?.id === 'registration-' + id, currentRegistration);
       await visible(button(student, '收起'));
       assert.equal(new URL(student.url()).searchParams.get('expanded'), activityId);
 
@@ -337,7 +345,7 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
 
       // One student's reapplication replaces the current response for this item and retains its first submission.
       const secondItem = student.locator('.summary-list li').filter({hasText:'签到岗'});
-      await link(secondItem,'办理与进度').click();
+      await secondItem.getByRole('link', {name:/办理与进度/}).click();
       await button(student,'撤回报名').click();
       const withdrawDialog = student.getByRole('dialog', {name:'撤回报名'});
       await visible(withdrawDialog.getByText(/签到岗/));

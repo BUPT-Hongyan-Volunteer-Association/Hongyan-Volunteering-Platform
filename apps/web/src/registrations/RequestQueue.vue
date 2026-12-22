@@ -14,6 +14,7 @@ import { requestKinds, requestStates, type RequestKind } from './labels';
 const props = defineProps<{ registration: Registration; writesPaused?: boolean }>();
 const emit = defineEmits<{ denied: []; changed: [message: string] }>();
 const formKind = computed<RequestKind>(() => props.registration.status === 'exited' ? 'restoration' : 'exit');
+const published = computed(() => props.registration.activity_status === 'published');
 const canApply = computed(() => formKind.value === 'exit' ? props.registration.can_request_exit : props.registration.can_request_restoration);
 const pendingKind = computed<RequestKind | undefined>(() => {
   if (props.registration.pending_exit_request_id) return 'exit';
@@ -100,9 +101,9 @@ async function act(row?: ExitRequest) {
       <label>申请原因<textarea v-model="reason" rows="3" required maxlength="2000" /></label>
       <button class="primary" :disabled="paused || !reason.trim()">申请{{ formKind === 'exit' ? (registration.item_id ? '退出该报名项' : '退出整项活动') : '恢复报名' }}</button>
     </form>
-    <p v-else-if="registration.pending_restoration_request_id">恢复申请正在等待负责人处理，审批期间不占名额。</p>
-    <p v-else-if="registration.pending_exit_request_id">退出申请正在等待负责人处理，当前仍保留录取名额。</p>
-    <p v-else-if="formKind === 'restoration'">{{ registration.restoration_request_used
+    <p v-else-if="published && registration.pending_restoration_request_id">恢复申请正在等待负责人处理，审批期间不占名额。</p>
+    <p v-else-if="published && registration.pending_exit_request_id">退出申请正在等待负责人处理，当前仍保留录取名额。</p>
+    <p v-else-if="published && formKind === 'restoration'">{{ registration.restoration_request_used
       ? '这条报名的恢复机会已用完。' : '当前已停止办理恢复申请。' }}</p>
     <h2>申请记录</h2>
     <div v-if="registration.restoration_request_used" class="request-tabs" role="group" aria-label="申请记录类型">
@@ -119,7 +120,7 @@ async function act(row?: ExitRequest) {
         <div class="page-title"><strong>{{ requestKinds[historyKind] }}</strong><span class="state-chip">{{ requestStates[row.status] }}</span></div>
         <p>{{ row.reason }}</p><small v-if="row.created_at">{{ localDateTime(row.created_at) }}</small>
         <p v-if="row.decision_reason">处理说明 · {{ row.decision_reason }}</p>
-        <div v-if="registration.activity_status === 'published' && row.status === 'pending'" class="page-actions"><button :disabled="paused" @click="openWithdrawal(row)">撤回{{ requestKinds[historyKind] }}</button></div>
+        <div v-if="published && row.status === 'pending'" class="page-actions"><button :disabled="paused" @click="openWithdrawal(row)">撤回{{ requestKinds[historyKind] }}</button></div>
       </article>
       <Pager v-if="queue.total > queue.page_size" :page="page" :total="queue.total" :size="queue.page_size" @change="page = $event" />
       <ConfirmAction ref="dialog" :title="'撤回' + requestKinds[historyKind]" :description="withdrawalDescription" confirm-label="确认撤回"
