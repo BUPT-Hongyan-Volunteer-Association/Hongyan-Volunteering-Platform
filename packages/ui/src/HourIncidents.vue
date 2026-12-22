@@ -15,7 +15,7 @@ import { beijing, incidentKinds } from './hourDisplay';
 import { message, noAccess, onPageOverflow, usePageRead } from './usePageRead';
 
 const props = defineProps<{ mode: 'self' | 'organizer' | 'admin'; activityId?: string; serviceDate?: string; history?: boolean; paused?: boolean }>();
-const emit = defineEmits<{ denied: []; edit: [row: Incident] }>();
+const emit = defineEmits<{ denied: []; edit: [row: Incident]; reviewed: [] }>();
 const router = useRouter(), route = useRoute(), page = ref(1), size = 15;
 const studentId = computed(() => typeof route.query.student_id === 'string' ? route.query.student_id : undefined);
 const incidentId = computed(() => props.mode !== 'organizer' && typeof route.query.incident_id === 'string' ? route.query.incident_id : undefined);
@@ -99,6 +99,7 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
     }
     command.confirmed(); selected.value = undefined;
     result.value = '异常记录' + labels[kind];
+    if (kind !== 'revoked') emit('reviewed');
     await refresh();
   } catch (error) {
     if (noAccess(error) || error instanceof ApiError && error.status === 409) {

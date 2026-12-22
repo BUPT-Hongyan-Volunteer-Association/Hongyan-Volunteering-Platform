@@ -194,12 +194,6 @@ function drop(event: DragEvent) {
   dragging.value = false;
   acceptFile(event.dataTransfer?.files?.[0]);
 }
-function dragOver() {
-  if (!busy.value) dragging.value = true;
-}
-function dragLeave() {
-  dragging.value = false;
-}
 async function uploadFile(source: File) {
   if (busy.value) return;
   const version = routeVersion;
@@ -335,24 +329,21 @@ watch(
     aria-label="名单文件"
     @change="choose"
   />
-  <div
+  <button
+    type="button"
     v-if="!batchId && !busy"
     class="dropzone reading-area"
     :class="{ dragging }"
-    role="button"
-    tabindex="0"
     aria-label="选择或拖入学生建档模板"
     @click="openPicker"
-    @keydown.enter.prevent="openPicker"
-    @keydown.space.prevent="openPicker"
-    @dragover.prevent="dragOver"
-    @dragleave.prevent="dragLeave"
+    @dragover.prevent="dragging = true"
+    @dragleave.prevent="dragging = false"
     @drop.prevent="drop"
   >
     <UiIcon name="Upload" />
-    <p>{{ dragging ? '松开即上传' : '拖拽文件到此处，或点击选择' }}</p>
-    <small v-if="chosenName">{{ chosenName }}</small>
-  </div>
+    <span>{{ dragging ? '松开即上传' : '拖拽文件到此处，或点击选择' }}</span>
+    <small>{{ chosenName || '学生建档模板 · .xlsx · 不超过 5 MB' }}</small>
+  </button>
   <p v-if="busy && !batchId" role="status">正在上传 {{ chosenName }}…</p>
   <p v-if="fileError" role="alert">{{ fileError }}
     <button v-if="failedUpload" :disabled="busy" @click="uploadFile(failedUpload)">重试上传</button>
@@ -476,6 +467,7 @@ watch(
   pointer-events: none;
 }
 .dropzone {
+  width: 100%;
   display: grid;
   justify-items: center;
   gap: 8px;
@@ -486,31 +478,25 @@ watch(
   background: var(--surface);
   color: var(--muted);
   text-align: center;
-  cursor: pointer;
-  transition: border-color 0.14s, background-color 0.14s;
 }
 .dropzone:hover,
-.dropzone:focus-visible {
-  border-color: var(--brand);
-  background: var(--brand-tint);
-  color: var(--brand);
-}
+.dropzone:focus-visible,
 .dropzone.dragging {
   border-color: var(--brand);
-  border-style: solid;
   background: var(--brand-tint);
   color: var(--brand);
 }
+.dropzone.dragging { border-style: solid; }
 .dropzone .ui-icon {
   width: 28px;
   height: 28px;
 }
-.dropzone p {
-  margin: 0;
+.dropzone span {
   color: var(--ink);
   font-size: 15px;
 }
 .dropzone small {
+  overflow-wrap: anywhere;
   color: var(--muted);
 }
 @media (max-width: 700px) {

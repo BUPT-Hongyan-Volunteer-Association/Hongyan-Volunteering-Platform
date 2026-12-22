@@ -27,6 +27,7 @@ const clock = window.setInterval(() => { now.value = Date.now(); }, 1000);
 onUnmounted(() => { clearInterval(clock); serial++; });
 const busy = ref(false);
 const message = ref('');
+const removedOrganizer = ref(false);
 const checking = ref(false), checkError = ref('');
 const { recover } = useFormSession();
 let needsSession = false;
@@ -40,6 +41,7 @@ function reset() {
   checkError.value = '';
   managedRole.value = 'organizer';
   message.value = '';
+  removedOrganizer.value = false;
   busy.value = false;
 }
 
@@ -113,6 +115,7 @@ async function recheck() {
     if (current !== serial || account.value?.account_id !== target.account_id) return;
     if (next.version >= account.value.version && next.roles_version >= account.value.roles_version) {
       if (next.version > account.value.version || next.roles_version > account.value.roles_version) message.value = '';
+      if (next.roles_version > account.value.roles_version) removedOrganizer.value = false;
       account.value = next;
     }
     if (restoring) {
@@ -171,6 +174,8 @@ function validity(grant: RoleGrant) {
 
 function saved(roles: AccountRoles, notice: string) {
   if (account.value?.account_id !== roles.account_id || account.value.roles_version > roles.version) return;
+  removedOrganizer.value = account.value.roles.some(grant => grant.role === 'organizer')
+    && !roles.roles.some(grant => grant.role === 'organizer');
   account.value = { ...account.value, roles: roles.roles, roles_version: roles.version };
   message.value = notice;
   if (roles.account_id === props.profile.account_id) window.dispatchEvent(new Event('hongyan-roles-changed'));
@@ -197,6 +202,8 @@ function saved(roles: AccountRoles, notice: string) {
     <button v-if="detailId && !account && message" @click="lookup()">重新读取</button>
     <p v-if="checkError" role="alert">{{ checkError }} <button @click="recheck">重新核对账号</button></p>
     <section v-if="account" :inert="checking || !!checkError" :aria-busy="checking" class="identity-card" aria-label="账号核对结果">
+      <RouterLink v-if="removedOrganizer" class="button" :to="{ path: '/manage/teams',
+        query: { owner_account_id: account.account_id, owner_unavailable: 'true' } }">查看该账号待接管活动</RouterLink>
       <header class="section-heading"><h2>{{ account.display_name }}</h2><span class="state-chip">{{ account.status === 'active' ? '启用' : '停用' }}</span></header>
       <dl>
         <dt>{{ account.student_id ? '学号' : '登录账号' }}</dt><dd>{{ account.username }}</dd>

@@ -33,6 +33,7 @@
     "./useJobPoll": "./src/useJobPoll.ts",
     "./onPageReturn": "./src/onPageReturn.ts",
     "./formSession": "./src/formSession.ts",
+    "./useReviewAction": "./src/useReviewAction.ts",
     "./usePageRead": "./src/usePageRead.ts",
     "./hourDisplay": "./src/hourDisplay.ts",
     "./useSelection": "./src/useSelection.ts",

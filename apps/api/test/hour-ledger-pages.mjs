@@ -100,7 +100,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   }
 
   await teacher.goto(admin);
-  await link(teacher, /时长批次/).click();
+  await link(teacher, '时长审核 待审 1 项').click();
   await link(teacher, /查账演示\.xlsx/).click();
   await shown(text(teacher, '全批 1 行 · 预计差额 +2.0 小时'));
   await shown(teacher.getByRole('cell', { name: new RegExp(a.account.display_name) }));
@@ -113,10 +113,27 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   const batchPath = new URL(owner.url()).pathname;
   assert.notEqual(batchPath, rejectedPath);
   assert.equal(new URL(await link(owner, '查看修正前批次').getAttribute('href'), web).pathname, rejectedPath);
-  await teacher.goto(admin + '/hours');
-  await link(teacher, /修正查账演示/).click();
+  await teacher.setViewportSize({ width: 390, height: 844 });
+  await button(teacher, '查看下一条待办').click();
+  await shown(link(teacher, /下载原工作簿 · 修正查账演示/));
+  assert.equal(await teacher.getByLabel('整批意见').inputValue(), '');
+  assert.equal(new URL(teacher.url()).searchParams.get('status'), 'pending_review');
+  await fits(teacher);
+  await teacher.setViewportSize({ width: 1440, height: 900 });
+  const decide = request => request.method() === 'POST' && request.url().includes('/admin/hour-imports/');
+  const original = teacher.waitForRequest(decide);
+  await teacher.route('**/admin/hour-imports/*/decision', async route => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
   await button(teacher, '批准整批').click();
+  await shown(text(teacher, /结果尚未确认/));
+  const retry = teacher.waitForRequest(decide);
+  await button(teacher, '批准整批').click();
+  assert.equal((await original).headers()['idempotency-key'], (await retry).headers()['idempotency-key']);
   await shown(text(teacher, '批次已批准，正式时长已更新'));
+  await button(teacher, '查看下一条待办').click();
+  await shown(text(teacher, '当前条件下没有时长批次'));
   await owner.reload();
   await shown(text(owner, '已批准'));
   assert.equal(new URL(owner.url()).pathname, batchPath);
@@ -306,7 +323,22 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
 
   const feedbackPath = wrongPath.split('/').at(-1);
   await teacher.goto(admin + '/manage/appeals/' + feedbackPath);
-  await teacher.getByLabel('处理意见').fill('撤权后清除的审核意见');
+  // 接单已入库但响应迟到，A → B → A 后不能重置本次核对的草稿或恢复旧回执。
+  const accepted = await holdResponse(teacher, '**/admin/appeals/' + feedbackPath + '/decision');
+  const note = teacher.getByLabel('处理意见');
+  try {
+    await note.fill('先受理核查');
+    await button(teacher, '受理反馈').click();
+    await accepted.received;
+    await link(teacher, /漏记反馈 · 时长账务验收活动/).click();
+    assert.equal(await note.inputValue(), '');
+    await link(teacher, /错账反馈 · 时长账务验收活动/).click();
+    await shown(teacher.locator('.record-detail-pane').getByText('处理中', { exact: true }));
+    await note.fill('撤权后清除的审核意见');
+  } finally { await accepted.release(); }
+  await settleRender(teacher);
+  assert.equal(await text(teacher, '已受理反馈').count(), 0);
+  assert.equal(await note.inputValue(), '撤权后清除的审核意见');
   const detailRefresh = await holdResponse(teacher, '**/api/v1/admin/appeals?appeal_id=' + feedbackPath);
   await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
   await detailRefresh.received;
