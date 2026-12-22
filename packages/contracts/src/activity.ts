@@ -1,6 +1,10 @@
 import { dayMs, localDate, localStamp, offset, startOfDay, weekdays } from '@hongyan/contracts/calendar';
 import { campusDirectory } from '@hongyan/contracts/fields';
-import type { Activity, ActivityInput, ItemInventory, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision, WeeklySlot } from './generated/types.gen.js';
+import type { Profile, Activity, ActivityInput, ItemInventory, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision, WeeklySlot } from './generated/types.gen.js';
+
+export function optionalStudentId(actor: Profile) {
+  return actor.roles.some(role => role === 'student' || role === 'organizer') ? actor.student?.id : undefined;
+}
 
 // 公开活动与历史档案的可见范围由业务规则确定。新增状态须明确选择是否公开。
 export const publicActivityStatuses = ['published', 'completed', 'cancelled'] satisfies Activity['status'][];

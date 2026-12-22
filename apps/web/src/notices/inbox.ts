@@ -19,14 +19,9 @@ export function denyInbox() {
 export function useNoticeActions(reload: () => void, revoke: () => void, updated: (ackId?: string) => void) {
   const route = useRoute();
   const readCommand = createCommand(), ackCommand = createCommand();
-  const { recover } = useFormSession();
+  const { sessionHint } = useFormSession();
   const busy = ref(false), feedback = ref('');
   let active = true;
-  async function sessionHint() {
-    const state = await recover();
-    return state === 'ready' ? '会话已更新，请核对后重试'
-      : state === 'unavailable' ? '暂时无法核验会话，请重试' : '';
-  }
   async function markRead(notice: Notice, signal: AbortSignal) {
     if (notice.read_at || signal.aborted) return notice;
     const id = notice.id;

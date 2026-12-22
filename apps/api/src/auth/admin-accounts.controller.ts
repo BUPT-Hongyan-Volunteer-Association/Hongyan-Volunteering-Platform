@@ -1,6 +1,6 @@
 import { maxLength, studentNumber } from '@hongyan/contracts/fields';
 import { hashPassword } from './password.js';
-import { guardPermanentAdminLoss, managedAccountScope, validRoleAt } from './account-access.js';
+import { guardPermanentAdminLoss, managedAccountScope, validLoginName, validRoleAt } from './account-access.js';
 import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { checkSearch, checkVersion, BusinessError, denied, envelope, invalid, invisible, pagination } from '../http.js';
 import { Workflow } from '../workflow.js';
@@ -44,7 +44,7 @@ export class AdminAccountsController {
     checkSearch(q);
     if (status !== undefined && !['active', 'inactive'].includes(status)) invalid('status', '账号状态无效');
     if (role !== undefined && (typeof role !== 'string' || !Object.hasOwn(Role, role))) invalid('role', '角色无效');
-    if (username !== undefined && (typeof username !== 'string' || !username || username.length > maxLength.login_request.username))
+    if (username !== undefined && !validLoginName(username))
       invalid('username', '请输入完整登录账号，最多 ' + maxLength.login_request.username + ' 字');
     const where: Prisma.AccountWhereInput = { AND: [
       managedAccountScope(req.actor),
@@ -198,7 +198,7 @@ export class StaffAccountsController {
     return this.workflow.run(req, null, 'tech', async (tx, _row, actor) => {
       const input = validate('staff_account_input', body);
       const username = input.username.trim(), display_name = input.display_name.trim(), reason = input.reason.trim();
-      if (!username) invalid('username', '请填写登录账号');
+      if (!validLoginName(username)) invalid('username', '请填写有效的单行登录账号');
       if (!display_name) invalid('display_name', '请填写姓名');
       if (!reason) invalid('reason', '请填写创建原因');
       let row: Row;

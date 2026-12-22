@@ -5,7 +5,7 @@ import { formLeaveKey, type ConfirmFormLeave } from './formLeave';
 import { inboxCountsKey } from './notices/inbox';
 import { useRoute } from 'vue-router';
 import type { Profile } from '@hongyan/contracts';
-import { hasStudentAccess } from './identity';
+import { optionalStudentId } from '@hongyan/contracts/activity';
 import AccountGate from '@hongyan/ui/AccountGate.vue';
 import NoticeBadge from './notices/NoticeBadge.vue';
 import AccountIdentity from '@hongyan/ui/AccountIdentity.vue';
@@ -44,7 +44,7 @@ function destination(name: string) {
         <BrandName :area="canManage(profile) ? '活动负责人' : '学生端'" />
         <nav class="rail-nav" aria-label="学生导航">
           <RouterLink
-            v-for="item in hasStudentAccess(profile) ? studentNav : publicNav"
+            v-for="item in optionalStudentId(profile) ? studentNav : publicNav"
             :key="item.name"
             v-bind="navLink(item.name)"
             :aria-label="item.meta.title"
@@ -96,7 +96,7 @@ function destination(name: string) {
           <p v-if="$route.meta.organizer && !canManage(profile)" role="alert">
             当前账号无活动管理权限
           </p>
-          <p v-else-if="$route.meta.personal && !hasStudentAccess(profile)" role="alert">
+          <p v-else-if="$route.meta.personal && !optionalStudentId(profile)" role="alert">
             当前账号无学生个人页面权限
           </p>
           <RouterView v-else v-slot="{ Component }"
@@ -106,7 +106,7 @@ function destination(name: string) {
                 $route.meta.profile
                   ? { profile }
                   : $route.meta.studentSchedule
-                    ? { showPersonalScope: hasStudentAccess(profile) }
+                    ? { showPersonalScope: !!optionalStudentId(profile) }
                     : {}
               "
           /></RouterView>

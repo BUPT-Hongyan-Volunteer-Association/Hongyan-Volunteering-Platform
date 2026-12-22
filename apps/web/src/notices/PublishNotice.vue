@@ -39,7 +39,7 @@ const dirty = computed(() => title.value !== (initialSource.value?.title ?? '') 
   body.value !== (initialSource.value?.body ?? '') || requiresAck.value !== (initialSource.value?.requires_ack ?? true) ||
   mode.value !== 'accepted' || students.value.length > 0);
 const command = createCommand();
-const { recover } = useFormSession();
+const { sessionHint } = useFormSession();
 let active = true;
 onScopeDispose(() => { active = false; });
 
@@ -64,8 +64,8 @@ async function submit() {
   } catch (reason) {
     if (!active) return;
     if (isCsrfMismatch(reason)) {
-      const state = await recover();
-      if (active) error.value = state === 'ready' ? '会话已更新，请核对接收范围后重试' : '暂时无法核验会话，请重试';
+      const hint = await sessionHint('会话已更新，请核对接收范围后重试');
+      if (active) error.value = hint;
       return;
     }
     error.value = message(reason);

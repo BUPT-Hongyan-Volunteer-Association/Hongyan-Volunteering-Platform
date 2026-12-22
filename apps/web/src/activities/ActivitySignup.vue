@@ -2,6 +2,7 @@
 import { maxLength } from '@hongyan/contracts/fields';
 import { computed, inject, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { useFormSession } from '@hongyan/ui/formSession';
 import { noAccess } from '@hongyan/ui/usePageRead';
 import { signupDenied } from './useActivityRead';
 import { ApiError, applyForActivity, createCommand, isCsrfMismatch, type Activity, type Registration, type RegistrationInput, type Student } from '@hongyan/contracts';
@@ -13,6 +14,7 @@ const { activity, student, refreshing, signup } = defineProps<{
 }>();
 const emit = defineEmits<{ applied: [registrations: Registration[]]; refresh: []; results: [] }>();
 const denied = inject(signupDenied)!;
+const { sessionHint } = useFormSession();
 const command = createCommand();
 const retry = shallowRef<RegistrationInput>();
 const saving = ref(false), error = ref(''), success = ref('');
@@ -136,7 +138,11 @@ async function submit() {
       error.value = '报名结果未确认，请用原请求重试';
       return;
     }
-    if (noAccess(e) && !isCsrfMismatch(e)) return denied(activity.id);
+    if (isCsrfMismatch(e)) {
+      error.value = await sessionHint();
+      return;
+    }
+    if (noAccess(e)) return denied(activity.id);
     retry.value = undefined;
     error.value = [...new Set([e.message, ...(e.body?.details ?? []).map(d => d.message)])].join(' · ');
     if (e.status === 409) emit('refresh');

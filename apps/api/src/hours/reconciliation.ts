@@ -90,21 +90,23 @@ async function dayPlans(tx: Tx, activityId: string, day: string, batchRevision?:
 }
 
 type Entry = { student_id: string; revision: number | null; source: string };
-type BatchRow = Entry & { own: boolean; action: HourRow['action']; existing_id: string | null };
+type BatchRow = Entry & { own: boolean; action: HourRow['action']; existing_id: string | null; existing_version: number | null };
+type LedgerRecord = { id: string; version: number; status: string };
 
-// 已批准后以当前来源为准。预览里的更正、重复行和仅核实行须仍指向原账。
-function inPreview(row?: BatchRow, record?: { id: string; status: string }) {
+// 撤销会保留原账 ID 并递增版本。只有撤销后重新生成的更正才能恢复该笔时长。
+function inPreview(row?: BatchRow, record?: LedgerRecord) {
   if (!row || row.action === 'error' || row.action === 'void') return false;
   if (row.action === 'add') return !record;
-  if (!record || record.id !== row.existing_id) return false;
+  if (!record || record.id !== row.existing_id || record.version !== row.existing_version) return false;
   return row.action === 'correct' || record.status === 'current';
 }
 
-async function batchEntries(tx: Tx, activityId: string, batchId: string, day: string) {
+async function batchEntries(tx: Tx, activityId: string, batchId: string, day: string, ledger: ReadonlyMap<string, LedgerRecord>) {
   // 只读原表匹配键。其他待审批次仅新增、更正可能产生时长，修复组只取本活动的目标键。
   const rows = await tx.$queryRaw<BatchRow[]>`
     SELECT detail->>'student_id' AS student_id, detail->'bound_schedule_revision' AS revision,
-      b.id = ${batchId}::uuid AS own, r.action, detail->>'existing_record_id' AS existing_id, '第 ' || r.row_number || ' 行' AS source
+      b.id = ${batchId}::uuid AS own, r.action, detail->>'existing_record_id' AS existing_id,
+      detail->'existing_version' AS existing_version, '第 ' || r.row_number || ' 行' AS source
     FROM hour_import_batch b JOIN hour_import_row r ON r.batch_id = b.id
     WHERE b.activity_id = ${activityId}::uuid AND detail->>'service_date' = ${day}
       AND (b.id = ${batchId}::uuid OR (b.status = 'pending_review' AND r.action IN ('add','correct')))
@@ -117,10 +119,13 @@ async function batchEntries(tx: Tx, activityId: string, batchId: string, day: st
       AND item->>'target_activity_id' = a.activity_id::text AND item->>'target_service_date' = ${day}
     ORDER BY g.created_at, g.id`;
   const own = new Map<string, BatchRow>();
-  const pending = new Map(targets.map(row => [row.student_id, row]));
+  const pending = new Map(targets.filter(row => !ledger.has(row.student_id)).map(row => [row.student_id, row]));
   for (const row of rows) {
-    if (!row.own) pending.set(row.student_id, { ...row, source: '其他批次' });
-    else if (!own.has(row.student_id)) own.set(row.student_id, row);
+    if (row.own) {
+      if (!own.has(row.student_id)) own.set(row.student_id, row);
+    } else if (inPreview(row, ledger.get(row.student_id))) {
+      pending.set(row.student_id, { ...row, source: '其他批次' });
+    }
   }
   return { own, pending };
 }
@@ -144,10 +149,9 @@ export async function reconcileHours(tx: Tx, req: SessionRequest, activityId: st
     select: { id: true, status: true, metadata: true },
   }) ?? invisible();
   if (['validating', 'failed'].includes(batch.status)) wrongState();
-  const { own, pending } = await batchEntries(tx, activityId, batchId, day);
   const records = await tx.hourRecord.findMany({
     where: { activity_id: activityId, service_date: date, status: { in: ['current', 'voided'] }, ...approvedOrigin },
-    select: { id: true, student_id: true, origin_schedule_revision: true, status: true, batch_id: true, correction_group_id: true },
+    select: { id: true, version: true, student_id: true, origin_schedule_revision: true, status: true, batch_id: true, correction_group_id: true },
     orderBy: { version: 'desc' },
   });
   // 撤销后仍可核对原安排，但只有现行账目能证明已经入账。
@@ -155,6 +159,7 @@ export async function reconcileHours(tx: Tx, req: SessionRequest, activityId: st
   for (const record of records) {
     if (record.status === 'current' || !ledger.has(record.student_id)) ledger.set(record.student_id, record);
   }
+  const { own, pending } = await batchEntries(tx, activityId, batchId, day, ledger);
   const { basis, match } = await dayPlans(tx, activityId, day, (batch.metadata as unknown as SourceInfo).schedule_revision);
   const where = { activity_id: activityId, OR: [
     { status: { in: ['accepted', 'exited'] } }, { history: { some: { status: 'accepted' } } },

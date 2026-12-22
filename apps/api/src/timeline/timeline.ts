@@ -2,7 +2,7 @@ import { timelineColors } from '@hongyan/contracts/fields';
 import { localDate } from '@hongyan/contracts/calendar';
 import { parseActivityFilters, publishedActivityFilter } from '../activities/filters.js';
 import { servicePeriods } from '../activities/schedule.js';
-import { registrationItemLabel, serviceDates } from '@hongyan/contracts/activity';
+import { optionalStudentId, registrationItemLabel, serviceDates } from '@hongyan/contracts/activity';
 import { createHash } from 'node:crypto';
 import type {
   Activity, ActivityInput,
@@ -11,7 +11,7 @@ import type {
 } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
 import { type Database, type Tx, readSnapshot } from '../database.js';
-import { optionalStudentId, type Actor } from '../auth/session.guard.js';
+import type { Actor } from '../auth/session.guard.js';
 import { invalid } from '../http.js';
 import { managedScope, publishedRevision } from '../activities/read.js';
 import { activityViews } from '../activities/list.js';

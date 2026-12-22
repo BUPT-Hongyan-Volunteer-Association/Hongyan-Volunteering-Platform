@@ -1,4 +1,3 @@
-import { maxLength } from '@hongyan/contracts/fields';
 import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Response } from 'express';
@@ -7,7 +6,7 @@ import { BusinessError, envelope, expired, invalid } from '../http.js';
 import { hashPassword, matches } from './password.js';
 import { clearCookie, issueSession, setCookie } from './session.service.js';
 import { SessionAccess, type SessionRequest } from './session.guard.js';
-import { validRoleAt } from './account-access.js';
+import { validLoginName, validRoleAt } from './account-access.js';
 
 const dummyHash = hashPassword(randomBytes(32).toString('hex'));
 const badCredentials = () => new BusinessError(401, 'invalid_credentials', '账号或密码不正确');
@@ -26,8 +25,7 @@ export class AccountController {
   ) {
     const username = body?.username,
       password = body?.password;
-    if (typeof username !== 'string' || !username || username.length > maxLength.login_request.username)
-      invalid('username', '请填写有效账号');
+    if (!validLoginName(username)) invalid('username', '请填写有效账号');
     if (typeof password !== 'string' || !password) invalid('password', '请输入密码');
     const key = createHash('sha256')
       .update(JSON.stringify([req.ip, username]))

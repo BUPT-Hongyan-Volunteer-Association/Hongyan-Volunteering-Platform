@@ -30,7 +30,11 @@ api_build_id() (
     packages/contracts/{src,*.yaml,generate.mjs,package.json} config/tsconfig.base.json \
     package.json pnpm-lock.yaml pnpm-workspace.yaml \
     -type d -name generated -prune -o -type f -exec shasum -a 256 {} + |
-    LC_ALL=C sort | { echo "$api_url"; cat; } | shasum -a 256 | cut -d ' ' -f 1
+    LC_ALL=C sort | {
+      # 环境变量优先于 .env。只把最终摘要交给进程，避免切换同端口数据库时复用旧 API。
+      printf '%s\0' "$api_url" "${DATABASE_URL-}" "${NOTICE_WORKER-unset}"
+      cat
+    } | shasum -a 256 | cut -d ' ' -f 1
 )
 
 launch() {

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { dateWindow, localDateTime, validDate, validUnit, windowLabel } from '@hongyan/contracts/calendar';
 import { searchLength } from '@hongyan/contracts/fields';
-import { capacityUnit, campuses, occurrences, publicActivityStatuses, serviceDates, serviceDateText, serviceSlotText, weeklySlotText } from '@hongyan/contracts/activity';
-import { hasStudentAccess } from '../identity';
+import { capacityUnit, campuses, occurrences, optionalStudentId, publicActivityStatuses, serviceDates, serviceDateText, serviceSlotText, weeklySlotText } from '@hongyan/contracts/activity';
 const UiSelect = defineAsyncComponent(() => import('@hongyan/ui/UiSelect.vue'));
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
@@ -138,7 +137,7 @@ watch(() => route.fullPath, async path => {
     origin = undefined;
   } else window.scrollTo(0, 0);
 }, { immediate: true });
-watch(() => hasStudentAccess(props.profile) && props.profile.student?.id, () => {
+watch(() => optionalStudentId(props.profile), () => {
   clear();
   void load();
 }, { flush: 'sync' });
@@ -163,7 +162,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
       :key="visibleDetail.id" :preview="!detail"
       :refreshing="loading || !!error" :student="profile.student" @refresh="load"
       @applied="applied"
-      :show-registrations="profile !== deniedProfile && hasStudentAccess(profile)"
+      :show-registrations="profile !== deniedProfile && !!optionalStudentId(profile)"
     />
     <template v-else>
       <RouterLink class="back-link" :to="{ path: '/', query: listQuery }"

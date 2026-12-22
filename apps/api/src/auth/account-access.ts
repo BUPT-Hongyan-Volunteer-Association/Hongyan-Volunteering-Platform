@@ -1,7 +1,13 @@
+import { maxLength } from '@hongyan/contracts/fields';
 import type { Tx } from '../database.js';
 import { Prisma, type Role } from '../generated/prisma/client.js';
 import { BusinessError } from '../http.js';
 import type { Actor } from './session.guard.js';
+
+// 登录框是单行输入，maxlength 按 UTF-16 计数。建号时也要保证能在该输入框完整录入。
+export function validLoginName(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= maxLength.login_request.username && !!value.trim() && !/[\r\n]/.test(value);
+}
 
 export function validRoleAt(now: Date): Prisma.RoleGrantWhereInput {
   return { OR: [{ expires_at: null }, { expires_at: { gt: now } }] };

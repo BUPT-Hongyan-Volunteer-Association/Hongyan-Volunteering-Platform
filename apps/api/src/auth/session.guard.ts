@@ -1,6 +1,7 @@
 import { Injectable, SetMetadata, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { optionalStudentId } from '@hongyan/contracts/activity';
 import type { Profile } from '@hongyan/contracts/types';
 import { collectReads } from '../collect-reads.js';
 import { Database, readSnapshot } from '../database.js';
@@ -12,9 +13,6 @@ import { staff, validRoleAt } from './account-access.js';
 export const SessionAccess = (mode: 'anonymous' | 'limited' | 'login') =>
   SetMetadata('session_access', mode);
 export type Actor = Profile;
-export function optionalStudentId(actor: Actor) {
-  return actor.roles.some(role => role === 'student' || role === 'organizer') ? actor.student?.id : undefined;
-}
 export function studentId(actor: Actor) {
   const id = optionalStudentId(actor);
   if (!id) denied();
