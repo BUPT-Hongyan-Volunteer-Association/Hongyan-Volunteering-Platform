@@ -1,9 +1,8 @@
 import type { StudentPage } from '@hongyan/contracts/types';
 import { excludedAccountRoles, managedAccountScope } from '../auth/account-access.js';
 import type { Actor } from '../auth/session.guard.js';
-import type { Database } from '../database.js';
-import { pagination } from '../activities/read.js';
-import { invalid, invisible } from '../http.js';
+import { type Database, readSnapshot } from '../database.js';
+import { invalid, invisible, pagination } from '../http.js';
 import { studentView, type StudentProfileRow } from './student-profile.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
@@ -93,6 +92,6 @@ export async function listStudents(db: Database, query: Record<string, string>, 
         ...options,
       };
     },
-    { isolationLevel: 'RepeatableRead' },
+    readSnapshot,
   );
 }

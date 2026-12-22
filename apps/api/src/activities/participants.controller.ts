@@ -1,9 +1,9 @@
 import { activeRegistrationStatuses } from '@hongyan/contracts/activity';
 import { Controller, Get, Param, ParseUUIDPipe, Query, Req } from '@nestjs/common';
-import { pagination, workspaceScope } from './read.js';
+import { workspaceScope } from './read.js';
 import { incidentParticipants } from '../hours/incident-data.js';
-import { envelope, invalid, isUuid, invisible } from '../http.js';
-import { Database } from '../database.js';
+import { envelope, invalid, isUuid, invisible, pagination } from '../http.js';
+import { Database, readSnapshot } from '../database.js';
 import type { SessionRequest } from '../auth/session.guard.js';
 
 const studentFields = { id: true, student_no: true, account: { select: { display_name: true } } } as const;
@@ -41,7 +41,7 @@ export class ParticipantsController {
         student_id: student.id, student_no: student.student_no, student_name: student.account.display_name,
         has_active_registration: student._count.registrations > 0,
       })) });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
 }

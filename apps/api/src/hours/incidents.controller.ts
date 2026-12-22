@@ -1,19 +1,21 @@
 import { incidentLabels, incidentParticipants } from './incident-data.js';
 import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
 import type { ActivityInput, Incident as View, IncidentDecision, IncidentEdit, IncidentInput, VersionAction, ReasonAction, StudentEvidencePublication } from '@hongyan/contracts/types';
-import { managedScope, pagination, publishedRevision, staff, type LoadedActivity } from '../activities/read.js';
-import { parseCalendarDate, serviceDayMilliseconds } from '../activities/schedule.js';
+import { managedScope, publishedRevision, type LoadedActivity } from '../activities/read.js';
+import { serviceDayMilliseconds } from '../activities/schedule.js';
 import { validate } from '../validation.js';
-import { BusinessError, checkVersion, wrongState, denied, envelope, invalid, isUuid, invisible } from '../http.js';
+import { BusinessError, checkVersion, wrongState, denied, envelope, invalid, isUuid, invisible, pagination } from '../http.js';
 import { Workflow } from '../workflow.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { audit, auditMany } from '../audit.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { bindEvidence, evidenceFileView, withEvidenceFiles } from './evidence.js';
 import { enqueueHourNotices } from './events.js';
 import { dateText, lockLedger } from './ledger-data.js';
 import { beijingDay, normalizeFact } from './values.js';
+import { staff } from '../auth/account-access.js';
+import { parseCalendarDate } from '@hongyan/contracts/activity';
 
 type Audience = 'own' | 'staff' | 'organizer';
 type IncidentWithEvidence = Prisma.IncidentGetPayload<{ include: typeof withEvidenceFiles }>;
@@ -211,7 +213,7 @@ export class HourIncidentsController {
       const labels = await incidentLabels(tx, items, audience === 'own');
       return envelope({ items: items.map(row => ({ ...incidentView(row, audience, actorId), ...labels(row) })), page: page.page,
         page_size: page.page_size, total: await tx.incident.count({ where }) });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Put('admin/incidents/:id/student-evidence')

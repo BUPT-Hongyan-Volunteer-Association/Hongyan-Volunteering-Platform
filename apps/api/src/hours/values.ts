@@ -1,6 +1,7 @@
 import type { ActivitySchedule } from '@hongyan/contracts/types';
-import { parseCalendarDate, serviceDayMilliseconds } from '../activities/schedule.js';
+import { serviceDayMilliseconds } from '../activities/schedule.js';
 import type { HourInputRow } from './workbook.js';
+import { parseCalendarDate } from '@hongyan/contracts/activity';
 
 export { localDate as beijingDay } from '@hongyan/contracts/activity';
 

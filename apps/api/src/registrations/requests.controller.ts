@@ -1,13 +1,13 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import type { ExitRequestInput, ReviewDecision, VersionAction } from '@hongyan/contracts/types';
-import { pagination, workspaceScope } from '../activities/read.js';
+import { workspaceScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { checkCapacity, checkReactivation } from './enrollment.js';
-import { checkVersion, wrongState, BusinessError, envelope, invalid, isUuid, invisible } from '../http.js';
+import { checkVersion, wrongState, BusinessError, envelope, invalid, isUuid, invisible, pagination } from '../http.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import type { ExitRequest, Registration } from '../generated/prisma/client.js';
 import {
   approvedContent,
@@ -142,7 +142,7 @@ export class RecruitmentRequests {
         });
         return envelope({ page, page_size, total, items: rows.map(row => view(row, row.registration)) });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
 

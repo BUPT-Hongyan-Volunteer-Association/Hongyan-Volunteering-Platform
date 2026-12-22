@@ -16,7 +16,7 @@ import { SessionService } from './auth/session.service.js';
 
 import { AccountController } from './auth/account.controller.js';
 import { AdminAccountsController, StaffAccountsController } from './auth/admin-accounts.controller.js';
-import { SessionGuard, type SessionRequest } from './auth/session.guard.js';
+import { SessionGuard, type SessionRequest, StaffGuard } from './auth/session.guard.js';
 import { BusinessError } from './http.js';
 import { ReviewController } from './activities/review.controller.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -46,7 +46,6 @@ import { ExportService } from './exports/export.service.js';
 import { ExportWorker } from './exports/export.worker.js';
 import { AuditController } from './audit.controller.js';
 import { StudentImportService } from './students/import.service.js';
-import { StaffGuard } from './students/staff.guard.js';
 import { TaskOverviewController } from './task-overview.controller.js';
 import { TimelineController } from './timeline/timeline.controller.js';
 

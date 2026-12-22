@@ -1,10 +1,11 @@
 import type { ActivityWindow } from './filters.js';
 import type { Activity as View } from '@hongyan/contracts/types';
 import { Prisma } from '../generated/prisma/client.js';
-import type { Database, Tx } from '../database.js';
-import { denied, invalid } from '../http.js';
-import { eligibleOrganizer, includeView, pagination, project, workingRevision, type PageRow } from './read.js';
+import { type Database, type Tx, readSnapshot } from '../database.js';
+import { denied, invalid, pagination } from '../http.js';
+import { includeView, project, workingRevision, type PageRow } from './read.js';
 import { campusValues, matchesCampus, serviceWindow } from '@hongyan/contracts/activity';
+import { eligibleOrganizer } from '../auth/account-access.js';
 
 type Query = Record<string, string>;
 type Scope = 'public' | 'working' | 'published';
@@ -179,7 +180,7 @@ export async function activityPage(
 ) {
   const { items, total, page, page_size } = await db.$transaction(
     tx => activityViews(tx, where, scope, q, options),
-    { isolationLevel: 'RepeatableRead' },
+    readSnapshot,
   );
   return { items, total, page, page_size };
 }

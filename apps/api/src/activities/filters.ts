@@ -1,6 +1,6 @@
 import type { Prisma } from '../generated/prisma/client.js';
 import { denied, invalid, isUuid } from '../http.js';
-import { parseCalendarDate } from './schedule.js';
+import { parseCalendarDate } from '@hongyan/contracts/activity';
 
 type Query = Record<string, string>;
 export type ActivityWindow = { from: number; to: number };

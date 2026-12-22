@@ -2,15 +2,13 @@ import { hashPassword } from './password.js';
 import { guardPermanentAdminLoss, managedAccountScope, validRoleAt } from './account-access.js';
 import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { AccountStatusPatch, CredentialResetWritable, RoleReplacement, StaffAccountInput } from '@hongyan/contracts/types';
-import { checkVersion, BusinessError, denied, envelope, invalid, invisible } from '../http.js';
+import { checkVersion, BusinessError, denied, envelope, invalid, invisible, pagination } from '../http.js';
 import { Workflow } from '../workflow.js';
-import { type Tx, Database } from '../database.js';
+import { type Tx, Database, readSnapshot } from '../database.js';
 import { validate } from '../validation.js';
 import { audit } from '../audit.js';
 import { Prisma, Role } from '../generated/prisma/client.js';
-import { pagination } from '../activities/read.js';
-import { StaffGuard } from '../students/staff.guard.js';
-import type { Actor, SessionRequest } from './session.guard.js';
+import { type Actor, type SessionRequest, StaffGuard } from './session.guard.js';
 
 const fields = {
   id: true, username: true, password_hash: true, display_name: true, active: true, version: true, roles_version: true,
@@ -60,14 +58,14 @@ export class AdminAccountsController {
     const [total, rows] = await this.db.$transaction([
       this.db.account.count({ where }),
       this.db.account.findMany({ where, select: fields, orderBy: { username: 'asc' }, skip, take: page_size }),
-    ], { isolationLevel: 'RepeatableRead' });
+    ], readSnapshot);
     return envelope({ items: rows.map(summary), total, page, page_size });
   }
 
   private async read(actor: Actor, id: string) {
     const [row] = await this.db.$transaction([
       this.db.account.findFirst({ where: { id, ...managedAccountScope(actor) }, select: fields }),
-    ], { isolationLevel: 'RepeatableRead' });
+    ], readSnapshot);
     if (!row) return actor.roles.includes('tech_admin') ? invisible() : denied();
     return row;
   }

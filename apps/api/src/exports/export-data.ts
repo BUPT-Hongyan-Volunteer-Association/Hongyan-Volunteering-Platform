@@ -2,7 +2,7 @@ import { registrationLabels } from '@hongyan/contracts/activity';
 import type { ExportInput, SurveyAnswer } from '@hongyan/contracts/types';
 import { type Actor, studentId } from '../auth/session.guard.js';
 import type { ExportJob } from '../generated/prisma/client.js';
-import { managedScope, staff } from '../activities/read.js';
+import { managedScope } from '../activities/read.js';
 import { includeResponse, registrationView, rosterOrderBy, rosterWhere } from '../registrations/registration.js';
 import { studentWhere } from '../students/query.js';
 import type { Tx } from '../database.js';
@@ -13,6 +13,7 @@ import { receiptListQuery, receiptRowStatus } from '../notices/notice.js';
 import type { FileHandle } from 'node:fs/promises';
 import { writeExportRows } from './row-file.js';
 import type { ExportCell, ExportSheet } from '../workbook.js';
+import { staff } from '../auth/account-access.js';
 
 export const exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 

@@ -7,15 +7,16 @@ import type { ActivityInput, HourBatchReviewDecision, HourBatchSubmit, ReasonAct
 import type { SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import { bindEvidence, withEvidenceFiles } from './evidence.js';
-import { Database, json } from '../database.js';
-import { denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, uploadedFileName } from '../http.js';
-import { managedScope, pagination, staff } from '../activities/read.js';
+import { Database, json, readSnapshot } from '../database.js';
+import { denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, uploadedFileName, pagination } from '../http.js';
+import { managedScope } from '../activities/read.js';
 import { Workflow } from '../workflow.js';
 import { validate } from '../validation.js';
 import { batchSummaries, batchView, digest, emptySummary, mime } from './batch-data.js';
 import { HourValidationWorker } from './validation-worker.js';
 import { requestVoid, reviewBatch, submitBatch } from './batch-review.js';
 import { validScheduleRevision } from './values.js';
+import { staff } from '../auth/account-access.js';
 
 const maxSize = 5242880;
 const statuses = ['validating','invalid','ready','pending_review','approved','rejected','failed'];
@@ -146,7 +147,7 @@ export class HourBatchesController {
         ? await batchSummaries(tx, (await tx.hourImportBatch.findMany({ ...window, select: { id: true } })).map(row => row.id))
         : (await tx.hourImportBatch.findMany(window)).map(batchView);
       return envelope({ items, total, page, page_size });
-    },{isolationLevel:'RepeatableRead'});
+    }, readSnapshot);
   }
 
   @Get('hour-imports/:id')
@@ -168,7 +169,7 @@ export class HourBatchesController {
       const total = await tx.hourImportRow.count({where});
       const rows = await tx.hourImportRow.findMany({where,skip,take:page_size,orderBy:{row_number:'asc'},select:{detail:true}});
       return envelope({items:rows.map((row) => row.detail),page,page_size,total});
-    },{isolationLevel:'RepeatableRead'});
+    }, readSnapshot);
   }
 
   @Post('hour-imports/:id/submit') @HttpCode(200)

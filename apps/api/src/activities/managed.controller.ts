@@ -4,12 +4,13 @@ import type { MemberAdd, MemberReplacement, OwnerTransfer, ReasonAction } from '
 import type { Prisma } from '../generated/prisma/client.js';
 import { audit } from '../audit.js';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { Database, type Tx } from '../database.js';
+import { Database, type Tx, readSnapshot } from '../database.js';
 import { BusinessError, envelope, invalid, invisible, checkVersion } from '../http.js';
 import { activityPage } from './list.js';
-import { eligibleOrganizer, managedScope, staff, teamManagerScope } from './read.js';
+import { managedScope, teamManagerScope } from './read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
+import { staff, eligibleOrganizer } from '../auth/account-access.js';
 
 async function readTeam(db: Tx, where: Prisma.ActivityWhereInput) {
   const row = await db.activity.findFirst({
@@ -87,7 +88,7 @@ export class ManagedController {
     return this.db.$transaction(async tx => {
       const team = await readTeam(tx, { id, ...managedScope(req.actor) });
       return envelope(staff(req.actor) ? await staffTeam(tx, team) : team);
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Get(':id/member-candidates')
@@ -103,7 +104,7 @@ export class ManagedController {
       });
       return envelope({ items: match ? [{ account_id: match.account_id, student_no: match.student_no,
         display_name: match.account.display_name }] : [] });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Post(':id/members')

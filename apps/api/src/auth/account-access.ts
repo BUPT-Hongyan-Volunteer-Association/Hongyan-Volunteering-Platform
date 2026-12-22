@@ -7,6 +7,11 @@ export function validRoleAt(now: Date): Prisma.RoleGrantWhereInput {
   return { OR: [{ expires_at: null }, { expires_at: { gt: now } }] };
 }
 
+export const staff = (a: Actor) => a.roles.includes('reviewer') || a.roles.includes('tech_admin');
+export const eligibleOrganizer = (now: Date): Prisma.AccountWhereInput => ({
+  active: true, password_hash: { not: null }, roles: { some: { role: 'organizer', ...validRoleAt(now) } },
+});
+
 export function excludedAccountRoles(actor: Actor): Role[] {
   return actor.roles.includes('tech_admin') ? [] : ['reviewer', 'tech_admin'];
 }

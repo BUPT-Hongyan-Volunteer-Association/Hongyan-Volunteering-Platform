@@ -2,6 +2,9 @@ import { Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nest
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from './generated/prisma/client.js';
 
+// 查询权限范围、总数与分页记录时共用一个数据库快照。写事务仍按各业务的锁顺序执行。
+export const readSnapshot = { isolationLevel: 'RepeatableRead' } as const;
+
 @Injectable()
 export class Database extends PrismaClient implements OnModuleInit, OnApplicationShutdown {
   constructor() {

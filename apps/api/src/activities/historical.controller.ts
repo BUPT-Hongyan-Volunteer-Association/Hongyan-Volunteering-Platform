@@ -7,8 +7,8 @@ import { denied, envelope, invalid } from '../http.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { createActivity } from './lifecycle.js';
-import { eligibleOrganizer, staff } from './read.js';
 import { validateSchedule } from './schedule.js';
+import { staff, eligibleOrganizer } from '../auth/account-access.js';
 
 @Controller('admin/historical-activities')
 export class HistoricalActivityController {

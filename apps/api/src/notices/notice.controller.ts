@@ -19,12 +19,12 @@ import type {
   ReceiptPage,
 } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
-import { Database, type Tx } from '../database.js';
+import { Database, type Tx, readSnapshot } from '../database.js';
 import { publicActivityStatuses } from '../activities/filters.js';
 import { approvedOrigin, approvedTitles, ledgerSource } from '../hours/read-ledger.js';
 import { audit } from '../audit.js';
-import { BusinessError, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState } from '../http.js';
-import { managedScope, pagination, staff } from '../activities/read.js';
+import { BusinessError, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, pagination } from '../http.js';
+import { managedScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { hasAcceptedRegistration } from '../registrations/registration.js';
@@ -33,6 +33,7 @@ import { eventFields, eventView, noticeView, receiptListQuery, receiptView } fro
 import {
   acceptedRegistration, acceptsConfirmation, activeRegistration, currentGatheringSource, receiptStatus, receiptWhere, studentFollowUp,
 } from './receipts.js';
+import { staff } from '../auth/account-access.js';
 
 const noticeKinds = [
   'result',
@@ -43,7 +44,6 @@ const noticeKinds = [
   'appeal_result',
   'other',
 ];
-const snapshot = { isolationLevel: 'RepeatableRead' } as const;
 type Filters = Record<string, string>;
 
 function uuid(q: Filters, field: string) {
@@ -166,7 +166,7 @@ export class NoticeController {
         total,
         ...(counts && { inbox_counts: counts }),
       });
-    }, snapshot);
+    }, readSnapshot);
   }
 
   @Post('me/notices/:id/read')
@@ -336,7 +336,7 @@ export class NoticeController {
         page,
         page_size,
       });
-    }, snapshot);
+    }, readSnapshot);
   }
 
   @Get('organizer/notices/:id/receipts')
@@ -366,7 +366,7 @@ export class NoticeController {
         page_size,
         total: await tx.noticeReceipt.count({ where }),
       });
-    }, snapshot);
+    }, readSnapshot);
   }
 
   @Get('admin/notification-events')
@@ -387,7 +387,7 @@ export class NoticeController {
         }),
         this.db.notificationEvent.count({ where }),
       ],
-      snapshot,
+      readSnapshot,
     );
     return envelope<NotificationEventPage>({ items: rows.map(eventView), page, page_size, total });
   }

@@ -8,7 +8,7 @@ import type {
   TimelineActivityPage,
 } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { Database, Tx } from '../database.js';
+import { type Database, type Tx, readSnapshot } from '../database.js';
 import { optionalStudentId, type Actor } from '../auth/session.guard.js';
 import { invalid } from '../http.js';
 import { managedScope, publishedRevision } from '../activities/read.js';
@@ -154,7 +154,7 @@ export async function timelinePage(
     });
     const owners = management ? await ownerChoices(tx, actor, scope) : undefined;
     return { views, owners };
-  }, { isolationLevel: 'RepeatableRead' });
+  }, readSnapshot);
   const overlaps = scope === 'mine' ? plannedOverlapIds(periods) : undefined;
   const items = views.items
     .map((view) => toActivity(view, scope, myItems.get(view.id), overlaps))

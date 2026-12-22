@@ -14,9 +14,9 @@ import { Prisma, type Activity, type ActivityReview } from '../generated/prisma/
 import { activeRegistrationStatuses } from '@hongyan/contracts/activity';
 import type { ActivityPublicationContent, ReviewDecision } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { Database, type Tx } from '../database.js';
-import { BusinessError, denied, envelope, invalid, invisible, checkVersion, wrongState } from '../http.js';
-import { pagination, publishedRevision, staff } from './read.js';
+import { Database, type Tx, readSnapshot } from '../database.js';
+import { BusinessError, denied, envelope, invalid, invisible, checkVersion, wrongState, pagination } from '../http.js';
+import { publishedRevision } from './read.js';
 import { reviewResponse } from './views.js';
 import { Workflow } from '../workflow.js';
 import { content } from './validation.js';
@@ -24,6 +24,7 @@ import { checkRecruitmentRevision } from './recruitment.js';
 import { registrationInventory } from '../registrations/enrollment.js';
 import { validate } from '../validation.js';
 import { notifiedFields } from '../notices/notice.js';
+import { staff } from '../auth/account-access.js';
 
 // Each review references a frozen revision and, for amendments, its previous public revision.
 async function snapshotsForReviews(tx: Tx, reviews: ActivityReview[]) {
@@ -84,7 +85,7 @@ export class ReviewController {
             : [];
         return envelope({ items: await snapshotsForReviews(tx, rows), total, page, page_size });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
   @Get('summaries') async summaries(@Req() req: SessionRequest, @Query() q: Record<string, string>) {
@@ -97,7 +98,7 @@ export class ReviewController {
         ${q.status === undefined ? Prisma.empty : Prisma.sql`WHERE r.status = ${q.status}`}
         ORDER BY r.created_at DESC, r.id LIMIT ${page_size} OFFSET ${skip}`;
       return envelope({ items, total, page, page_size });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
   @Get(':id') async get(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string) {
     if (!staff(req.actor)) denied();
@@ -117,7 +118,7 @@ export class ReviewController {
         const item_availability = await registrationInventory(tx, review.activity_id, config);
         return envelope({ ...item, item_availability, published_registration_revision: review.activity.published_revision, is_current_pending: isCurrentPending(review, review.activity, item.snapshot.revision_state) });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
   @Post(':id/decision') @HttpCode(200) decide(

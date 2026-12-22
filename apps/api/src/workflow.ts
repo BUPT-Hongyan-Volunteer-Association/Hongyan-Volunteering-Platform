@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { studentId, type Actor, type SessionRequest } from './auth/session.guard.js';
-import { validRoleAt } from './auth/account-access.js';
+import { validRoleAt, staff } from './auth/account-access.js';
 import { Database, json, stable, type Tx } from './database.js';
 import type { Activity } from './generated/prisma/client.js';
 import { BusinessError, denied, envelope, expired, invalid, invisible } from './http.js';
 import { publicActivityStatuses } from './activities/filters.js';
-import { managedScope, readWorkingActivity, staff, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
+import { managedScope, readWorkingActivity, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
 
 export type Reauthorize = () => Promise<Actor>;
 export type Target =

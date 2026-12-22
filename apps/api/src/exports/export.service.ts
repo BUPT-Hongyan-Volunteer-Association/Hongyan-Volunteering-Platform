@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { ExportInput } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { Database, json, type Tx } from '../database.js';
+import { Database, json, type Tx, readSnapshot } from '../database.js';
 import { BusinessError, envelope, invisible, wrongState } from '../http.js';
 import { audit } from '../audit.js';
 import { validate } from '../validation.js';
@@ -15,7 +15,6 @@ import {
 } from './export-data.js';
 import { ExportWorker } from './export.worker.js';
 
-const snapshot = { isolationLevel: 'RepeatableRead' } as const;
 const jobMetaSelect = {
   id: true,
   version: true,
@@ -103,7 +102,7 @@ export class ExportService {
   }
 
   async get(req: SessionRequest, id: string) {
-    return envelope(await this.db.$transaction(async (tx) => view(await this.readJob(tx, req, id)), snapshot));
+    return envelope(await this.db.$transaction(async (tx) => view(await this.readJob(tx, req, id)), readSnapshot));
   }
 
   async download(req: SessionRequest, id: string, { auditMissing = true } = {}) {
@@ -139,7 +138,7 @@ export class ExportService {
         // 提交拒绝访问的记录后，再将业务错误交给 HTTP 层。
         return error;
       }
-    }, snapshot);
+    }, readSnapshot);
     if (file instanceof BusinessError) throw file;
     return file;
   }

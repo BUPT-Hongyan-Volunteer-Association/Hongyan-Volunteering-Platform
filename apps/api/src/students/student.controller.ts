@@ -1,9 +1,9 @@
 import { getStudentByNumber, listStudents } from './query.js';
 import type { StudentPatch } from '@hongyan/contracts/types';
 import { Workflow } from '../workflow.js';
-import { type Tx, Database } from '../database.js';
+import { type Tx, Database, readSnapshot } from '../database.js';
 import { managedAccountScope } from '../auth/account-access.js';
-import type { Actor, SessionRequest } from '../auth/session.guard.js';
+import { type Actor, type SessionRequest, StaffGuard } from '../auth/session.guard.js';
 import { updateStudent, studentView } from './student-profile.js';
 import {
   Body,
@@ -26,7 +26,6 @@ import { validate } from '../validation.js';
 import { denied, envelope, invisible } from '../http.js';
 import { maxImportBytes } from './import.js';
 import { StudentImportService, type UploadedStudentFile } from './import.service.js';
-import { StaffGuard } from './staff.guard.js';
 
 @Controller()
 @UseGuards(StaffGuard)
@@ -94,7 +93,7 @@ export class StudentController {
       if (!row) return invisible();
       const allowed = await tx.account.count({ where: { ...managedAccountScope(req.actor), id: row.account_id } });
       return envelope({ student: studentView(row), can_manage: allowed === 1 });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Patch('admin/students/:id')

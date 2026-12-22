@@ -21,6 +21,16 @@ export function invalid(field: string, message: string): never {
     { field, code: 'validation_error', message },
   ]);
 }
+
+export function pagination(query: Record<string, string>) {
+  const page = Number(query.page ?? 1),
+    page_size = Number(query.page_size ?? 20);
+  if (!Number.isSafeInteger(page) || page < 1) invalid('page', '页码必须为正整数');
+  if (!Number.isInteger(page_size) || page_size < 1 || page_size > 100)
+    invalid('page_size', '每页显示 1 至 100 条');
+  return { page, page_size, skip: (page - 1) * page_size };
+}
+
 export function envelope<T>(data: T) {
   return { data, request_id: randomUUID() };
 }

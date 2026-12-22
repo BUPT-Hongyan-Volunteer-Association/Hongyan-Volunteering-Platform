@@ -21,9 +21,9 @@ import type {
   VersionAction,
 } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { Database, json } from '../database.js';
-import { envelope, invisible, checkVersion, wrongState, invalid } from '../http.js';
-import { managedScope, readWorkingActivity, project, pagination, publishedRevision, workingRevision } from './read.js';
+import { Database, json, readSnapshot } from '../database.js';
+import { envelope, invisible, checkVersion, wrongState, invalid, pagination } from '../http.js';
+import { managedScope, readWorkingActivity, project, publishedRevision, workingRevision } from './read.js';
 import { audit } from '../audit.js';
 import { Workflow } from '../workflow.js';
 import { reviewResponse, detail, snapshot } from './views.js';
@@ -49,7 +49,7 @@ export class DraftController {
         where: { resource_type: 'activity', resource_id: id, action: 'cancel_activity' }, select: { reason: true },
       });
       return envelope({ ...detail(row), ...(cancellation && cancellation.reason && { cancellation_reason: cancellation.reason }) });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
   @Get('activities/:id/revisions') async revisions(
     @Req() req: SessionRequest,
@@ -75,7 +75,7 @@ export class DraftController {
             : [];
         return envelope({ items: rows.map(snapshot), total, page, page_size });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
   @Get('activities/:id/revisions/:rev') async revision(

@@ -1,8 +1,7 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query, Req } from '@nestjs/common';
-import { pagination } from '../activities/read.js';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { Database } from '../database.js';
-import { envelope, invalid, isUuid } from '../http.js';
+import { Database, readSnapshot } from '../database.js';
+import { envelope, invalid, isUuid, pagination } from '../http.js';
 import { hourLedgerFilters, readHourLedger, type HourLedgerScope } from './read-ledger.js';
 
 type QueryValues = Record<string, string>;
@@ -39,7 +38,7 @@ export class HourLedgerController {
       }
     }
     const result = await this.db.$transaction(
-      (tx) => readHourLedger(tx, req.actor, scope, filters, page), { isolationLevel: 'RepeatableRead' },
+      (tx) => readHourLedger(tx, req.actor, scope, filters, page), readSnapshot,
     );
     return envelope({ ...result, page: page.page, page_size: page.page_size });
   }

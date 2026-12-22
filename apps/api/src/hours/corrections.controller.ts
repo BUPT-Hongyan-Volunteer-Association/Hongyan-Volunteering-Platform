@@ -1,13 +1,14 @@
 import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import type { HourCorrectionGroupInput, HourReviewDecision, ReasonAction } from '@hongyan/contracts/types';
-import { managedScope, pagination, staff } from '../activities/read.js';
+import { managedScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { denied, envelope, invalid, invisible } from '../http.js';
+import { denied, envelope, invalid, invisible, pagination } from '../http.js';
 import { correctionActivities, createGroup, groupActivities, groupView, reviewGroup, withdrawGroup } from './correction-groups.js';
+import { staff } from '../auth/account-access.js';
 
 const statuses = ['pending_review', 'approved', 'rejected', 'withdrawn'];
 type QueryValues = Record<string, string>;
@@ -50,7 +51,7 @@ export class HourCorrectionsController {
       });
       return envelope({ items: items.map(groupView), total: await tx.hourCorrectionGroup.count({ where: filter }),
         page: page.page, page_size: page.page_size });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Get('hour-correction-groups/:id')
@@ -63,7 +64,7 @@ export class HourCorrectionsController {
         where: { id: group.appeal_id }, select: { activity_id: true },
       });
       return envelope({ ...groupView(group), ...(appeal && { appeal_activity_id: appeal.activity_id }) });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Post('hour-correction-groups/:id/withdraw') @HttpCode(200)

@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { Controller, Get, Param, ParseUUIDPipe, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import { invalid, invisible } from '../http.js';
-import { staff } from './read.js';
+import { staff } from '../auth/account-access.js';
 
 export function parseGroupImage(data: string | undefined) {
   if (data === undefined) return;
@@ -89,7 +89,7 @@ export class GroupImageController {
         if (!visible) invisible();
         return tx.activityGroupImage.findUniqueOrThrow({ where: { id } });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
     res
       .set({

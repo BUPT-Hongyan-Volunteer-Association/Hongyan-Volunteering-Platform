@@ -2,15 +2,16 @@ import { Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, R
 import type { AppealDecision, AppealInput } from '@hongyan/contracts/types';
 import { publicActivityStatuses } from '../activities/filters.js';
 import { activityPage } from '../activities/list.js';
-import { managedScope, pagination, staff } from '../activities/read.js';
+import { managedScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { denied, envelope, invalid, isUuid, invisible } from '../http.js';
+import { denied, envelope, invalid, isUuid, invisible, pagination } from '../http.js';
 import { organizerFeedbackTypes } from './events.js';
 import { appealActivity, appealActivityScope, appealInclude, appealViews, createAppeal, decideAppeal, openAppealStates, resolutionSources } from './appeals.js';
+import { staff } from '../auth/account-access.js';
 
 type QueryValues = Record<string, string>;
 
@@ -69,7 +70,7 @@ export class HourAppealsController {
       });
       return envelope({ items: await appealViews(tx, rows, own), page: page.page, page_size: page.page_size,
         total: await tx.hourAppeal.count({ where }) });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Get('admin/appeals/:id/resolution-candidates')
@@ -87,7 +88,7 @@ export class HourAppealsController {
       candidates.sort((a, b) => (b.reviewed_at ?? '').localeCompare(a.reviewed_at ?? '') || a.id.localeCompare(b.id));
       return envelope({ page, page_size, total: candidates.length,
         items: candidates.slice(skip, skip + page_size).map(({ id, label, reviewed_at }) => ({ id, label, reviewed_at })) });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Post('admin/appeals/:id/decision') @HttpCode(200)

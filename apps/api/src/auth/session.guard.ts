@@ -3,11 +3,11 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import type { Profile } from '@hongyan/contracts/types';
 import { collectReads } from '../collect-reads.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import { BusinessError, denied, expired } from '../http.js';
 import { studentView } from '../students/student-profile.js';
 import { cookieHash } from './session.service.js';
-import { validRoleAt } from './account-access.js';
+import { staff, validRoleAt } from './account-access.js';
 
 export const SessionAccess = (mode: 'anonymous' | 'limited' | 'login') =>
   SetMetadata('session_access', mode);
@@ -39,6 +39,16 @@ function actorFields(now: Date) {
   } as const;
 }
 
+// 后台账号和学生建档均须在上传文件解析前检查身份。
+@Injectable()
+export class StaffGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const { actor } = context.switchToHttp().getRequest<SessionRequest>();
+    if (!staff(actor)) denied();
+    return true;
+  }
+}
+
 @Injectable()
 export class SessionGuard implements CanActivate {
   // 同一入口同轮到达的只读请求可一起查库。逐一用原会话摘要匹配，避免混用改密或撤权前后的数据。
@@ -49,7 +59,7 @@ export class SessionGuard implements CanActivate {
         where: { id_hash: { in: hashes }, expires_at: { gt: now } },
         select: { id_hash: true, account: { select: actorFields(now) } },
       });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
     return new Map(sessions.map(s => [s.id_hash, s.account]));
   });
 
@@ -74,7 +84,7 @@ export class SessionGuard implements CanActivate {
           where: { id_hash: req.sessionHash, expires_at: { gt: now } },
           select: { csrf_token: true, account: { select: actorFields(now) } },
         });
-      }, { isolationLevel: 'RepeatableRead' });
+      }, readSnapshot);
       if (!session) expired();
       if (session.csrf_token !== req.get('X-CSRF-Token'))
         throw new BusinessError(403, 'forbidden', '会话校验失败，请重新核对后重试', [

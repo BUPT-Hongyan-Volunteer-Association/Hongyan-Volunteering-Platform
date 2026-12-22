@@ -1,5 +1,5 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import { WorkbookCpu } from '../jobs/workbook-cpu.js';
 import { withExportRows, writeExportRows } from './row-file.js';
 import { exportContent, exportMime, exportedScope } from './export-data.js';
@@ -61,7 +61,7 @@ export class ExportWorker implements OnApplicationBootstrap, OnModuleDestroy {
       try {
         const { buffer, fileName } = await withExportRows(async file => {
           const content = await this.db.$transaction(tx => exportContent(tx, exportedScope(claim), file),
-            { isolationLevel: 'RepeatableRead', timeout: 60000 });
+            { ...readSnapshot, timeout: 60_000 });
           if (content.sheet.rows.length) {
             await writeExportRows(file, content.sheet.rows);
             content.sheet.rows = [];

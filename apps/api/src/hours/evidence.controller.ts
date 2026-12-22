@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req, Res, Up
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import type { EvidencePurpose } from '@hongyan/contracts/types';
-import { managedScope, staff } from '../activities/read.js';
+import { managedScope } from '../activities/read.js';
 import { audit } from '../audit.js';
 import { studentId, type Actor, type SessionRequest } from '../auth/session.guard.js';
 import { Database, type Tx } from '../database.js';
@@ -15,6 +15,7 @@ import { evidenceFileView, evidenceMetadata } from './evidence.js';
 import { WorkbookCpu } from '../jobs/workbook-cpu.js';
 import { appealActivityScope } from './appeals.js';
 import { approvedOrigin } from './read-ledger.js';
+import { staff } from '../auth/account-access.js';
 
 type Upload = { originalname: string; mimetype: string; buffer: Buffer };
 type Fields = { purpose: EvidencePurpose; activity_id?: string; target_id?: string; source_file_id?: string };

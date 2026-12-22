@@ -1,11 +1,12 @@
 import type { HourRecord as HourView } from '@hongyan/contracts/types';
 import { Prisma, type HourRecord } from '../generated/prisma/client.js';
 import { type Actor, studentId } from '../auth/session.guard.js';
-import { managedScope, pagination, staff } from '../activities/read.js';
-import { parseCalendarDate } from '../activities/schedule.js';
+import { managedScope } from '../activities/read.js';
 import type { Tx } from '../database.js';
-import { denied, invalid, isUuid, invisible } from '../http.js';
+import { denied, invalid, isUuid, invisible, pagination } from '../http.js';
 import { dateText } from './ledger-data.js';
+import { staff } from '../auth/account-access.js';
+import { parseCalendarDate } from '@hongyan/contracts/activity';
 
 export type HourLedgerScope =
   | { type: 'my_hours' }

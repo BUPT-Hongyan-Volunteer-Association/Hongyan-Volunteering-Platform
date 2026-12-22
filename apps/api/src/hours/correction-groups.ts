@@ -2,8 +2,6 @@ import type { HourCorrectionGroup as GroupView, HourCorrectionGroupInput, HourRe
 import { checkVersion, wrongState, BusinessError, denied, invalid, invisible } from '../http.js';
 import { json, type Tx } from '../database.js';
 import { type Reauthorize } from '../workflow.js';
-import { parseCalendarDate } from '../activities/schedule.js';
-import { staff } from '../activities/read.js';
 import type { Actor } from '../auth/session.guard.js';
 import type { HourCorrectionGroup } from '../generated/prisma/client.js';
 import { audit } from '../audit.js';
@@ -13,6 +11,8 @@ import { beijingDay, hours, validScheduleRevision } from './values.js';
 import { approvedOrigin, hourRecordInclude, hourRecordViews } from './read-ledger.js';
 import { acceptWarnings, warningSnapshot } from './warnings.js';
 import { enqueueHourNotices } from './events.js';
+import { staff } from '../auth/account-access.js';
+import { parseCalendarDate } from '@hongyan/contracts/activity';
 
 export function groupView(group: HourCorrectionGroup): GroupView {
   return {

@@ -4,8 +4,6 @@ import { invalid } from '../http.js';
 
 const day = 86_400_000;
 
-export { parseCalendarDate } from '@hongyan/contracts/activity';
-
 export function* servicePeriods(schedule: ActivitySchedule | undefined, from: number, to: number) {
   if (!schedule) return;
   for (const { slot } of occurrences(schedule, { from, to })) {

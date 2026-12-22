@@ -3,9 +3,8 @@ import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@
 import type { Prisma, StudentImportBatch } from '../generated/prisma/client.js';
 import { hashPassword } from '../auth/password.js';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { pagination } from '../activities/read.js';
-import { Database, type Tx } from '../database.js';
-import { BusinessError, invalid, invisible, checkVersion } from '../http.js';
+import { Database, type Tx, readSnapshot } from '../database.js';
+import { BusinessError, invalid, invisible, checkVersion, pagination } from '../http.js';
 import {
   counts,
   evaluateRows,
@@ -214,7 +213,7 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
           error_message: parsed.file_error ?? null,
         },
       });
-    }, { isolationLevel: 'RepeatableRead', timeout: 60_000 });
+    }, { ...readSnapshot, timeout: 60_000 });
   }
 
   async get(id: string) {
@@ -256,7 +255,7 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
             : [];
         return { items: items.map(rowView), page, page_size, total };
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
 

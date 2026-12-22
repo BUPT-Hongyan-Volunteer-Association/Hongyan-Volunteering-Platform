@@ -21,12 +21,12 @@ import type {
 import { filter, map, takeUntil, timer } from 'rxjs';
 import { rosterEvents } from './roster-events.js';
 import { inventoryFromCounts, registrationInventory, questionnaireVersion, wholeItemId } from './enrollment.js';
-import { pagination, workspaceScope } from '../activities/read.js';
+import { workspaceScope } from '../activities/read.js';
 import { Workflow } from '../workflow.js';
 import { validate } from '../validation.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
-import { Database } from '../database.js';
-import { denied, envelope, invalid, isUuid, invisible } from '../http.js';
+import { Database, readSnapshot } from '../database.js';
+import { denied, envelope, invalid, isUuid, invisible, pagination } from '../http.js';
 import { createRequestCheck, canWithdraw, reapplicationStatus, canDecide, decideBatch, apply, registrationView, includeResponse, rosterOrderBy, rosterWhere } from './registration.js';
 
 const zeroCounts: RosterStatusCounts = {
@@ -133,7 +133,7 @@ export class RegistrationController {
           }),
         });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
 
@@ -263,7 +263,7 @@ export class RegistrationController {
           })),
         });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
 
