@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { launchBrowser } from '../scripts/browser.mjs';
-import { preview } from 'vite';
-import { apiProxy } from '../../../config/vite.shared.ts';
+import { previewSite } from '../../../config/vite.shared.ts';
 import { createApp } from '../dist/app.js';
 import { prepareTestDatabase } from './prepare-test-database.mjs';
 import { Database } from '../dist/database.js';
@@ -160,20 +159,9 @@ export async function withPages(t, run, roles = ['student', 'owner', 'joined', '
   await api.listen(0, '127.0.0.1');
   const apiOrigin = await api.getUrl();
   // All engines receive Secure session cookies over HTTPS, including on loopback.
-  process.env.HY_LOCAL_HTTPS = '1';
   const servers = [];
   for (const app of ['web', 'admin']) {
-    const root = resolve('..', app);
-    const server = await preview({
-      root,
-      configFile: resolve(root, 'vite.config.ts'),
-      preview: {
-        port: 0,
-        strictPort: false,
-        host: '127.0.0.1',
-        proxy: apiProxy(apiOrigin),
-      },
-    });
+    const server = await previewSite(app, apiOrigin);
     resources.defer(() => server.close());
     servers.push(server);
   }

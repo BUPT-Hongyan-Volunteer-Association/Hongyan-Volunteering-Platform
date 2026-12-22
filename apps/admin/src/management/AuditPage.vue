@@ -16,6 +16,7 @@ const actionLabels: Record<string, string> = {
   confirmed: '核实属实', revoked: '撤销', resolved: '结案', in_review: '受理', cancelled: '取消',
   publish: '发布', supersede: '发布新版', read: '标记已读', acknowledge: '确认收到', retry: '重新排队',
   create: '创建', download: '下载', update_student: '更新学生档案', decide_registrations: '处理报名',
+  initialize_tech_admin: '初始化首位技术管理员', load_trial: '装载测试场景',
   set_account_status: '调整账号状态', set_account_roles: '调整角色授权', create_staff_account: '创建后台账号',
   issue_temporary_password: '签发临时凭证', reset_password: '重置登录凭证', review_activity: '审核活动',
   add_activity_member: '添加活动成员', remove_activity_member: '移除活动成员',

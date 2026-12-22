@@ -73,7 +73,7 @@ export class ExportWorker implements OnApplicationBootstrap, OnModuleDestroy {
           data: {
             status: 'ready',
             version: { increment: 1 },
-            file_name: fileName,
+            file_name: process.env.HY_TRIAL === '1' ? '【测试】' + fileName : fileName,
             content_type: exportMime,
             size: buffer.length,
             contents: buffer,

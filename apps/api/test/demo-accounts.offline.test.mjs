@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readAccounts } from '../scripts/demo-accounts.mjs';
+import { accountArea, readAccounts } from '../scripts/demo-accounts.mjs';
 
 test('已有体验配置只补缺失管理员，重启保留手动凭证', () => {
   const temp = mkdtempSync(join(tmpdir(), 'demo-accounts-'));
@@ -12,6 +12,10 @@ test('已有体验配置只补缺失管理员，重启保留手动凭证', () =>
     file = new URL('demo-logins.json', dir);
   try {
     const original = readAccounts(dir, { DEMO_STAFF_PASSWORD: 'teacher-fixture' });
+    const area = id => accountArea(id, original[id]);
+    assert.deepEqual(Object.keys(original).map(area), ['student', 'organizer', 'organizer', 'organizer', 'admin', 'admin']);
+    original.custom = { label: '自选负责人', area: 'organizer' };
+    assert.equal(area('custom'), 'organizer');
     original['demo.teacher'].password = 'edited-fixture';
     writeFileSync(file, JSON.stringify(original));
     const before = statSync(file, { bigint: true });

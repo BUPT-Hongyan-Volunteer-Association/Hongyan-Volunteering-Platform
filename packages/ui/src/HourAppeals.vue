@@ -86,7 +86,7 @@ watch(origins, page => {
   if (page && originId.value && !page.items.some(item => item.id === originId.value)) originId.value = '';
 });
 const { reason, problem, result, paused, submit, denied } = useReviewAction({
-  scope: () => [props.mode, activityId.value, id.value].join('/'),
+  scope: () => [props.mode, activityId.value, selfActivity.value, id.value].join('/'),
   version: () => selected.value?.version,
   paused: () => !!props.writesPaused || detailLoading.value || originsLoading.value,
   resetDraft() {

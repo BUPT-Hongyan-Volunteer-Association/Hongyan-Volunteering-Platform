@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { demoPeople } from './demo-accounts.mjs';
 import { demoActivities } from './demo-scenarios.mjs';
 import { content as validateContent } from '../dist/activities/validation.js';
 import { exportWorkbook } from '../dist/workbook.js';
@@ -8,27 +9,9 @@ import { reviewBatch, submitBatch } from '../dist/hours/batch-review.js';
 import { warningSnapshot } from '../dist/hours/warnings.js';
 import { beijingDay } from '../dist/hours/values.js';
 import { Database } from '../dist/database.js';
-import { permanentAdmins } from '../dist/auth/account-access.js';
+import { permanentAdmins, validRoleAt } from '../dist/auth/account-access.js';
 import { hashPassword } from '../dist/auth/password.js';
 
-const existingAccounts = process.argv.includes('--existing-accounts');
-const staffPassword = process.env.DEMO_STAFF_PASSWORD;
-if (!existingAccounts && (!staffPassword || staffPassword.length < 12))
-  throw Error('请设置至少 12 字符的 DEMO_STAFF_PASSWORD');
-const adminPassword = process.env.DEMO_ADMIN_PASSWORD;
-if (adminPassword && (adminPassword.length < 12 || adminPassword === staffPassword))
-  throw Error('技术管理员体验账号需要独立且至少 12 字符的凭证');
-const db = new Database();
-const people = [
-  ['0000000001', '体验学生', ['student']],
-  ['0000000002', '同学甲', ['student', 'organizer']],
-  ['0000000003', '同学乙', ['student', 'organizer']],
-  ['0000000004', '同学丙', ['student', 'organizer']],
-  ['demo.teacher', '独立审核员', ['reviewer']],
-  ['demo.dual', '兼任审核员', ['reviewer', 'organizer']],
-  ...(adminPassword ? [['demo.admin', '合成技术管理员', ['tech_admin']]] : []),
-];
-const coreOnly = process.argv.includes('--core-activities');
 const now = new Date();
 const today = Date.parse(beijingDay(now) + 'T00:00:00+08:00');
 const day = offset => beijingDay(new Date(today + offset * 86400000));
@@ -87,7 +70,7 @@ async function creditService(tx, activity, student, owner, reviewer, { title: na
   } });
   const authorized = (actor, role) => async () => {
     await tx.account.findFirstOrThrow({ where: { id: actor.account_id, active: true,
-      roles: { some: { role, OR: [{ expires_at: null }, { expires_at: { gt: now } }] } },
+      roles: { some: { role, ...validRoleAt(now) } },
     } });
     return actor;
   };
@@ -96,89 +79,110 @@ async function creditService(tx, activity, student, owner, reviewer, { title: na
     decision: 'approved', reason: '已核对巡查清单及两小时服务记录' }, reviewer, new Date(), authorized(reviewer, 'reviewer'));
 }
 
-async function initializeAccounts(tx) {
-  for (const [username, display_name, roles] of people) {
-    const student = roles.includes('student');
-    await tx.account.upsert({
-      where: { username },
-      update: {},
-      create: {
-        username,
-        display_name,
-        password_hash: await hashPassword(student ? username.slice(-6) : roles.includes('tech_admin') ? adminPassword : staffPassword),
-        must_change_password: student,
-        roles: { create: roles.map((role) => ({ role })) },
-        ...(student && { student: { create: { student_no: username } } }),
-      },
-    });
-  }
-  const admins = await tx.$queryRaw`SELECT EXISTS (SELECT 1 FROM (${permanentAdmins}) admins) AS available`;
-  if (!admins[0].available)
-    throw Error('建种需要至少一名可登录的长期技术管理员。首次建种请设置独立的 DEMO_ADMIN_PASSWORD，已有同名账号时请核对其状态');
+async function scenarioAccount(tx, key, person, { trial, existingAccounts, staffPassword, adminPassword }) {
+  const student = person.roles.includes('student');
+  const username = trial ? (student ? '99' + person.username.slice(2) : 'trial.' + key) : person.username;
+  const select = { id: true, display_name: true, roles: { select: { role: true } } };
+  const where = { username };
+  if (existingAccounts) return tx.account.findUniqueOrThrow({ where, select });
+
+  const password = student ? username.slice(-6) : key === 'admin' ? adminPassword : staffPassword;
+  const data = {
+    username, display_name: trial ? '测试' + person.name : person.name,
+    password_hash: trial ? null : await hashPassword(password),
+    must_change_password: trial || student,
+    roles: { create: person.roles.map(role => ({ role })) },
+    ...(student && { student: { create: { student_no: username } } }),
+  };
+  if (trial) return tx.account.create({ data, select });
+  return tx.account.upsert({ where, select, update: {}, create: data });
 }
 
-try {
-  await db.$transaction(
-    async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('hongyan-demo-seed'))`;
-      if (!existingAccounts) await initializeAccounts(tx);
-      const identities = await tx.account.findMany({
-        where: { username: { in: people.map(([username]) => username) } },
-        select: { id: true, username: true, display_name: true, roles: { select: { role: true } } },
+export async function seedScenarios(tx, options) {
+  const { trial, existingAccounts, coreOnly, adminPassword } = options;
+  const accounts = {};
+  for (const [key, person] of Object.entries(demoPeople)) {
+    if (key === 'admin' && (trial || existingAccounts || !adminPassword)) continue;
+    const row = await scenarioAccount(tx, key, person, options);
+    accounts[key] = { account_id: row.id, display_name: row.display_name, roles: row.roles.map(g => g.role) };
+  }
+  if (!existingAccounts && !(await tx.$queryRaw`SELECT id FROM (${permanentAdmins}) admins LIMIT 1`).length)
+    throw Error('建种需要至少一名可登录的长期技术管理员。首次建种请设置独立的 DEMO_ADMIN_PASSWORD，已有同名账号时请核对其状态');
+
+  const { teacher } = accounts;
+  for (const original of Object.values(demoActivities)) {
+    const scene = trial ? { ...original, title: '【测试】' + original.title } : original;
+    const { status, serviceDay } = scene;
+    if (coreOnly && status === 'completed') continue;
+    if (await tx.activity.findUnique({ where: { activity_code: scene.code } })) continue;
+    const pending = status === 'pending_review';
+    const owner = pending ? accounts.applicant : accounts.owner;
+    const members = [{ account_id: owner.account_id, member_role: 'owner' }];
+    if (status === 'published') {
+      for (const member of [accounts.helper, accounts.dual])
+        members.push({ account_id: member.account_id, member_role: 'collaborator' });
+    }
+    const created = at(serviceDay - 12, '10:00');
+    const approved = at(serviceDay - 11, '10:00');
+    const reviewId = randomUUID();
+    const activity = await tx.activity.create({ data: {
+      activity_code: scene.code, status, working_revision: 1, published_revision: pending ? null : 1,
+      members: { create: members }, revisions: { create: {
+        revision: 1, revision_state: pending ? 'pending_review' : 'approved',
+        content: activityContent(scene), created_by: owner.account_id,
+        created_at: pending ? now : created, approved_at: pending ? null : approved,
+      } },
+      reviews: { create: { id: reviewId, revision: 1, submitted_by: owner.account_id,
+        created_at: pending ? now : created, status: pending ? 'pending' : 'approved',
+        reviewed_by: pending ? null : teacher.account_id, reviewed_at: pending ? null : approved } },
+    }, select: { id: true, activity_code: true } });
+    if (pending) continue;
+    const source = { activity_id: activity.id, revision: 1 };
+    await tx.auditEvent.create({ data: {
+      actor_id: teacher.account_id, action: 'review_activity', resource_type: 'activity_review',
+      resource_id: reviewId, created_at: approved,
+      before: { ...source, status: 'pending', published_revision: null },
+      after: { ...source, status: 'approved', published_revision: 1 },
+    } });
+    const student = await tx.student.findUniqueOrThrow({
+      where: { account_id: (status === 'completed' ? accounts.student : accounts.helper).account_id }, include: { account: true },
+    });
+    await acceptedRegistration(tx, activity.id, student, owner.account_id, at(serviceDay - 9, '10:00'), at(serviceDay - 8, '16:00'));
+    if (coreOnly) continue;
+    if (status === 'completed') {
+      await creditService(tx, activity, student, owner, teacher, scene);
+      if (trial) await tx.notificationEvent.updateMany({
+        where: { activity_id: activity.id, event_type: 'hours_result' },
+        data: { status: 'failed', attempt_count: 6, last_error: '【测试】模拟投递失败，可在后台重试' },
       });
-      const accounts = new Map(identities.map(a => [a.username, {
-        account_id: a.id, display_name: a.display_name, roles: a.roles.map(g => g.role),
-      }]));
-      const teacher = accounts.get('demo.teacher');
-      for (const scene of Object.values(demoActivities)) {
-        const { status, serviceDay } = scene;
-        if (coreOnly && status === 'completed') continue;
-        if (await tx.activity.findUnique({ where: { activity_code: scene.code } })) continue;
-        const pending = status === 'pending_review';
-        const owner = accounts.get(pending ? '0000000003' : '0000000002');
-        const members = [{ account_id: owner.account_id, member_role: 'owner' }];
-        if (status === 'published') {
-          for (const username of ['0000000004', 'demo.dual'])
-            members.push({ account_id: accounts.get(username).account_id, member_role: 'collaborator' });
-        }
-        const created = at(serviceDay - 12, '10:00');
-        const approved = at(serviceDay - 11, '10:00');
-        const reviewId = randomUUID();
-        const activity = await tx.activity.create({ data: {
-          activity_code: scene.code, status, working_revision: 1, published_revision: pending ? null : 1,
-          members: { create: members }, revisions: { create: {
-            revision: 1, revision_state: pending ? 'pending_review' : 'approved',
-            content: activityContent(scene), created_by: owner.account_id,
-            created_at: pending ? now : created, approved_at: pending ? null : approved,
-          } },
-          reviews: { create: { id: reviewId, revision: 1, submitted_by: owner.account_id,
-            created_at: pending ? now : created, status: pending ? 'pending' : 'approved',
-            reviewed_by: pending ? null : teacher.account_id, reviewed_at: pending ? null : approved } },
-        }, select: { id: true, activity_code: true } });
-        if (pending) continue;
-        const source = { activity_id: activity.id, revision: 1 };
-        await tx.auditEvent.create({ data: {
-          actor_id: teacher.account_id, action: 'review_activity', resource_type: 'activity_review',
-          resource_id: reviewId, created_at: approved,
-          before: { ...source, status: 'pending', published_revision: null },
-          after: { ...source, status: 'approved', published_revision: 1 },
-        } });
-        const student = await tx.student.findUniqueOrThrow({
-          where: { student_no: status === 'completed' ? '0000000001' : '0000000004' }, include: { account: true },
-        });
-        await acceptedRegistration(tx, activity.id, student, owner.account_id, at(serviceDay - 9, '10:00'), at(serviceDay - 8, '16:00'));
-        if (coreOnly) continue;
-        if (status === 'completed') await creditService(tx, activity, student, owner, teacher, scene);
-        else await tx.notice.create({ data: {
-          activity_id: activity.id, title: '读书角整理集合提醒', body: '请在活动室一层大厅集合，向负责人领取书架清单',
-          published_by: owner.account_id, notice_kind: 'other', requires_ack: true,
-          receipts: { create: { student_id: student.id } },
-        } });
-      }
-    },
-    { timeout: 30000 },
-  );
-  console.log('体验账号与活动已就绪');
-} finally {
-  await db.$disconnect();
+    } else await tx.notice.create({ data: {
+      activity_id: activity.id, title: '读书角整理集合提醒', body: '请在活动室一层大厅集合，向负责人领取书架清单',
+      published_by: owner.account_id, notice_kind: 'other', requires_ack: true,
+      receipts: { create: { student_id: student.id } },
+    } });
+  }
+}
+
+if (import.meta.main) {
+  const existingAccounts = process.argv.includes('--existing-accounts');
+  const coreOnly = process.argv.includes('--core-activities');
+  const { DEMO_ADMIN_PASSWORD: adminPassword, DEMO_STAFF_PASSWORD: staffPassword, HY_DEMO_DATABASE: target } = process.env;
+  if (!existingAccounts && (!staffPassword || staffPassword.length < 12))
+    throw Error('请设置至少 12 字符的 DEMO_STAFF_PASSWORD');
+  if (adminPassword && (adminPassword.length < 12 || adminPassword === staffPassword))
+    throw Error('技术管理员体验账号需要独立且至少 12 字符的凭证');
+  const db = new Database();
+  try {
+    await db.$transaction(async tx => {
+      const [{ name, local }] = await tx.$queryRaw`
+        SELECT current_database() AS name, inet_server_addr() IN ('127.0.0.1', '::1') AS local`;
+      if (!target || name !== target || name.startsWith('hy_trial_') || (!local && !/^hy_test_[a-f0-9]{32}$/.test(name)))
+        throw Error('仅允许向 HY_DEMO_DATABASE 指定的本机体验库或独立回归库装载');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('hongyan-demo-seed'))`;
+      await seedScenarios(tx, { existingAccounts, coreOnly, staffPassword, adminPassword });
+    }, { timeout: 30000 });
+    console.log('体验账号与活动已就绪');
+  } finally {
+    await db.$disconnect();
+  }
 }
