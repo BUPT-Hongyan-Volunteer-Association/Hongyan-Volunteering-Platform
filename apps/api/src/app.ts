@@ -1,3 +1,5 @@
+import { bodyLimits, defaultJsonBytes } from '@hongyan/contracts/validation';
+import { apiPath, fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
@@ -16,7 +18,7 @@ import { SessionService } from './auth/session.service.js';
 
 import { AccountController } from './auth/account.controller.js';
 import { AdminAccountsController, StaffAccountsController } from './auth/admin-accounts.controller.js';
-import { SessionGuard, type SessionRequest } from './auth/session.guard.js';
+import { SessionGuard, type SessionRequest, StaffGuard } from './auth/session.guard.js';
 import { BusinessError } from './http.js';
 import { ReviewController } from './activities/review.controller.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -46,7 +48,6 @@ import { ExportService } from './exports/export.service.js';
 import { ExportWorker } from './exports/export.worker.js';
 import { AuditController } from './audit.controller.js';
 import { StudentImportService } from './students/import.service.js';
-import { StaffGuard } from './students/staff.guard.js';
 import { TaskOverviewController } from './task-overview.controller.js';
 import { TimelineController } from './timeline/timeline.controller.js';
 
@@ -54,29 +55,18 @@ import { TimelineController } from './timeline/timeline.controller.js';
 class HttpErrorFilter implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost) {
     const response = host.switchToHttp().getResponse<Response>();
-    const status = error instanceof HttpException ? error.getStatus() : 500;
     const request_id = randomUUID();
-    if (status === 413) {
-      // 契约未定义 413：统一按字段校验失败返回，便于上传页展示。
-      response.status(422).set('Cache-Control', 'no-store').json({
-        code: 'validation_error',
-        message: '文件不得超过 5 MB（5,242,880 字节）',
-        details: [
-          {
-            field: 'file',
-            code: 'validation_error',
-            message: '文件不得超过 5 MB（5,242,880 字节）',
-          },
-        ],
-        request_id,
-      });
-      return;
+    response.set('Cache-Control', 'no-store');
+    if (error instanceof Error && 'type' in error && error.type === 'entity.too.large') {
+      error = new BusinessError(413, 'payload_too_large', '提交内容过大，请精简后重试');
+    } else if (error instanceof HttpException && error.getStatus() === 413) {
+      // 上传超限是文件字段的校验错误。
+      const message = '文件不得超过 ' + fileLimit + '（' + maxFileBytes.toLocaleString('en-US') + ' 字节）';
+      error = new BusinessError(422, 'validation_error', message, [{ field: 'file', code: 'validation_error', message }]);
     }
+    const status = error instanceof HttpException ? error.getStatus() : 500;
     if (error instanceof BusinessError) {
-      response
-        .status(status)
-        .set('Cache-Control', 'no-store')
-        .json({ ...(error.getResponse() as object), request_id });
+      response.status(status).json({ ...(error.getResponse() as object), request_id });
       return;
     }
     let code = 'internal_error';
@@ -87,7 +77,7 @@ class HttpErrorFilter implements ExceptionFilter {
       code = STATUS_CODES[status]?.toLowerCase().replaceAll(' ', '_') ?? 'http_error';
       message = status === 404 ? '接口不存在' : '请求未能处理，请检查请求内容';
     }
-    response.status(status).set('Cache-Control', 'no-store').json({ code, message, request_id });
+    response.status(status).json({ code, message, request_id });
   }
 }
 
@@ -143,25 +133,18 @@ export async function createApp() {
     req.receivedAt = new Date();
     next();
   });
-  app.useBodyParser('json', {
-    limit: '64mb',
-    type: req => !!req.headers['content-type']?.startsWith('application/json') && req.method === 'POST' &&
-      /^\/api\/v1\/admin\/hour-imports\/[a-f0-9-]+\/decision\/?(?:\?|$)/i.test(req.url ?? ''),
-  });
-  app.useBodyParser('json', {
-    limit: '4mb',
-    type: req => !!req.headers['content-type']?.startsWith('application/json') && req.method === 'POST' &&
-      /^\/api\/v1\/organizer\/hour-correction-groups\/?(?:\?|$)/i.test(req.url ?? ''),
-  });
-  app.useBodyParser('json', {
-    limit: '7mb',
-    type: req => !!req.headers['content-type']?.startsWith('application/json') &&
-      /^(POST|PATCH)$/.test(req.method ?? '') &&
-      /^\/api\/v1\/organizer\/activities(?:\/[a-f0-9-]+)?\/?(?:\?|$)/i.test(req.url ?? ''),
-  });
-  app.useBodyParser('json', { limit: '100kb' });
+  // 只有契约明确声明的大表单放宽上限，其余请求沿用通用限制。
+  for (const { method, pattern, limit } of bodyLimits) {
+    const path = new RegExp('^' + pattern + '/?(?:[?]|$)', 'i');
+    app.useBodyParser('json', {
+      limit,
+      type: req => req.method === method && !!req.headers['content-type']?.startsWith('application/json')
+        && path.test(req.url ?? ''),
+    });
+  }
+  app.useBodyParser('json', { limit: defaultJsonBytes });
   app.useGlobalGuards(app.get(SessionGuard));
-  app.setGlobalPrefix('api/v1');
+  app.setGlobalPrefix(apiPath.slice(1));
   app.useGlobalFilters(new HttpErrorFilter());
   return app;
 }

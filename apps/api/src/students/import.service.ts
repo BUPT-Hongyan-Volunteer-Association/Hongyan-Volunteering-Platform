@@ -1,16 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import type { CommitStudentImportData } from '@hongyan/contracts/types';
 import type { Prisma, StudentImportBatch } from '../generated/prisma/client.js';
 import { hashPassword } from '../auth/password.js';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { pagination } from '../activities/read.js';
-import { Database, type Tx } from '../database.js';
-import { BusinessError, invalid, invisible, checkVersion } from '../http.js';
+import { Database, type Tx, readSnapshot } from '../database.js';
+import { BusinessError, invalid, invisible, checkVersion, pagination } from '../http.js';
 import {
   counts,
   evaluateRows,
   importConflict,
-  maxImportBytes,
   profileMatches,
   type EvaluatedRow,
   type ExistingStudent,
@@ -18,17 +17,12 @@ import {
 } from './import.js';
 import { audit } from '../audit.js';
 import { WorkbookCpu } from '../jobs/workbook-cpu.js';
-import { ImportValidationQueue, type ImportClaim } from '../jobs/import-queue.js';
+import { ImportValidationQueue, type ImportClaim } from '../jobs/queue.js';
 import { Workflow } from '../workflow.js';
 
 export interface UploadedStudentFile {
   buffer: Buffer;
   originalname: string;
-}
-
-interface CommitInput {
-  expected_version: number;
-  source_hash: string;
 }
 
 const sha256 = (value: Buffer) => createHash('sha256').update(value).digest('hex');
@@ -138,8 +132,6 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
     if (!/\.xlsx$/i.test(file.originalname ?? ''))
       invalid('file', '仅支持 .xlsx 格式的学生建档模板');
     if (!file.buffer?.length) invalid('file', '文件内容为空');
-    if (file.buffer.length > maxImportBytes)
-      invalid('file', '文件不得超过 5 MB（5,242,880 字节）');
     if (file.buffer[0] !== 0x50 || file.buffer[1] !== 0x4b)
       invalid('file', '文件不是有效的 .xlsx 工作簿');
     const source_hash = sha256(file.buffer);
@@ -214,7 +206,7 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
           error_message: parsed.file_error ?? null,
         },
       });
-    }, { isolationLevel: 'RepeatableRead', timeout: 60_000 });
+    }, { ...readSnapshot, timeout: 60_000 });
   }
 
   async get(id: string) {
@@ -256,11 +248,11 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
             : [];
         return { items: items.map(rowView), page, page_size, total };
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
 
-  async commit(req: SessionRequest, id: string, input: CommitInput) {
+  async commit(req: SessionRequest, id: string, input: CommitStudentImportData['body']) {
     const select = { status: true, error_count: true, version: true, source_hash: true } as const;
     const batch = await this.db.studentImportBatch.findUnique({ where: { id }, select });
     if (!batch) invisible();

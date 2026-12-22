@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import MemberCandidateSearch from '@hongyan/ui/MemberCandidateSearch.vue';
 import { computed, ref } from 'vue';
 import { ApiError, addActivityMember, createCommand,
@@ -58,7 +59,7 @@ async function add() {
       <p v-if="member">已是本活动{{ member.member_role === 'owner' ? '主负责人' : '协作者' }}，无需重复添加</p>
       <form v-else @submit.prevent="add">
         <p>将加入「{{ activity.title }}」（{{ activity.activity_code }}），仅获得本活动的协作权限</p>
-        <label>添加原因（最多 500 字）<input v-model="reason" required maxlength="500" :disabled="saving" /></label>
+        <label>添加原因（最多 {{ maxLength.member_add.reason }} 字）<input v-model="reason" required :maxlength="maxLength.member_add.reason" :disabled="saving" /></label>
         <button class="primary" :disabled="saving || paused">{{ saving ? '正在添加…' : '确认添加协作者' }}</button>
       </form>
     </section>

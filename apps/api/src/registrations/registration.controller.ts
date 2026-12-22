@@ -4,6 +4,7 @@ import {
   Get,
   Header,
   HttpCode,
+  type OnModuleDestroy,
   Param,
   ParseUUIDPipe,
   Post,
@@ -11,22 +12,17 @@ import {
   Req,
   Sse,
 } from '@nestjs/common';
-import type {
-  RegistrationDecision,
-  ActivityPublicationContent,
-  BulkRegistrationDecision,
-  RegistrationInput,
-  RosterStatusCounts,
-} from '@hongyan/contracts/types';
-import { filter, map, takeUntil, timer } from 'rxjs';
+import type { ActivityPublicationContent, RosterStatusCounts } from '@hongyan/contracts/types';
+import { filter, map, merge, ReplaySubject, takeUntil, timer } from 'rxjs';
+import { participationPage, pendingRequestId, pendingRequests } from './participation.js';
 import { rosterEvents } from './roster-events.js';
 import { inventoryFromCounts, registrationInventory, questionnaireVersion, wholeItemId } from './enrollment.js';
-import { pagination, workspaceScope } from '../activities/read.js';
+import { workspaceScope } from '../activities/read.js';
 import { Workflow } from '../workflow.js';
 import { validate } from '../validation.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
-import { Database } from '../database.js';
-import { denied, envelope, invalid, isUuid, invisible } from '../http.js';
+import { Database, readSnapshot } from '../database.js';
+import { denied, envelope, invalid, isUuid, invisible, pagination } from '../http.js';
 import { createRequestCheck, canWithdraw, reapplicationStatus, canDecide, decideBatch, apply, registrationView, includeResponse, rosterOrderBy, rosterWhere } from './registration.js';
 
 const zeroCounts: RosterStatusCounts = {
@@ -43,12 +39,16 @@ function statusFilter(status?: string) {
   return status as keyof RosterStatusCounts | undefined;
 }
 @Controller()
-export class RegistrationController {
+export class RegistrationController implements OnModuleDestroy {
+  private readonly shutdown = new ReplaySubject<void>(1);
   private readonly changes = rosterEvents();
   constructor(
     private db: Database,
     private workflow: Workflow,
   ) {}
+
+  // 停止服务时主动结束名单流，包括已经进来、还在等待鉴权的请求。
+  onModuleDestroy() { this.shutdown.next(); }
 
   @Post('activities/:id/registrations') submit(
     @Req() req: SessionRequest,
@@ -62,8 +62,19 @@ export class RegistrationController {
         studentId(req.actor),
         req.actor.account_id,
         req.receivedAt,
-        validate<RegistrationInput>('registration_input', body),
+        validate('registration_input', body),
       ),
+    );
+  }
+
+  @Get('me/participations')
+  @Header('Cache-Control', 'private, no-store')
+  participations(@Req() req: SessionRequest, @Query() q: Record<string, string>) {
+    const student_id = studentId(req.actor);
+    if (q.status !== 'unregistered') statusFilter(q.status);
+    return this.db.$transaction(
+      async tx => envelope(await participationPage(tx, student_id, q)),
+      readSnapshot,
     );
   }
 
@@ -91,7 +102,7 @@ export class RegistrationController {
                 include: {
                   ...(q.id && includeResponse),
                   activity: { select: { published_revision: true, status: true } },
-                  exit_requests: { where: { status: 'pending' }, select: { id: true, kind: true } },
+                  exit_requests: pendingRequests,
                   _count: { select: { exit_requests: { where: { kind: 'restoration' } } } },
                 },
               })
@@ -119,8 +130,7 @@ export class RegistrationController {
           total,
           items: rows.map(r => {
             const approved = approvals.get(r.activity_id);
-            const pending = r.exit_requests[0];
-            const check = pending ? undefined : approved?.check;
+            const check = r.exit_requests.length ? undefined : approved?.check;
             const restorationUsed = r._count.exit_requests > 0;
             return { ...registrationView(r), activity_title: approved?.content.title, activity_status: r.activity.status,
               can_withdraw: canWithdraw(r.activity.status, r.status),
@@ -128,12 +138,12 @@ export class RegistrationController {
               can_request_exit: check?.('exit', r.status, r.item_id) ?? false,
               can_request_restoration: !restorationUsed && !!check?.('restoration', r.status, r.item_id),
               restoration_request_used: restorationUsed,
-              ...(pending && { [pending.kind === 'exit' ? 'pending_exit_request_id' : 'pending_restoration_request_id']: pending.id }),
+              ...pendingRequestId(r.exit_requests),
             };
           }),
         });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
 
@@ -145,7 +155,7 @@ export class RegistrationController {
     return this.changes.pipe(
       filter(changed => changed === '*' || changed === id),
       map(changed => ({data: changed === '*' ? 'connected' : 'changed'})),
-      takeUntil(timer(60_000)),
+      takeUntil(merge(timer(60_000), this.shutdown)),
     );
   }
 
@@ -263,7 +273,7 @@ export class RegistrationController {
           })),
         });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
 
@@ -280,7 +290,7 @@ export class RegistrationController {
       { registrationId: id },
       'workspace',
       async (tx, activity, _actor, reauthorize) => {
-        const { expected_version, ...decision } = validate<RegistrationDecision>('registration_decision', body);
+        const { expected_version, ...decision } = validate('registration_decision', body);
         const result = await decideBatch(tx, activity!, reauthorize, {
           ...decision, items: [{ registration_id: id, expected_version }],
         });
@@ -294,7 +304,7 @@ export class RegistrationController {
   bulk(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string,
        @Body() body: unknown, @Query('scope') scope?: string) {
     return this.workflow.run(req, { publishedActivityId: id }, 'workspace', async (tx, activity, _actor, reauthorize) => {
-      const items = await decideBatch(tx, activity!, reauthorize, validate<BulkRegistrationDecision>('bulk_registration_decision', body));
+      const items = await decideBatch(tx, activity!, reauthorize, validate('bulk_registration_decision', body));
       const accepted_count = await tx.registration.count({ where: { activity_id: id, status: 'accepted' } });
       return { items, affected_count: items.length, accepted_count };
     }, scope);

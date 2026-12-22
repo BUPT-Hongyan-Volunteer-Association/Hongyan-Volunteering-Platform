@@ -1,23 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { randomUUID } from 'node:crypto';
-import { browser } from './api-client.mjs';
-import { withFlowAccounts } from './flow-accounts-fixture.mjs';
+import { withFlowAccounts } from './api-client.mjs';
 
 test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持一致', t => withFlowAccounts(t, async ({
-  db, base, student, owner, other, teacher, sample, staffPassword, adminPassword,
+  app, db, newSession, student, owner, other, teacher, sample,
 }) => {
+  await t.test('契约中的每个请求都匹配到对应的方法和路由', () => {
+    const file = new URL('../../../packages/contracts/openapi.yaml', import.meta.url);
+    const contract = parse(readFileSync(file, 'utf8'));
+    const layers = app.getHttpAdapter().getInstance().router.stack.filter(layer => layer.route);
+    const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];
+    for (const [path, operations] of Object.entries(contract.paths)) {
+      const url = contract.servers[0].url + path;
+      const sample = url.replace(/\{[^}]+\}/g, 'route-param');
+      const expected = url.replace(/\{[^}]+\}/g, '{}');
+      for (const method of methods.filter(key => Object.hasOwn(operations, key))) {
+        const first = layers.find(layer => layer.route.methods[method] && layer.match(sample));
+        // Express and OpenAPI can use different names for the same positional parameter.
+        assert.equal(first?.route.path.replace(/:\w+/g, '{}'), expected, method.toUpperCase() + ' ' + url);
+      }
+    }
+  });
+
   await t.test('两类审核员待办与领域队列一致，学生和普通负责人不可读', async () => {
     for (const client of [student, owner]) assert.equal((await client.request('/admin/task-overview')).status, 403);
-    const dual = browser(base);
-    const tech = browser(base);
-    await Promise.all([dual.signIn('demo.dual', staffPassword), tech.signIn('demo.admin', adminPassword)]);
+    const [dual, tech] = await Promise.all([newSession('dual'), newSession('admin')]);
     for (const client of [teacher, dual, tech]) {
-      const overview = (await client.request('/admin/task-overview')).data;
+      const overview = await client.read('/admin/task-overview');
       const lists = { activity_reviews: 'activity-reviews?status=pending', hour_batches: 'hour-imports?status=pending_review',
         correction_groups: 'hour-correction-groups?status=pending_review', incidents: 'incidents?status=pending', appeals: 'appeals?status=pending' };
       for (const [key, path] of Object.entries(lists)) {
-        const page = (await client.request('/admin/'+path+'&page_size=3')).data;
+        const page = await client.read('/admin/'+path+'&page_size=3');
         assert.equal(overview[key], page.total);
         if (key === 'activity_reviews') assert.deepEqual(overview.items,
           page.items.map(review => ({ id: review.id, title: review.snapshot.content.title, revision: review.revision })));
@@ -32,7 +48,7 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
   assert.equal(created.status, 201);
   const id = created.data.id,
     path = '/organizer/activities/' + id;
-  const managed = async () => (await owner.request(path)).data;
+  const managed = () => owner.read(path);
   const version = async () => (await managed()).activity.version;
   const publicDetail = () => student.request('/activities/' + id);
   const edit = async (fields) =>
@@ -53,7 +69,7 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
   await t.test('首次驳回与首次发布', async () => {
     const first = await submit();
     const endpoint = '/admin/activity-reviews/' + first.id;
-    assert.equal((await teacher.request(endpoint)).data.is_current_pending, true);
+    assert.equal((await teacher.read(endpoint)).is_current_pending, true);
     assert.equal((await student.request(endpoint)).status, 403);
     assert.equal((await publicDetail()).status, 404);
     assert.equal((await decide(first, 'rejected', '请修订')).status, 200);
@@ -82,11 +98,11 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal((await remove(student, create.data.version)).status, 404);
     const sent = await owner.write('POST', url + '/submit', {expected_version:create.data.version});
     assert.equal(sent.status, 201);
-    const pending = (await owner.request(url)).data;
+    const pending = await owner.read(url);
     assert.equal((await remove(owner, create.data.version)).status, 409);
     assert.equal((await remove(owner, pending.activity.version)).status, 409);
     assert.equal((await decide(sent.data, 'rejected', '请重新核对')).status, 200);
-    const draft = (await owner.request(url)).data.activity;
+    const draft = (await owner.read(url)).activity;
     assert.equal((await cancel(owner, draft.version)).code, 'invalid_state');
     const key = randomUUID();
     const [one,two] = await Promise.all([remove(owner,draft.version,key),remove(owner,draft.version,key)]);
@@ -98,7 +114,7 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     const pastReview = await teacher.request('/admin/activity-reviews/' + sent.data.id);
     assert.equal(pastReview.data.status, 'rejected');
     assert.equal(pastReview.data.is_current_pending, false);
-    assert.equal((await owner.request('/organizer/activities?q=' + encodeURIComponent('删除测试草稿'))).data.total,0);
+    assert.equal((await owner.read('/organizer/activities?q=' + encodeURIComponent('删除测试草稿'))).total,0);
     assert.equal(await db.auditEvent.count({where:{resource_id:create.data.id,action:'delete_activity_draft'}}),1);
     assert.equal(await db.activityReview.count({where:{id:sent.data.id,status:'rejected'}}),1);
     assert.equal((await owner.write('DELETE',path,{expected_version:await version()})).status,409);
@@ -123,6 +139,14 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
       ),
     );
     assert.equal((await publicDetail()).data.location, 'A');
+    const queue = '/organizer/activities?scope=managed&review_status=pending_review&q=' + approvedActivity.activity_code;
+    const [working] = (await owner.request(queue + '&projection=summary')).data.items;
+    const [published] = (await owner.request(queue + '&projection=compact&revision_scope=published')).data.items;
+    assert.deepEqual([working.id, working.location, working.schedule_revision, working.current_review_id], [id, 'B', r.revision, r.id]);
+    assert.deepEqual([published.id, published.schedule_revision, published.current_review_id], [id, old, r.id]);
+    assert.ok(!('contacts' in working) && !('group_join_instructions' in working) && !('schedule' in published));
+    assert.equal((await other.request(queue + '&projection=summary')).data.total, 0);
+    assert.equal((await owner.request(queue + '&projection=unknown')).status, 422);
     assert.equal((await decide(r, 'rejected', '待核实')).status, 200);
     assert.equal((await publicDetail()).data.schedule_revision, old);
     const fallback = await managed();
@@ -132,8 +156,8 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal(fallback.current_review.snapshot.content.location, 'B');
     for (const scope of ['working', 'published']) {
       const list = '/organizer/activities?q=' + encodeURIComponent('回归测试') + '&revision_scope=' + scope;
-      assert.equal((await owner.request(list + '&review_status=approved')).data.items[0].location, 'A');
-      assert.equal((await owner.request(list + '&review_status=rejected')).data.total, 0);
+      assert.equal((await owner.read(list + '&review_status=approved')).items[0].location, 'A');
+      assert.equal((await owner.read(list + '&review_status=rejected')).total, 0);
     }
     const newDraft = await edit({ title: fallback.activity.title });
     assert.equal(newDraft.status, 200);
@@ -180,7 +204,7 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
         id: r.id, title: r.snapshot.content.title, revision: r.revision, status: r.status, created_at: r.created_at,
       })));
       for (const review of result.data.items) {
-        const { is_current_pending, item_availability, published_registration_revision, ...snapshot } = (await teacher.request(queue + '/' + review.id)).data;
+        const { is_current_pending, item_availability, published_registration_revision, ...snapshot } = await teacher.read(queue + '/' + review.id);
         assert.deepEqual(review, snapshot);
         assert.ok(Array.isArray(item_availability));
         assert.ok(published_registration_revision === null || Number.isInteger(published_registration_revision));
@@ -203,24 +227,24 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal((await student.request(queue)).status, 403);
     assert.equal((await teacher.request(queue + '?page_size=101')).status, 422);
 
-    assert.equal((await teacher.request(queue + '/summaries?status=approved&page_size=1&page=2')).data.items[0].id, filtered.data.items[0].id);
+    assert.equal((await teacher.read(queue + '/summaries?status=approved&page_size=1&page=2')).items[0].id, filtered.data.items[0].id);
     assert.equal((await student.request(queue + '/summaries')).status, 403);
     assert.equal((await teacher.request(queue + '/summaries?page_size=101')).status, 422);
 
     const history = path + '/revisions';
-    const all = (await owner.request(history)).data.items;
+    const all = (await owner.read(history)).items;
     assert.deepEqual(
       all.map((r) => r.revision),
       [4, 3, 2, 1],
     );
     for (const page of [1, 2, 3]) {
-      const result = (await owner.request(history + '?page_size=3&page=' + page)).data;
+      const result = await owner.read(history + '?page_size=3&page=' + page);
       assert.equal(result.total, 4);
       assert.deepEqual(result.items, all.slice((page - 1) * 3, page * 3));
     }
-    assert.deepEqual((await owner.request(history + '/4')).data, approved.snapshot);
+    assert.deepEqual(await owner.read(history + '/4'), approved.snapshot);
     assert.deepEqual(
-      (await owner.request(history + '/2')).data,
+      await owner.read(history + '/2'),
       approved.previous_published_snapshot,
     );
     assert.equal((await owner.request(history + '?page=0')).status, 422);
@@ -237,22 +261,20 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     }
   });
   await t.test('录取者入群信息、自审拒绝和退出', async () => {
-    const member = browser(base),
-      dual = browser(base);
-    await member.signIn('0000000004', '000004', 't1' + randomUUID());
-    const mine = (await member.request('/activities?scope=mine')).data.items.find((a) => a.id === id);
+    const member = await newSession('helper');
+    const mine = (await member.read('/activities?scope=mine')).items.find((a) => a.id === id);
     assert.equal(mine.my_registration_status, 'accepted');
     assert(!Object.hasOwn(mine, 'group_join_instructions'));
     assert.equal(
-      (await member.request('/activities/' + id)).data.group_join_instructions,
+      (await member.read('/activities/' + id)).group_join_instructions,
       '录取后向负责人领取群号',
     );
     assert.equal((await member.request('/auth/logout', { method: 'POST' })).status, 200);
     assert.equal((await member.request('/me')).status, 401);
-    await dual.signIn('demo.dual', staffPassword);
-    assert.deepEqual((await dual.request('/activities?scope=mine&page=2')).data,
+    const dual = await newSession('dual');
+    assert.deepEqual(await dual.read('/activities?scope=mine&page=2'),
       { items: [], total: 0, page: 2, page_size: 20 });
-    const publicView = (await dual.request('/activities/' + id)).data;
+    const publicView = await dual.read('/activities/' + id);
     assert.equal(publicView.id, id);
     assert(!Object.hasOwn(publicView, 'group_join_instructions'));
     const item = (await dual.write('POST', '/organizer/activities', sample.revisions[0].content))
@@ -288,9 +310,9 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.deepEqual(after.working_snapshot, before.published_snapshot);
     assert.equal(after.activity.has_pending_review, false);
     assert.equal(after.current_review.reason, '撤回修订');
-    assert.equal((await teacher.request('/admin/activity-reviews/' + r.id)).data.is_current_pending, false);
+    assert.equal((await teacher.read('/admin/activity-reviews/' + r.id)).is_current_pending, false);
     assert.equal(
-      (await owner.request(path + '/revisions/' + r.revision)).data.revision_state,
+      (await owner.read(path + '/revisions/' + r.revision)).revision_state,
       'withdrawn',
     );
   });
@@ -346,7 +368,7 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal(review.status, 201);
     await persisted(bad);
     check(await decide(review.data, 'approved'), 'schedule.slots.0');
-    assert.equal((await owner.request(base)).data.current_review.status, 'pending');
+    assert.equal((await owner.read(base)).current_review.status, 'pending');
     assert.equal((await student.request('/activities/' + draft.id)).status, 404);
   });
   await t.test('分批活动沿用总日期，修订在锁内保护已有报名项和容量', async () => {
@@ -371,12 +393,12 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal(made.status, 201);
     assert.equal(made.data.capacity, 2);
     const path = '/organizer/activities/' + made.data.id;
-    const send = async () => owner.write('POST', path + '/submit', { expected_version: (await owner.request(path)).data.activity.version });
-    const edit = async fields => owner.write('PATCH', path, { ...fields, expected_version: (await owner.request(path)).data.activity.version });
+    const send = async () => owner.write('POST', path + '/submit', { expected_version: (await owner.read(path)).activity.version });
+    const edit = async fields => owner.write('PATCH', path, { ...fields, expected_version: (await owner.read(path)).activity.version });
     const approve = async () => decide((await send()).data,'approved');
     assert.equal((await approve()).status, 200);
     const publicPath = '/activities/' + made.data.id;
-    const publicView = (await student.request(publicPath)).data;
+    const publicView = await student.read(publicPath);
     assert.equal(publicView.is_ongoing, true);
     assert.equal(publicView.registration_phase,'open');
     assert.equal(publicView.item_availability[0].remaining,2);
@@ -387,24 +409,24 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     await edit({ registration_items:[firstItem,{...nextItem,waitlist_capacity:0}] });
     const changed = (await send()).data;
     assert.equal((await other.write('POST',publicPath + '/registrations',{published_revision:publicView.published_revision,item_ids:[nextItem.id]})).status,201);
-    const {item_availability: summary, published_registration_revision} = (await teacher.request('/admin/activity-reviews/' + changed.id)).data;
+    const {item_availability: summary, published_registration_revision} = await teacher.read('/admin/activity-reviews/' + changed.id);
     assert.equal(published_registration_revision, publicView.published_revision);
     assert.notEqual(published_registration_revision, changed.revision);
     assert.equal(summary.find(row=>row.item_id===nextItem.id).submitted_count,2);
     assert.equal((await decide(changed,'approved')).code,'capacity_conflict');
-    assert.equal((await student.request(publicPath)).data.item_availability[1].waitlist_capacity,1);
+    assert.equal((await student.read(publicPath)).item_availability[1].waitlist_capacity,1);
     const registration = application.data.items[0];
     const accepted = await owner.write('POST','/organizer/registrations/' + registration.id + '/decision',{
       expected_version:registration.version,decision:'accepted',
     });
     assert.equal(accepted.status,200);
     const window = '&from=' + encodeURIComponent(at(-1,'00:00:00')) + '&to=' + encodeURIComponent(at(3,'00:00:00'));
-    const personal = (await student.request('/timeline?scope=mine' + window)).data.items.find(r=>r.activity_id===made.data.id);
+    const personal = (await student.read('/timeline?scope=mine' + window)).items.find(r=>r.activity_id===made.data.id);
     assert.equal(personal.duration_start_date,date(-1));
     assert.equal(personal.duration_end_date,date(1));
     assert.equal(personal.my_item_labels.length,1);
     assert.ok(personal.my_item_labels[0].includes(date(1)));
-    const publicItems = (await other.request('/timeline?scope=public' + window)).data.items;
+    const publicItems = (await other.read('/timeline?scope=public' + window)).items;
     assert.ok(publicItems.every(item => !('my_item_labels' in item)));
 
   });
@@ -443,13 +465,13 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
         '?q=LIST-&campus=' +
         encodeURIComponent('东区') +
         '&registration_phase=open&page_size=2&page=';
-      const last = (await actor.request(endpoint + search + '26')).data;
+      const last = await actor.read(endpoint + search + '26');
       assert.equal(last.total, 52);
       assert.deepEqual(
         last.items.map((a) => a.activity_code),
         ['LIST-101', 'LIST-103'],
       );
-      assert.deepEqual((await actor.request(endpoint + search + '27')).data.items, []);
+      assert.deepEqual((await actor.read(endpoint + search + '27')).items, []);
     }
   });
 
@@ -505,7 +527,7 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     const base = '/organizer/activities/' + create.data.id,
       publicPath = '/activities/' + create.data.id;
     assert.equal(create.data.starts_at, undefined);
-    const version = async () => (await owner.request(base)).data.activity.version;
+    const version = async () => (await owner.read(base)).activity.version;
     const save = async (fields) =>
       owner.write('PATCH', base, { ...fields, expected_version: await version() });
     const send = async () =>
@@ -583,21 +605,17 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.equal((await other.raw(image)).status, 404);
     assert.equal((await decide(review.data, 'approved')).status, 200);
     for (const campus of ['沙河', '西土城校区', '海淀校区']) {
-      const items = (
-        await student.request(
-          '/activities?q=' +
+      const items = (await student.read('/activities?q=' +
             encodeURIComponent('双校区书籍整理') +
             '&campus=' +
-            encodeURIComponent(campus),
-        )
-      ).data.items;
+            encodeURIComponent(campus))).items;
       assert.equal(items.length, 1);
       assert.equal(items[0].group_qr_id, undefined);
       assert.deepEqual(items[0].contacts, ['13800000000', '志协办公室 A205', '13900000000']);
       assert.equal(items[0].result_expected_date, undefined);
       assert.equal(items[0].result_expected_at, undefined);
     }
-    assert.equal((await student.request(publicPath)).data.group_qr_id, undefined);
+    assert.equal((await student.read(publicPath)).group_qr_id, undefined);
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse(at('09:29:59')) });
     const apply = (actor) => actor.write('POST', publicPath + '/registrations', {});
     const a = await apply(student),
@@ -646,15 +664,15 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     const completed = await finish(teacher, finalVersion, finishKey);
     assert.equal(completed.data?.status, 'completed', JSON.stringify(completed));
     assert.deepEqual(await finish(teacher, finalVersion, finishKey), completed);
-    const reread = (await owner.request(base)).data.activity;
+    const reread = (await owner.read(base)).activity;
     assert.equal(completed.data.revision_state, 'approved');
     assert.deepEqual({ ...completed.data, state_evaluated_at: reread.state_evaluated_at }, reread);
     assert.equal((await decide(reviewAtEnd.data, 'approved')).status, 409);
-    assert.equal((await student.request(publicPath)).data.status, 'completed');
-    const myRow = (await other.request('/me/registrations?id=' + b.data.items[0].id)).data.items[0];
+    assert.equal((await student.read(publicPath)).status, 'completed');
+    const myRow = (await other.read('/me/registrations?id=' + b.data.items[0].id)).items[0];
     assert.deepEqual([myRow.status, myRow.activity_status], ['submitted', 'completed']);
     const event = await db.notificationEvent.findUniqueOrThrow({ where: { event_key: 'activity_completed:' + create.data.id } });
-    assert.equal(event.payload.actor_id, (await teacher.request('/me')).data.account_id);
+    assert.equal(event.payload.actor_id, (await teacher.read('/me')).account_id);
     assert.deepEqual(event.payload.recipient_student_ids, [b.data.items[0].student_id]);
     assert.equal(event.resource_id, create.data.id);
     assert.equal(event.payload.activity_title, '双校区书籍整理');
@@ -664,7 +682,7 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     const created = await owner.write('POST', '/organizer/activities', { ...sample.revisions[0].content, title: '未发布活动收尾' });
     const url = '/organizer/activities/' + created.data.id;
     const first = await owner.write('POST', url + '/submit', { expected_version: created.data.version });
-    const draft = (await owner.request(url)).data.activity;
+    const draft = (await owner.read(url)).activity;
     const cancel = (actor, expected_version, reason = '场地关闭', key) => actor.write('POST', url + '/cancel', { expected_version, reason }, key);
     assert.equal((await cancel(student, draft.version)).status, 403);
     assert.equal((await cancel(other, draft.version)).status, 404);
@@ -679,12 +697,12 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     assert.deepEqual(two, one);
     assert.equal(one.data.status, 'cancelled');
     assert.equal((await decide(first.data, 'approved')).status, 409);
-    const reread = (await teacher.request(url)).data;
+    const reread = await teacher.read(url);
     assert.equal(reread.cancellation_reason, '场地关闭');
     assert.equal(one.data.revision_state, 'cancelled');
     assert.deepEqual({ ...one.data, state_evaluated_at: reread.activity.state_evaluated_at }, reread.activity);
     assert.equal((await student.request('/activities/' + draft.id)).status, 404);
-    assert.equal((await student.request('/activities?status=cancelled&q=' + encodeURIComponent(draft.title))).data.total, 0);
+    assert.equal((await student.read('/activities?status=cancelled&q=' + encodeURIComponent(draft.title))).total, 0);
     assert.equal(await db.auditEvent.count({ where: { resource_id: draft.id, action: 'cancel_activity' } }), 1);
     assert.equal(await db.notificationEvent.count({ where: { event_key: 'activity_cancelled:' + draft.id } }), 1);
     await db.activityMember.delete({ where: { activity_id_account_id: { activity_id: draft.id, account_id: collaborator.id } } });
@@ -699,24 +717,24 @@ test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持�
     const send = expected_version => owner.write('POST', url + '/submit', { expected_version });
     const first = await send(created.data.version);
     assert.equal((await decide(first.data, 'approved')).status, 200);
-    const published = (await owner.request(url)).data.activity;
+    const published = (await owner.read(url)).activity;
     const changed = await owner.write('PATCH', url, { expected_version: published.version, title: '修订竞争后' });
     const review = await send(changed.data.version);
-    const pending = (await owner.request(url)).data.activity;
+    const pending = (await owner.read(url)).activity;
     const cancel = expected_version => owner.write('POST', url + '/cancel', { expected_version, reason: '服务场地关闭' });
     const [closed, approved] = await Promise.all([cancel(pending.version), decide(review.data, 'approved')]);
     assert.deepEqual([closed.status, approved.status].sort(), [200, 409]);
     const revisionWon = approved.status === 200;
     if (revisionWon) {
       assert.equal(closed.code, 'version_conflict');
-      const fresh = (await owner.request(url)).data.activity;
+      const fresh = (await owner.read(url)).activity;
       assert.equal(fresh.status, 'published');
       assert.equal((await cancel(fresh.version)).status, 200);
     }
-    const final = (await student.request('/activities/' + activityId)).data;
+    const final = await student.read('/activities/' + activityId);
     assert.equal(final.status, 'cancelled');
     assert.equal(final.title, revisionWon ? '修订竞争后' : '修订竞争前');
-    const managedDetail = (await teacher.request(url)).data;
+    const managedDetail = await teacher.read(url);
     assert.equal(managedDetail.current_review.status, revisionWon ? 'approved' : 'cancelled');
     assert.equal(managedDetail.current_review.snapshot.revision_state, managedDetail.current_review.status);
     assert.equal(managedDetail.activity.has_pending_review, false);

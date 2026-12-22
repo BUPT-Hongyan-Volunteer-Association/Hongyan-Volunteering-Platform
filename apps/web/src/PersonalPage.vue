@@ -3,6 +3,7 @@ import type { Profile } from '@hongyan/contracts';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 defineProps<{ profile: Profile }>();
 const entries = [
+  { to: '/registrations', label: '我的参与', icon: 'Tickets' },
   { to: '/mine/schedule', label: '我的日程', icon: 'Calendar' },
   { to: '/mine/hours', label: '我的时长', icon: 'Clock' },
   { to: '/mine/feedback', label: '本人记录与反馈', icon: 'ChatLineSquare' },

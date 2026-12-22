@@ -1,9 +1,8 @@
 import { getStudentByNumber, listStudents } from './query.js';
-import type { StudentPatch } from '@hongyan/contracts/types';
 import { Workflow } from '../workflow.js';
-import { type Tx, Database } from '../database.js';
+import { type Tx, Database, readSnapshot } from '../database.js';
 import { managedAccountScope } from '../auth/account-access.js';
-import type { Actor, SessionRequest } from '../auth/session.guard.js';
+import { type Actor, type SessionRequest, StaffGuard } from '../auth/session.guard.js';
 import { updateStudent, studentView } from './student-profile.js';
 import {
   Body,
@@ -21,12 +20,9 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { validate } from '../validation.js';
-import { denied, envelope, invisible } from '../http.js';
-import { maxImportBytes } from './import.js';
+import { fileUpload, denied, envelope, invisible } from '../http.js';
 import { StudentImportService, type UploadedStudentFile } from './import.service.js';
-import { StaffGuard } from './staff.guard.js';
 
 @Controller()
 @UseGuards(StaffGuard)
@@ -35,9 +31,7 @@ export class StudentController {
 
   @Post('admin/student-imports')
   @HttpCode(202)
-  @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: maxImportBytes + 1024 * 1024, fields: 4 } }),
-  )
+  @UseInterceptors(fileUpload({ fields: 4 }))
   upload(@Req() req: SessionRequest, @UploadedFile() file: UploadedStudentFile | undefined) {
     return this.imports.create(req, file);
   }
@@ -62,10 +56,7 @@ export class StudentController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    const input = validate<{ expected_version: number; source_hash: string }>(
-      'hour_batch_submit',
-      body,
-    );
+    const input = validate('hour_batch_submit', body);
     return this.imports.commit(req, id, input);
   }
 
@@ -76,7 +67,7 @@ export class StudentController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    const input = validate<{ expected_version: number }>('version_action', body);
+    const input = validate('version_action', body);
     return this.imports.retry(req, id, input);
   }
 
@@ -94,7 +85,7 @@ export class StudentController {
       if (!row) return invisible();
       const allowed = await tx.account.count({ where: { ...managedAccountScope(req.actor), id: row.account_id } });
       return envelope({ student: studentView(row), can_manage: allowed === 1 });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Patch('admin/students/:id')
@@ -106,7 +97,7 @@ export class StudentController {
       if (!allowed) denied();
     };
     return this.workflow.runAccount(req, target.account_id, 'review', checkAccess, (tx, actor) =>
-      updateStudent(tx, id, actor, validate<StudentPatch>('student_patch', body)));
+      updateStudent(tx, id, actor, validate('student_patch', body)));
   }
 
   @Get('admin/students')

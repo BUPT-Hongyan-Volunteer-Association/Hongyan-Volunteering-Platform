@@ -1,26 +1,28 @@
 <script setup lang="ts">
+import { pageSize } from '@hongyan/contracts/fields';
 import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
+import { onListReturn } from '@hongyan/ui/onPageReturn';
 import Pager from '@hongyan/ui/Pager.vue';
 import { listHourImportSummaries } from '@hongyan/contracts';
 import HourUpload from './HourUpload.vue';
-import { beijing, statuses } from '@hongyan/ui/hourDisplay';
+import { modes, statuses } from '@hongyan/ui/hourDisplay';
 
 defineProps<{ writesPaused:boolean }>();
 const emit = defineEmits<{ denied:[] }>();
 const route = useRoute(), router = useRouter();
-const activityId = String(route.params.id), size = 20;
+const activityId = String(route.params.id), size = pageSize.default;
 const page = computed(() => pageNumber(route.query.batch_page));
 const { data, loading, error, refresh } = usePageRead(page, async (signal) =>
   (await listHourImportSummaries({query:{scope:'activity',activity_id:activityId,page:page.value,page_size:size},signal,throwOnError:true})).data.data, () => emit('denied'));
 onPageOverflow(data, 'batch_page');
+onListReturn(data);
 const records = computed(() => (data.value?.items ?? []).map(batch => ({
   to: { name: 'hour-batch', params: { id: activityId, item: batch.id }, query: route.query },
   id: batch.id, title: batch.source_file_name ?? batch.batch_code, status: statuses[batch.status],
-  date: batch.created_at ?? '', dateLabel: beijing(batch.created_at),
-  summary: batch.mode === 'new' ? '新增' : batch.mode === 'correction' ? '更正' : '撤销',
+  date: batch.created_at, datePrefix: '上传于', summary: modes[batch.mode],
 })));
 </script>
 <template>

@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { serviceDateText } from '@hongyan/contracts/activity';
+import { dateWindow, localDate, localDateTime, shiftDate, units, validDate, validUnit, windowLabel } from '@hongyan/contracts/calendar';
+import { pageSize as paginationSize, timelineColors } from '@hongyan/contracts/fields';
+import { capacityUnit, serviceDateText } from '@hongyan/contracts/activity';
 import UiSelect from '../UiSelect.vue';
-import { onPageReturn } from '../onPageReturn';
+import { refreshInterval, onPageReturn } from '../onPageReturn';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -12,16 +14,8 @@ import {
 import StatusFilter from '../StatusFilter.vue';
 import SegmentedControl from '../SegmentedControl.vue';
 import UiIcon from '../UiIcon.vue';
-import {
-  localDate,
-  localDateTime,
-  activityPrimaryStatus,
-  phaseOptions,
-  statusLabels,
-  timelineColors,
-} from '../activityDisplay';
-import { units, validDate, validUnit, dateWindow, shiftDate, windowLabel } from './window';
-import { createScheduleRange, type RangeIntent } from './scheduleRange';
+import { activityPrimaryStatus, phaseOptions, statusLabels } from '../activityDisplay';
+import { createScheduleRange, type LoadMode } from './scheduleRange';
 import {
   campusOptionsFor,
   ownerOptionsFor,
@@ -33,10 +27,14 @@ import ScheduleDatePicker from './ScheduleDatePicker.vue';
 const TimelineChart = defineAsyncComponent(() => import('./TimelineChart.vue'));
 
 type Query = GetTimelineData['query'];
-type LoadMode = Exclude<RangeIntent['kind'], 'focus'>;
 
 const props = defineProps<{ scope: Query['scope']; showPersonalScope?: boolean }>();
-const scopes = { public: '活动日程', mine: '活动日程', managed: '本人管理日程', all: '全院日程' };
+const scopes = {
+  public: { title: '活动日程', back: '公开活动列表', path: '/' },
+  mine: { title: '活动日程', back: '我的', path: '/mine' },
+  managed: { title: '本人管理日程', back: '我的管理活动', path: '/managed' },
+  all: { title: '全院日程', back: '待办', path: '/' },
+};
 const route = useRoute(),
   router = useRouter();
 const media = window.matchMedia('(max-width: 700px)');
@@ -85,7 +83,7 @@ const query = computed<Query>(() => ({
   review_status: route.query.pending ? 'pending_review' : undefined,
 }));
 
-const pageSize = 20;
+const pageSize = paginationSize.default;
 const readPage = async (page: number, signal: AbortSignal) => {
   const { data, response } = await getTimeline({
     query: { ...query.value, page, page_size: pageSize },
@@ -102,17 +100,8 @@ const schedule = createScheduleRange(readPage, {
   pageSize,
   selectedId: () => typeof route.query.item === 'string' ? route.query.item : undefined,
 });
-const pages = schedule.pages;
-const rows = schedule.rows;
-const total = schedule.total;
-const hasMore = schedule.hasMore;
-const evaluatedAt = schedule.evaluatedAt;
-const loading = schedule.running;
-const selection = schedule.selection;
+const { pages, rows, total, hasMore, evaluatedAt, running: loading, selected } = schedule;
 const lastPage = computed(() => pages.value.at(-1));
-const selected = computed(() =>
-  selection.value.kind === 'kept' ? selection.value.activity : undefined,
-);
 const selectionMessage = ref('');
 const fullMobileDetail = computed(
   () => mobile.value && selected.value && route.query.detail !== 'summary',
@@ -125,17 +114,16 @@ const actionNotice = ref(
 if (actionNotice.value)
   window.history.replaceState({ ...window.history.state, scheduleNotice: null }, '');
 
-const statusOptions = computed(() => statusOptionsFor(managed.value));
-const campusOptions = computed(() => campusOptionsFor(String(route.query.campus || '')));
-const ownerOptions = computed(() =>
-  ownerOptionsFor(lastPage.value, String(route.query.owner || '')),
-);
+const fields = computed(() => [
+  { key: 'campus', label: '校区', options: campusOptionsFor(filterValue('campus') ?? '') },
+  { key: 'phase', label: '报名阶段', options: phaseOptions },
+  { key: 'status', label: '活动状态', options: statusOptionsFor(managed.value) },
+  ...(managed.value ? [{ key: 'revision', label: '展示版本', options: revisionOptions }] : []),
+  ...(props.scope === 'all' ? [{ key: 'owner', label: '负责人', options: ownerOptionsFor(lastPage.value, filterValue('owner') ?? '') }] : []),
+]);
 const error = ref('');
 let lastMode: LoadMode = 'initial';
 let pendingRefresh = false;
-// 切换查询时立即撤下旧结果，等待中的新查询也计入读取状态。
-// 计数是响应式的：行按钮按它呈禁用态，与「加载更多」在读取中禁用一致。
-const switching = ref(0);
 
 function clearSelection() {
   void router.replace({
@@ -143,64 +131,40 @@ function clearSelection() {
   });
 }
 
-/** 读取成功后才判选中失效：页面只按 kind 映射说明并清空 URL，保留仍在结果内的活动。 */
 function applySelection() {
-  const state = selection.value;
-  if (state.kind === 'kept' || state.kind === 'none') return;
+  if (!route.query.item || selected.value) return;
   selectionMessage.value = '所选活动已移出当前日期或筛选范围';
   clearSelection();
 }
 
-/** 选中活动不在已加载范围且还有更多页时，逐页补读，找到该活动或读完即停。 */
-function needsBackfill() {
-  const item = typeof route.query.item === 'string' ? route.query.item : undefined;
-  return !!item && !rows.value.some((row) => row.activity_id === item) && hasMore.value;
-}
-
 async function load(mode: LoadMode) {
-  if (mode !== 'initial' && (loading.value || switching.value > 0)) return;
+  if (mode !== 'initial' && loading.value) return;
   if (mode !== 'retry') lastMode = mode;
-  if (mode === 'initial') switching.value += 1;
   error.value = '';
-  let refreshAfter = false;
-  try {
-    let outcome = await schedule.run({ kind: mode });
-    while (outcome.status === 'ok' && needsBackfill()) {
-      const item = String(route.query.item);
-      outcome = await schedule.run({ kind: 'focus', activityId: item });
-      if (route.query.item === item) break;
-    }
-    if (outcome.status === 'aborted') return;
-    if (outcome.status !== 'ok') {
-      pendingRefresh = false;
-      if (outcome.status === 'unstable') {
-        error.value = pages.value.length ? '状态待刷新，请重试' : '日程仍在变化，请重新读取';
-        return;
-      }
-      if (outcome.forbidden) {
-        if (route.query.item) clearSelection();
-        error.value = '当前身份无权查看该日程范围，请重新登录或返回';
-      } else if (pages.value.length) {
-        error.value = lastMode === 'more' ? '未能加载更多，请重试' : '状态待刷新，请重试';
-      } else {
-        error.value = outcome.message;
-      }
-      return;
-    }
-    const suggested = pages.value[0]?.suggested_date;
-    if (mode === 'initial' && suggested && locateOnEntry.value) {
-      await router.replace({ query: { ...route.query, date: suggested } });
-      return;
-    }
-    applySelection();
-    if (pendingRefresh) {
-      pendingRefresh = false;
-      refreshAfter = true;
-    }
-  } finally {
-    if (mode === 'initial') switching.value -= 1;
+  const outcome = await schedule.run(mode);
+  if (outcome.status === 'aborted') return;
+  if (outcome.status !== 'ok') {
+    pendingRefresh = false;
+    if (outcome.status === 'unstable') {
+      error.value = pages.value.length ? '状态待刷新，请重试' : '日程仍在变化，请重新读取';
+    } else if (outcome.forbidden) {
+      if (route.query.item) clearSelection();
+      error.value = '当前身份无权查看该日程范围，请重新登录或返回';
+    } else if (pages.value.length) {
+      error.value = lastMode === 'more' ? '未能加载更多，请重试' : '状态待刷新，请重试';
+    } else error.value = outcome.message;
+    return;
   }
-  if (refreshAfter) void load('refresh');
+  const suggested = pages.value[0]?.suggested_date;
+  if (mode === 'initial' && suggested && locateOnEntry.value) {
+    await router.replace({ query: { ...route.query, date: suggested } });
+    return;
+  }
+  applySelection();
+  if (pendingRefresh) {
+    pendingRefresh = false;
+    void load('refresh');
+  }
 }
 
 const refresh = () => {
@@ -229,7 +193,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
 let opener: EventTarget | null = null;
 async function choose(r: TimelineActivity, event: Event) {
   // 切换条件时忽略旧行的点击，避免把失效选段写回 URL。
-  if (switching.value > 0) return;
+  if (!pages.value.length) return;
   selectionMessage.value = '';
   // 点按按钮未必改变焦点，返回时按实际触发详情的按钮或色条定位。
   opener = event.currentTarget;
@@ -272,7 +236,7 @@ watch(
 watch(
   [() => JSON.stringify(query.value), () => props.scope, revision, locateOnEntry],
   ([key, scope, version, autoLocate], [previousKey, previousScope, previousVersion]) => {
-    // Opening or closing an item changes the URL, but not the dates or the data scope.
+    // 打开已加载的详情不改变当前查询。
     if (key === previousKey && scope === previousScope && version === previousVersion &&
         !(autoLocate && lastPage.value?.suggested_date)) return;
     selectionMessage.value = '';
@@ -283,16 +247,15 @@ watch(
   { immediate: true },
 );
 watch(() => route.query.item, () => {
-  if (!route.query.item || loading.value || error.value) return;
-  if (selection.value.kind === 'kept') return;
-  if (needsBackfill()) void load('refresh');
+  if (!route.query.item || selected.value || loading.value || error.value) return;
+  if (hasMore.value) void load('refresh');
   else applySelection();
 });
 onPageReturn(refresh);
 onMounted(() => {
   media.addEventListener('change', resized);
   window.addEventListener('keydown', keydown);
-  timer = window.setInterval(refresh, 60000);
+  timer = window.setInterval(refresh, refreshInterval);
 });
 onUnmounted(() => {
   schedule.cancel();
@@ -304,32 +267,13 @@ onUnmounted(() => {
 
 <template>
   <div class="schedule-page">
-    <RouterLink
-      class="back-link"
-      :to="
-        scope === 'all'
-          ? '/'
-          : scope === 'managed'
-            ? '/managed'
-            : scope === 'mine'
-              ? '/mine'
-              : { path: '/', query: listQuery }
-      "
-    >
-      <UiIcon name="ArrowLeft" />返回{{
-        scope === 'all'
-          ? '待办'
-          : scope === 'managed'
-            ? '我的管理活动'
-            : scope === 'mine'
-              ? '我的'
-              : '公开活动列表'
-      }}
+    <RouterLink class="back-link" :to="{ path: scopes[scope].path, query: scope === 'public' ? listQuery : undefined }">
+      <UiIcon name="ArrowLeft" />返回{{ scopes[scope].back }}
     </RouterLink>
     <p v-if="actionNotice" class="notice" role="status">{{ actionNotice }}</p>
     <header class="page-heading schedule-heading">
       <div class="page-title">
-        <h1>{{ scopes[scope] }}</h1>
+        <h1>{{ scopes[scope].title }}</h1>
         <span class="state-chip neutral">北京时间</span>
       </div>
       <div v-if="!fullMobileDetail" class="view-actions">
@@ -371,35 +315,11 @@ onUnmounted(() => {
             @change="set('q', valueOf($event).trim())"
           />
         </label>
-        <div class="schedule-field">
-          <label for="schedule-campus">校区</label
-          ><UiSelect
-            id="schedule-campus"
-            label="校区"
-            :model-value="String(route.query.campus || '')"
-            :options="campusOptions"
-            @update:model-value="set('campus', $event)"
-          />
-        </div>
-        <div class="schedule-field">
-          <label for="schedule-phase">报名阶段</label
-          ><UiSelect
-            id="schedule-phase"
-            label="报名阶段"
-            :model-value="String(route.query.phase || '')"
-            :options="phaseOptions"
-            @update:model-value="set('phase', $event)"
-          />
-        </div>
-        <div class="schedule-field">
-          <label for="schedule-status">活动状态</label
-          ><UiSelect
-            id="schedule-status"
-            label="活动状态"
-            :model-value="String(route.query.status || '')"
-            :options="statusOptions"
-            @update:model-value="set('status', $event)"
-          />
+        <div v-for="field in fields" :key="field.key" class="schedule-field">
+          <label :for="'schedule-' + field.key">{{ field.label }}</label>
+          <UiSelect :id="'schedule-' + field.key" :label="field.label" :options="field.options"
+            :model-value="field.key === 'revision' ? revision : filterValue(field.key) ?? ''"
+            @update:model-value="set(field.key, $event)" />
         </div>
         <label class="tick"
           ><input
@@ -409,16 +329,6 @@ onUnmounted(() => {
           />进行中</label
         >
         <template v-if="managed">
-          <div class="schedule-field">
-            <label for="schedule-revision">展示版本</label
-            ><UiSelect
-              id="schedule-revision"
-              label="展示版本"
-              :model-value="revision"
-              :options="revisionOptions"
-              @update:model-value="set('revision', $event)"
-            />
-          </div>
           <StatusFilter v-if="scope === 'all'" label="审核状态" :model-value="route.query.pending ? 'pending' : 'all'"
             :options="{ all: '全部', pending: '待审核' }" @update:model-value="set('pending', $event === 'pending' ? '1' : '')" />
           <label v-else class="tick"
@@ -428,16 +338,6 @@ onUnmounted(() => {
               @change="set('pending', route.query.pending ? '' : '1')"
             />待审核</label
           >
-          <div class="schedule-field" v-if="scope === 'all'">
-            <label for="schedule-owner">负责人</label
-            ><UiSelect
-              id="schedule-owner"
-              label="负责人"
-              :model-value="String(route.query.owner || '')"
-              :options="ownerOptions"
-              @update:model-value="set('owner', $event)"
-            />
-          </div>
         </template>
       </div>
       <div class="schedule-controls">
@@ -470,7 +370,7 @@ onUnmounted(() => {
         </div>
       </div>
     </template>
-    <p v-if="(loading || switching) && (!pages.length || (locateOnEntry && lastPage?.suggested_date))" class="notice" role="status">正在读取活动日程…</p>
+    <p v-if="loading && !pages.length" class="notice" role="status">正在读取活动日程…</p>
     <p v-else-if="error && !pages.length" role="alert">
       {{ error }} <button @click="load('initial')">重新读取</button>
     </p>
@@ -523,7 +423,6 @@ onUnmounted(() => {
             >
               <button
                 class="row-button"
-                :disabled="switching > 0"
                 @click="choose(r, $event)"
               >
                 <i :style="{ background: timelineColors[r.color_index] }" />{{ r.title }}
@@ -571,7 +470,7 @@ onUnmounted(() => {
             </p>
             <p>
               <UiIcon name="User" />{{ selected.owner_display_name }} · 名额
-              {{ selected.capacity }} 人
+              {{ selected.capacity }} {{ capacityUnit(selected) }}
             </p>
           </div>
           <dl v-else>
@@ -582,7 +481,7 @@ onUnmounted(() => {
             <dt><UiIcon name="User" />负责人</dt>
             <dd>{{ selected.owner_display_name }}</dd>
             <dt><UiIcon name="Tickets" />名额</dt>
-            <dd>{{ selected.capacity }} 人</dd>
+            <dd>{{ selected.capacity }} {{ capacityUnit(selected) }}</dd>
             <template v-if="scope === 'public' && showPersonalScope && selected.status === 'published' && selected.registration_closes_at"
               ><dt><UiIcon name="Timer" />报名截止</dt>
               <dd>{{ localDateTime(selected.registration_closes_at) }}</dd></template
@@ -755,9 +654,8 @@ onUnmounted(() => {
 }
 .selected-title h2 {
   margin: 0;
-}
-.schedule-detail .selected-title h2 {
   flex-basis: 100%;
+  overflow-wrap: anywhere;
 }
 .scope-tabs {
   margin-top: -12px;
@@ -829,9 +727,6 @@ onUnmounted(() => {
   font-size: 16px;
   font-weight: 650;
   color: var(--ink);
-}
-.schedule-list .row-button:disabled {
-  color: #647186;
 }
 .row-button i {
   width: 5px;

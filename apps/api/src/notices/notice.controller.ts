@@ -10,21 +10,14 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import type {
-  NoticePage,
-  Notice,
-  NoticeInput,
-  NotificationEventPage,
-  ReasonAction,
-  ReceiptPage,
-} from '@hongyan/contracts/types';
+import type { NoticePage, Notice, NotificationEventPage, ReceiptPage } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
-import { Database, type Tx } from '../database.js';
-import { publicActivityStatuses } from '../activities/filters.js';
+import { Database, type Tx, readSnapshot } from '../database.js';
+import { isPublicActivityStatus } from '@hongyan/contracts/activity';
 import { approvedOrigin, approvedTitles, ledgerSource } from '../hours/read-ledger.js';
 import { audit } from '../audit.js';
-import { BusinessError, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState } from '../http.js';
-import { managedScope, pagination, staff } from '../activities/read.js';
+import { checkSearch, BusinessError, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, pagination } from '../http.js';
+import { managedScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { hasAcceptedRegistration } from '../registrations/registration.js';
@@ -33,6 +26,7 @@ import { eventFields, eventView, noticeView, receiptListQuery, receiptView } fro
 import {
   acceptedRegistration, acceptsConfirmation, activeRegistration, currentGatheringSource, receiptStatus, receiptWhere, studentFollowUp,
 } from './receipts.js';
+import { staff } from '../auth/account-access.js';
 
 const noticeKinds = [
   'result',
@@ -43,7 +37,6 @@ const noticeKinds = [
   'appeal_result',
   'other',
 ];
-const snapshot = { isolationLevel: 'RepeatableRead' } as const;
 type Filters = Record<string, string>;
 
 function uuid(q: Filters, field: string) {
@@ -63,7 +56,7 @@ async function studentNoticeLinks(tx: Tx, student_id: string, notice: { activity
   const activity = await tx.activity.findUniqueOrThrow({ where: { id: activity_id }, select: { status: true, published_revision: true } });
   const links: Pick<Notice, 'activity_scope' | 'result_targets'> = {};
   if (activity.published_revision !== null) {
-    if (publicActivityStatuses.includes(activity.status)) links.activity_scope = 'public';
+    if (isPublicActivityStatus(activity.status)) links.activity_scope = 'public';
     else if (activity.status === 'archived' && await hasAcceptedRegistration(tx, activity_id, student_id)) links.activity_scope = 'mine';
   }
   if (!notice.source_event_id || !['hours_result', 'appeal_result'].includes(notice.notice_kind)) return links;
@@ -108,8 +101,8 @@ export class NoticeController {
       invalid('notice_kind', '通知类别无效');
     const unread = flag(q, 'unread_only');
     const withCounts = flag(q, 'with_counts');
-    if (q.q !== undefined && (typeof q.q !== 'string' || q.q.length > 100))
-      invalid('q', '搜索词最多 100 个字符');
+    const countsOnly = flag(q, 'counts_only');
+    checkSearch(q.q);
     const text = q.q?.trim().replace(/[\\%_]/g, '\\$&');
     const scope: Prisma.NoticeReceiptWhereInput = {
       student_id,
@@ -128,7 +121,7 @@ export class NoticeController {
     const pendingScope = { ...scope, AND: studentFollowUp(student_id) };
     const where = { ...(pending ? pendingScope : scope), ...(unread && { read_at: null }) };
     return this.db.$transaction(async (tx) => {
-      const rows = await tx.noticeReceipt.findMany({
+      const rows = countsOnly ? [] : await tx.noticeReceipt.findMany({
         where,
         include: { notice: true },
         skip,
@@ -149,7 +142,7 @@ export class NoticeController {
       const items = rows.map(r => noticeView(r.notice, r));
       if (q.notice_id && rows[0]) Object.assign(items[0], await studentNoticeLinks(tx, student_id, rows[0].notice));
       let filter_activity_title: string | undefined;
-      if (withCounts && q.activity_id) {
+      if (!countsOnly && withCounts && q.activity_id) {
         const activity = await tx.activity.findFirst({
           where: { id: q.activity_id, notices: { some: { receipts: { some: { student_id } } } } },
           select: { id: true, activity_code: true, published_revision: true },
@@ -166,7 +159,7 @@ export class NoticeController {
         total,
         ...(counts && { inbox_counts: counts }),
       });
-    }, snapshot);
+    }, readSnapshot);
   }
 
   @Post('me/notices/:id/read')
@@ -234,7 +227,7 @@ export class NoticeController {
   @Post('organizer/activities/:id/notices')
   publish(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) activity_id: string, @Body() body: unknown) {
     return this.workflow.runScopedActivity(req, activity_id, 'manage', async (tx, actor, reauthorize) => {
-      const input = validate<NoticeInput>('notice_input', body);
+      const input = validate('notice_input', body);
       const title = input.title.trim(), content = input.body.trim();
       if (!title || !content) invalid(!title ? 'title' : 'body', '请填写通知标题和正文');
       const gathering = input.notice_kind === 'gathering';
@@ -336,7 +329,7 @@ export class NoticeController {
         page,
         page_size,
       });
-    }, snapshot);
+    }, readSnapshot);
   }
 
   @Get('organizer/notices/:id/receipts')
@@ -348,13 +341,17 @@ export class NoticeController {
   ) {
     const scope = managedScope(req.actor);
     const { page, page_size, skip } = pagination(q);
+    const countsOnly = flag(q, 'counts_only');
     const filters = { status: receiptStatus(q.status), follow_up_only: flag(q, 'follow_up_only') };
     return this.db.$transaction(async (tx) => {
-      const notice = await tx.notice.findFirst({ where: { id, activity: scope } });
+      const notice = await tx.notice.findFirst({
+        where: { id, activity: scope },
+        select: { id: true, activity_id: true, notice_kind: true, is_current: true, requires_ack: true },
+      });
       if (!notice) invisible();
       const where = receiptWhere(notice, filters);
       if (!where) return envelope<ReceiptPage>({ items: [], total: 0, page, page_size });
-      const rows = await tx.noticeReceipt.findMany({
+      const rows = countsOnly ? [] : await tx.noticeReceipt.findMany({
         where,
         ...receiptListQuery,
         skip,
@@ -366,7 +363,7 @@ export class NoticeController {
         page_size,
         total: await tx.noticeReceipt.count({ where }),
       });
-    }, snapshot);
+    }, readSnapshot);
   }
 
   @Get('admin/notification-events')
@@ -387,7 +384,7 @@ export class NoticeController {
         }),
         this.db.notificationEvent.count({ where }),
       ],
-      snapshot,
+      readSnapshot,
     );
     return envelope<NotificationEventPage>({ items: rows.map(eventView), page, page_size, total });
   }
@@ -396,7 +393,7 @@ export class NoticeController {
   @HttpCode(202)
   retry(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.workflow.run(req, null, 'review', async (tx, _, _actor, reauthorize) => {
-      const { expected_version, reason } = validate<ReasonAction>('reason_action', body);
+      const { expected_version, reason } = validate('reason_action', body);
       if (!reason.trim()) invalid('reason', '请填写重试原因');
       await tx.$queryRaw`SELECT 1 FROM notification_event WHERE id = ${id}::uuid FOR UPDATE`;
       const actor = await reauthorize();

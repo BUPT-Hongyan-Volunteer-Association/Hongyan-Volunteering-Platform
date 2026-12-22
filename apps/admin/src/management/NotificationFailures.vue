@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { createCommand, listNotificationEvents, retryNotificationEvent, type NotificationEvent } from '@hongyan/contracts';
@@ -6,7 +8,6 @@ import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { onPageOverflow, message, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(), router = useRouter();
@@ -87,7 +88,7 @@ function setFilter(value: string) {
           <template v-if="event.last_error"><dt>失败原因</dt><dd>{{ event.last_error }}</dd></template>
         </dl>
         <form v-if="event.status === 'failed'" class="form-section" @submit.prevent="retry">
-          <label class="form-field">重试原因<textarea v-model="reason" required maxlength="2000" rows="2" /></label>
+          <label class="form-field">重试原因<textarea v-model="reason" required :maxlength="maxLength.reason_action.reason" rows="2" /></label>
           <div><button class="primary" :disabled="saving || !reason.trim()">重新排队</button></div>
         </form>
         <button @click="read(false); load(false)">刷新投递状态</button>

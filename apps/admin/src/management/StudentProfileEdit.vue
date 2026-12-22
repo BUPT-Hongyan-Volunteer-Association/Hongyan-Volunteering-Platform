@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { classNumber, maxLength, pageSize, studentNumber } from '@hongyan/contracts/fields';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, createCommand, getStudentByNumber, getStudentImportRows, updateStudent, type Profile } from '@hongyan/contracts';
@@ -37,7 +38,7 @@ watch(identity, () => {
 onScopeDispose(() => { generation++; });
 
 const { data: student, loading, error, refresh, clear } = usePageRead(identity, async signal => {
-  if (!/^\d{10}$/.test(studentNo.value)) return;
+  if (!studentNumber.test(studentNo.value)) return;
   try {
     const { data } = await getStudentByNumber({ path: { student_no: studentNo.value }, signal, throwOnError: true });
     return data.data;
@@ -57,7 +58,7 @@ const { data: sourceRow, error: sourceError, refresh: readSource } = usePageRead
     if (!number || !batchId.value || !Number.isSafeInteger(rowNumber.value) || rowNumber.value < 2) return;
     try {
       const { data } = await getStudentImportRows({ path: { id: batchId.value },
-        query: { page: importPage.value, page_size: 100, errors_only: route.query.errors === '1' || undefined, locate_row: rowNumber.value }, signal, throwOnError: true });
+        query: { page: importPage.value, page_size: pageSize.maximum, errors_only: route.query.errors === '1' || undefined, locate_row: rowNumber.value }, signal, throwOnError: true });
       return data.data.items.find(row => row.row_number === rowNumber.value && row.student_no === number);
     } catch (failure) {
       if (!signal.aborted && failure instanceof ApiError && (failure.status === 401 || failure.status === 403)) {
@@ -109,7 +110,7 @@ const problems = computed(() => {
   const { name, grade, class_name } = changes.value;
   if (name === '') result.name = '请填写姓名';
   if (grade && !/^\d{4}$/.test(grade)) result.grade = '年级须为四位年份';
-  if (class_name && !/^\d{10}$/.test(class_name)) result.class_name = '班级须为十位数字，保留开头的 0';
+  if (class_name && !classNumber.test(class_name)) result.class_name = '班级须为十位数字，保留开头的 0';
   return result;
 });
 const canSave = computed(() => !!student.value && !loading.value && !saving.value && !!reason.value.trim()
@@ -170,7 +171,7 @@ async function save() {
           <div v-for="field in fields" :key="field.key" class="form-field">
             <label :for="'edit-' + field.key">{{ field.label }}</label>
             <input :id="'edit-' + field.key" :value="edits[field.key] ?? student[field.key] ?? ''"
-              :required="field.key === 'name'" :maxlength="field.key === 'grade' || field.key === 'class_name' ? undefined : 100"
+              :required="field.key === 'name'" :maxlength="field.key === 'grade' || field.key === 'class_name' ? undefined : maxLength.student_patch[field.key]"
               :inputmode="field.key === 'grade' || field.key === 'class_name' ? 'numeric' : 'text'"
               :aria-invalid="!!problems[field.key]" :aria-describedby="'current-' + field.key"
               @input="edits[field.key] = ($event.target as HTMLInputElement).value" />
@@ -181,7 +182,7 @@ async function save() {
             <span v-if="problems[field.key]" class="field-error" role="alert">{{ problems[field.key] }}</span>
           </div>
         </div>
-        <label class="form-field">修正原因<textarea v-model="reason" required rows="2" maxlength="500" /></label>
+        <label class="form-field">修正原因<textarea v-model="reason" required rows="2" :maxlength="maxLength.student_patch.reason" /></label>
         <div class="page-actions"><button class="primary" :disabled="!canSave">{{ saving ? '正在保存…' : review ? '复核后保存' : '确认保存' }}</button></div>
       </fieldset>
     </form>

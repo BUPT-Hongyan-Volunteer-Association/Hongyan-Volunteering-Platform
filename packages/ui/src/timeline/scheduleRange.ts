@@ -1,33 +1,20 @@
 import { computed, ref, shallowRef } from 'vue';
-import { pageCount } from '../usePageRead';
+import { noAccess, pageCount } from '../usePageRead';
 import type { TimelineActivity, TimelineActivityPage } from '@hongyan/contracts';
 
 type Page = TimelineActivityPage & { rangeKey: string };
 
-/** 一轮读取的意图：初次进入、刷新、加载更多、失败重试、按选中活动补读。 */
-export type RangeIntent =
-  | { kind: 'initial' }
-  | { kind: 'refresh' }
-  | { kind: 'more' }
-  | { kind: 'retry' }
-  | { kind: 'focus'; activityId: string };
+export type LoadMode = 'initial' | 'refresh' | 'more' | 'retry';
+type RoundIntent = { kind: Exclude<LoadMode, 'retry'> } | { kind: 'focus'; activityId: string };
 
-/** 重试之外的一轮读取：重试沿用上一轮的意图与目标页号，不自成一类轮次。 */
-type RoundIntent = Exclude<RangeIntent, { kind: 'retry' }>;
-
-export type RangeOutcome =
+type RangeOutcome =
   | { status: 'ok' }
   | { status: 'aborted' }
   | { status: 'failed'; forbidden: true }
   | { status: 'failed'; forbidden: false; failedPage: number; message: string }
   | { status: 'unstable' };
 
-export type SelectionState =
-  | { kind: 'none' }
-  | { kind: 'kept'; activity: TimelineActivity }
-  | { kind: 'activity-missing' };
-
-export interface RangeOptions {
+interface RangeOptions {
   /** 同时在途的日程请求上限，必填且无默认值。 */
   maxInFlight: number;
   /** 页大小，与服务端请求一致。 */
@@ -36,9 +23,6 @@ export interface RangeOptions {
 }
 
 const ABORT = Symbol('schedule-range-abort');
-
-const forbidden = (e: unknown) =>
-  typeof e === 'object' && e !== null && 'status' in e && e.status === 403;
 
 function consistent(pages: Page[], size: number) {
   const first = pages[0];
@@ -71,30 +55,27 @@ export function createScheduleRange(read: (page: number, signal: AbortSignal) =>
   const total = computed(() => pages.value[0]?.total ?? 0);
   const hasMore = computed(() => pages.value.length * pageSize < total.value);
   const evaluatedAt = computed(() => pages.value[0]?.state_evaluated_at ?? '');
-  let generation = 0;
   let controller = new AbortController();
   let active: Promise<RangeOutcome> | undefined;
   let failed: RoundIntent | undefined;
 
-  async function execute(intent: RoundIntent, retry: boolean, gen: number): Promise<RangeOutcome> {
-    if (gen !== generation) return { status: 'aborted' };
-    const signal = controller.signal;
+  async function execute(intent: RoundIntent, retry: boolean, signal: AbortSignal): Promise<RangeOutcome> {
+    if (signal.aborted) return { status: 'aborted' };
     const previous = pages.value;
     const target = Math.max(1, previous.length + (intent.kind === 'more' ? 1 : 0));
-    running.value = true;
     let failure: { page: number; message: string } | undefined;
     let revoked = false;
     const readOne = async (number: number) => {
-      if (gen !== generation) throw ABORT;
+      if (signal.aborted) throw ABORT;
       try {
         const page = await read(number, signal);
-        if (gen !== generation) throw ABORT;
+        if (signal.aborted) throw ABORT;
         return page;
       } catch (e) {
-        if (gen !== generation) throw ABORT;
+        if (signal.aborted) throw ABORT;
         if (!failure || number < failure.page)
           failure = { page: number, message: e instanceof Error ? e.message : '读取活动日程失败' };
-        if (forbidden(e)) {
+        if (noAccess(e)) {
           revoked = true;
           pages.value = [];
         }
@@ -141,7 +122,7 @@ export function createScheduleRange(read: (page: number, signal: AbortSignal) =>
         } else {
           candidate = await readRange(last);
         }
-        if (gen !== generation) throw ABORT;
+        if (signal.aborted) throw ABORT;
         if (consistent(candidate, pageSize)) {
           pages.value = candidate.slice(0, pageCount(candidate[0]));
           failed = undefined;
@@ -152,48 +133,53 @@ export function createScheduleRange(read: (page: number, signal: AbortSignal) =>
       failed = intent;
       return { status: 'unstable' };
     } catch (e) {
-      if (e === ABORT || gen !== generation) return { status: 'aborted' };
+      if (e === ABORT || signal.aborted) return { status: 'aborted' };
       failed = revoked ? undefined : intent;
       if (revoked) return { status: 'failed', forbidden: true };
       if (!failure) throw e;
       return { status: 'failed', forbidden: false, failedPage: failure.page, message: failure.message };
-    } finally {
-      if (gen === generation) running.value = false;
     }
   }
 
-  function cancel() {
-    generation++;
-    controller.abort();
-    controller = new AbortController();
-  }
-  async function run(intent: RangeIntent): Promise<RangeOutcome> {
-    if (intent.kind === 'initial') {
-      cancel();
+  const selected = computed(() => {
+    const id = options.selectedId();
+    return id ? rows.value.find(row => row.activity_id === id) : undefined;
+  });
+  async function run(kind: LoadMode): Promise<RangeOutcome> {
+    if (kind === 'initial') {
+      controller.abort();
+      controller = new AbortController();
       pages.value = [];
       failed = undefined;
     }
-    const target = intent.kind === 'retry' ? failed : intent;
+    const target: RoundIntent | undefined = kind === 'retry' ? failed : { kind };
     if (!target) return { status: 'aborted' };
-    const gen = generation;
-    const previous = active;
-    const pass = previous
-      ? previous.then(() => execute(target, intent.kind === 'retry', gen))
-      : execute(target, intent.kind === 'retry', gen);
+
+    const { signal } = controller;
+    running.value = true;
+    async function readSelection(intent: RoundIntent) {
+      let outcome = await execute(intent, kind === 'retry', signal);
+      // 选中项可能在首屏之后，也可能在补页期间被用户切换。
+      while (!signal.aborted && outcome.status === 'ok' && !selected.value && hasMore.value) {
+        const activityId = options.selectedId();
+        if (!activityId) break;
+        outcome = await execute({ kind: 'focus', activityId }, false, signal);
+        if (activityId === options.selectedId()) break;
+      }
+      return outcome;
+    }
+    const pass = active ? active.then(() => readSelection(target)) : readSelection(target);
     active = pass;
     try {
-      return await pass;
+      const outcome = await pass;
+      return signal.aborted ? { status: 'aborted' } : outcome;
     } finally {
-      if (active === pass) active = undefined;
+      if (active === pass) {
+        running.value = false;
+        active = undefined;
+      }
     }
   }
-
-  const selection = computed<SelectionState>(() => {
-    const id = options.selectedId();
-    if (!id) return { kind: 'none' };
-    const activity = rows.value.find(row => row.activity_id === id);
-    return activity ? { kind: 'kept', activity } : { kind: 'activity-missing' };
-  });
 
   return {
     pages,
@@ -202,8 +188,8 @@ export function createScheduleRange(read: (page: number, signal: AbortSignal) =>
     hasMore,
     evaluatedAt,
     running,
-    selection,
+    selected,
     run,
-    cancel,
+    cancel: () => controller.abort(),
   };
 }

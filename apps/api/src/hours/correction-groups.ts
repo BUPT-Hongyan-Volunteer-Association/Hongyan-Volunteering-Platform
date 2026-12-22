@@ -1,18 +1,18 @@
+import { localDate, parseCalendarDate } from '@hongyan/contracts/calendar';
 import type { HourCorrectionGroup as GroupView, HourCorrectionGroupInput, HourRekeyItem, HourReviewDecision, ReasonAction } from '@hongyan/contracts/types';
 import { checkVersion, wrongState, BusinessError, denied, invalid, invisible } from '../http.js';
 import { json, type Tx } from '../database.js';
 import { type Reauthorize } from '../workflow.js';
-import { parseCalendarDate } from '../activities/schedule.js';
-import { staff } from '../activities/read.js';
 import type { Actor } from '../auth/session.guard.js';
 import type { HourCorrectionGroup } from '../generated/prisma/client.js';
 import { audit } from '../audit.js';
 import { approvedCoverage, dateText, indexHistory, lockLedger, projectWarnings, readHistory, recordKey, tenths,
   versionConflict, type Projection } from './ledger-data.js';
-import { beijingDay, hours, validScheduleRevision } from './values.js';
+import { hours, validScheduleRevision } from './values.js';
 import { approvedOrigin, hourRecordInclude, hourRecordViews } from './read-ledger.js';
 import { acceptWarnings, warningSnapshot } from './warnings.js';
 import { enqueueHourNotices } from './events.js';
+import { staff } from '../auth/account-access.js';
 
 export function groupView(group: HourCorrectionGroup): GroupView {
   return {
@@ -68,7 +68,7 @@ async function checkGroup(tx: Tx, items: HourRekeyItem[], now: Date, creating: b
   const coverages = new Map(activityIds(items).map((id) =>
     [id, approvedCoverage(revisions.filter((row) => row.activity_id === id))]));
   const projections: Projection[] = [];
-  const today = beijingDay(now);
+  const today = localDate(now);
   for (const [index, item] of items.entries()) {
     const source = item.source_record, target = targetKey(item);
     const old = existing.get(recordKey(source));

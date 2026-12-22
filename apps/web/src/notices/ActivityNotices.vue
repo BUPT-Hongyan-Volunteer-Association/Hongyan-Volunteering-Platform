@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import './notices.css';
 import { peopleHandoff } from '../registrations/people-handoff';
 import { computed, inject, ref, onScopeDispose, watch } from 'vue';
@@ -10,8 +11,7 @@ import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ExportButton from '@hongyan/ui/ExportButton.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, message, noAccess, onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ writesPaused?: boolean; canPublishGathering: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
@@ -22,7 +22,7 @@ const item = computed(() => String(route.params.item || ''));
 const page = computed(() => pageNumber(route.query.notice_page));
 const receiptIndex = computed(() => pageNumber(route.query.receipt_page));
 const listQuery = computed(() => ({
-  page: route.query.page,
+  page: route.query.page, managed_q: route.query.managed_q,
   notice_page: route.query.notice_page,
 }));
 const listPath = computed(() => '/managed/' + activityId.value + '/notices');
@@ -31,33 +31,33 @@ const compose = computed(() => {
   if (route.query.compose === '1') return 'other';
   return route.query.compose === 'gathering' ? 'gathering' : undefined;
 });
-const publishedId = ref('');
-const handoff = inject(peopleHandoff);
-const publishedStudents = ref<string[]>([]);
+const handoff = inject(peopleHandoff)!;
+const publication = ref<{ id: string; students: string[] }>();
 const handoffError = ref(''), moving = ref(false);
-let mounted = true;
-onScopeDispose(() => { mounted = false; });
-watch(item, id => {
+function clearPublication() {
+  publication.value = undefined;
   handoffError.value = '';
-  if (id !== publishedId.value) publishedStudents.value = [];
-});
-async function startAttendance() {
-  const id = item.value;
-  if (moving.value || props.writesPaused || !id || id !== publishedId.value) return;
-  moving.value = true; handoffError.value = '';
+}
+onScopeDispose(clearPublication);
+watch(item, id => {
+  if (id !== publication.value?.id) clearPublication();
+}, { flush: 'sync' });
+async function startIncident() {
+  const sent = publication.value;
+  if (moving.value || props.writesPaused || !sent?.students.length) return;
+  moving.value = true;
+  handoffError.value = '';
   try {
-    await handoff?.open('incidents', publishedStudents.value, () => mounted && item.value === id);
+    await handoff.open('incidents', sent.students, () => sent === publication.value);
   } catch (reason) {
-    if (mounted && item.value === id) {
-      handoffError.value = reason instanceof Error ? reason.message : '未能读取接收人，请重试';
-      if (reason instanceof ApiError && [401,403,404].includes(reason.status ?? 0)) emit('denied');
-    }
+    if (sent !== publication.value) return;
+    if (noAccess(reason)) emit('denied');
+    else handoffError.value = message(reason);
   } finally { moving.value = false; }
 }
-function published(id: string, selected: string[] = []) {
-  publishedStudents.value = selected;
-  publishedId.value = id;
-  void router.replace({ path: listPath.value + '/' + id, query: { page: route.query.page } });
+function published(id: string, students: string[] = []) {
+  publication.value = { id, students };
+  void router.replace({ path: listPath.value + '/' + id, query: listQuery.value });
 }
 const { data: source, error: sourceError, refresh: readSource } = usePageRead(
   () => [activityId.value, compose.value, props.canPublishGathering],
@@ -86,7 +86,7 @@ const {
       id = item.value;
     const { data } = await listActivityNotices({
       path,
-      query: { page: page.value, page_size: 10 },
+      query: { page: page.value, page_size: listSize.summary },
       signal,
       throwOnError: true,
     });
@@ -127,14 +127,14 @@ const {
     const [rows, count] = await Promise.all([
       listNoticeReceipts({
         path,
-        query: { page: receiptIndex.value, page_size: 20, follow_up_only: pending },
+        query: { page: receiptIndex.value, follow_up_only: pending },
         signal,
         throwOnError: true,
       }),
       !pending && notice.is_current && notice.requires_ack
         ? listNoticeReceipts({
             path,
-            query: { page_size: 1, follow_up_only: true },
+            query: { counts_only: true, follow_up_only: true },
             signal,
             throwOnError: true,
           })
@@ -145,10 +145,7 @@ const {
       pending: pending ? rows.data.data.total : (count?.data.data.total ?? 0),
     };
   },
-  () => {
-    emit('denied');
-    void refresh(false);
-  },
+  () => emit('denied'),
 );
 onPageOverflow(receipts, 'receipt_page');
 const receiptExportInput = computed<ExportInput>(() => ({
@@ -178,7 +175,13 @@ async function reloadReceipts() {
     </div>
     <p v-if="sourceError" role="alert">{{ sourceError }} <button @click="readSource()">重读当前集合信息</button></p>
     <p v-else-if="compose === 'gathering' && canPublishGathering && source === undefined" role="status">正在读取当前集合信息…</p>
-    <p v-if="publishedId && publishedId === item" role="status">通知已发布</p>
+    <div v-if="publication?.id === item" class="page-actions">
+      <span role="status">通知已发布</span>
+      <button v-if="publication.students.length" :disabled="moving || writesPaused" @click="startIncident">
+        为本次指定接收人登记异常
+      </button>
+      <span v-if="handoffError" role="alert">{{ handoffError }}</span>
+    </div>
     <div v-if="compose === 'gathering' && !canPublishGathering">
       <p role="status">仅已发布且尚未收尾的活动可发布集合信息</p>
       <RouterLink class="button" :to="{ path: listPath, query: listQuery }">返回通知列表</RouterLink>
@@ -238,9 +241,6 @@ async function reloadReceipts() {
             {{ localDateTime(current.published_at) }} 发布 · 第 {{ current.information_version }} 版
           </div>
           <p class="notice-body">{{ current.body }}</p>
-          <button v-if="current.id === publishedId && publishedStudents.length" :disabled="moving || writesPaused"
-            @click="startAttendance">为本次指定接收人登记异常</button>
-          <p v-if="handoffError" role="alert">{{ handoffError }}</p>
           <h3>接收人回执</h3>
           <p v-if="receipts" class="receipt-summary">
             {{ isGatheringSource ? '本版首发接收' : '接收' }} {{ current.recipient_count }} 人 · 待跟进 {{ receipts.pending }} 人

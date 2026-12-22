@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import {
   ApiError, createCommand, createExitRequest, createRestorationRequest, listMyExitRequests,
@@ -7,13 +9,13 @@ import {
 } from '@hongyan/contracts';
 import Pager from '@hongyan/ui/Pager.vue';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { pageCount, message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, pageCount, message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 import { requestKinds, requestStates, type RequestKind } from './labels';
 
 const props = defineProps<{ registration: Registration; writesPaused?: boolean }>();
-const emit = defineEmits<{ changed: [message: string] }>();
+const emit = defineEmits<{ denied: []; changed: [message: string] }>();
 const formKind = computed<RequestKind>(() => props.registration.status === 'exited' ? 'restoration' : 'exit');
+const published = computed(() => props.registration.activity_status === 'published');
 const canApply = computed(() => formKind.value === 'exit' ? props.registration.can_request_exit : props.registration.can_request_restoration);
 const pendingKind = computed<RequestKind | undefined>(() => {
   if (props.registration.pending_exit_request_id) return 'exit';
@@ -24,6 +26,7 @@ const page = ref(1), reason = ref(''), error = ref(''), busy = ref(false), confl
 const command = createCommand();
 let mounted = true;
 onScopeDispose(() => { mounted = false; });
+// 新申请和历史页以同一次报名回读为准，避免先展示可撤回的申请却仍有旧提交入口。
 watch(pendingKind, kind => {
   if (kind) {
     historyKind.value = kind;
@@ -35,9 +38,9 @@ watch(formKind, () => { reason.value = ''; error.value = ''; });
 const { data: queue, loading, error: readError, refresh: reload, clear } = usePageRead(
   () => [historyKind.value, page.value, props.registration],
   async signal => (await (historyKind.value === 'exit' ? listMyExitRequests : listMyRestorationRequests)({
-    query: { activity_id: props.registration.activity_id, registration_id: props.registration.id, page: page.value, page_size: 10 },
+    query: { activity_id: props.registration.activity_id, registration_id: props.registration.id, page: page.value, page_size: listSize.summary },
     signal, throwOnError: true,
-  })).data.data,
+  })).data.data, () => emit('denied'),
 );
 watch(queue, result => {
   if (!result) return;
@@ -79,13 +82,12 @@ async function act(row?: ExitRequest) {
     if (!mounted || registration.id !== props.registration.id) return;
     dialog.value?.close();
     reason.value = '';
-    historyKind.value = type;
-    if (!row) page.value = 1;
     emit('changed', requestKinds[type] + (row ? '已撤回' : '已提交'));
   } catch (e) {
     if (!mounted || registration.id !== props.registration.id) return;
     error.value = message(e);
-    conflict.value = noAccess(e) || (e instanceof ApiError && e.status === 409);
+    if (noAccess(e)) return emit('denied');
+    conflict.value = e instanceof ApiError && e.status === 409;
     if (conflict.value) clear();
   } finally { busy.value = false; }
 }
@@ -96,12 +98,12 @@ async function act(row?: ExitRequest) {
       <h2>{{ requestKinds[formKind] }}</h2>
       <p v-if="formKind === 'restoration'">这条报名只能申请恢复一次，提交后即用掉机会。审批期间不占名额，负责人批准后恢复原录取。</p>
       <p v-else>退出获批前保留录取名额。{{ registration.restoration_request_used ? '这条报名已使用恢复机会，再次退出后无法申请恢复。' : '批准退出后可申请恢复一次。' }}</p>
-      <label>申请原因<textarea v-model="reason" rows="3" required maxlength="2000" /></label>
+      <label>申请原因<textarea v-model="reason" rows="3" required :maxlength="maxLength.exit_request_input.reason" /></label>
       <button class="primary" :disabled="paused || !reason.trim()">申请{{ formKind === 'exit' ? (registration.item_id ? '退出该报名项' : '退出整项活动') : '恢复报名' }}</button>
     </form>
-    <p v-else-if="registration.pending_restoration_request_id">恢复申请正在等待负责人处理，审批期间不占名额。</p>
-    <p v-else-if="registration.pending_exit_request_id">退出申请正在等待负责人处理，当前仍保留录取名额。</p>
-    <p v-else-if="formKind === 'restoration'">{{ registration.restoration_request_used
+    <p v-else-if="published && registration.pending_restoration_request_id">恢复申请正在等待负责人处理，审批期间不占名额。</p>
+    <p v-else-if="published && registration.pending_exit_request_id">退出申请正在等待负责人处理，当前仍保留录取名额。</p>
+    <p v-else-if="published && formKind === 'restoration'">{{ registration.restoration_request_used
       ? '这条报名的恢复机会已用完。' : '当前已停止办理恢复申请。' }}</p>
     <h2>申请记录</h2>
     <div v-if="registration.restoration_request_used" class="request-tabs" role="group" aria-label="申请记录类型">
@@ -118,7 +120,7 @@ async function act(row?: ExitRequest) {
         <div class="page-title"><strong>{{ requestKinds[historyKind] }}</strong><span class="state-chip">{{ requestStates[row.status] }}</span></div>
         <p>{{ row.reason }}</p><small v-if="row.created_at">{{ localDateTime(row.created_at) }}</small>
         <p v-if="row.decision_reason">处理说明 · {{ row.decision_reason }}</p>
-        <div v-if="row.status === 'pending'" class="page-actions"><button :disabled="paused" @click="openWithdrawal(row)">撤回{{ requestKinds[historyKind] }}</button></div>
+        <div v-if="published && row.status === 'pending'" class="page-actions"><button :disabled="paused" @click="openWithdrawal(row)">撤回{{ requestKinds[historyKind] }}</button></div>
       </article>
       <Pager v-if="queue.total > queue.page_size" :page="page" :total="queue.total" :size="queue.page_size" @change="page = $event" />
       <ConfirmAction ref="dialog" :title="'撤回' + requestKinds[historyKind]" :description="withdrawalDescription" confirm-label="确认撤回"

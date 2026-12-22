@@ -1,14 +1,14 @@
+import { studentNumber } from '@hongyan/contracts/fields';
 import type { StudentPage } from '@hongyan/contracts/types';
 import { excludedAccountRoles, managedAccountScope } from '../auth/account-access.js';
 import type { Actor } from '../auth/session.guard.js';
-import type { Database } from '../database.js';
-import { pagination } from '../activities/read.js';
-import { invalid, invisible } from '../http.js';
+import { type Database, readSnapshot } from '../database.js';
+import { checkSearch, invalid, invisible, pagination } from '../http.js';
 import { studentView, type StudentProfileRow } from './student-profile.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 export async function getStudentByNumber(db: Database, student_no: string, actor: Actor) {
-  if (!/^\d{10}$/.test(student_no)) invalid('student_no', '学号须为十位数字');
+  if (!studentNumber.test(student_no)) invalid('student_no', '学号须为十位数字');
   const [row] = await db.$queryRaw<StudentProfileRow[]>`
     SELECT s.id, s.student_no, s.version, s.grade, s.class_name, s.college,
            s.created_at, s.updated_at, s.account_id,
@@ -46,8 +46,7 @@ export function studentWhere(filters: {
 
 export async function listStudents(db: Database, query: Record<string, string>, actor: Actor) {
   const { page, page_size, skip } = pagination(query);
-  if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 100))
-    invalid('q', '搜索词过长');
+  checkSearch(query.q);
   if (Object.keys(query).some(key => !['q', 'grade', 'status', 'page', 'page_size', 'include_management'].includes(key)))
     invalid('query', '含有不支持的查询参数');
   if (query.include_management !== undefined && !['true', 'false'].includes(query.include_management))
@@ -93,6 +92,6 @@ export async function listStudents(db: Database, query: Record<string, string>, 
         ...options,
       };
     },
-    { isolationLevel: 'RepeatableRead' },
+    readSnapshot,
   );
 }

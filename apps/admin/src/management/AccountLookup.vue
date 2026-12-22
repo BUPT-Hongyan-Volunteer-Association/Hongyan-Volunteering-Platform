@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
+import { maxLength, studentNumber } from '@hongyan/contracts/fields';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant, type Student } from '@hongyan/contracts';
 import { useFormSession } from '@hongyan/ui/formSession';
 import { noAccess } from '@hongyan/ui/usePageRead';
 import { onPageReturn, useListEntry } from '@hongyan/ui/onPageReturn';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { roleLabels as labels, roleOptions } from './accountLabels';
 import AccountDirectory from './AccountDirectory.vue';
@@ -27,6 +28,7 @@ const clock = window.setInterval(() => { now.value = Date.now(); }, 1000);
 onUnmounted(() => { clearInterval(clock); serial++; });
 const busy = ref(false);
 const message = ref('');
+const removedOrganizer = ref(false);
 const checking = ref(false), checkError = ref('');
 const { recover } = useFormSession();
 let needsSession = false;
@@ -40,6 +42,7 @@ function reset() {
   checkError.value = '';
   managedRole.value = 'organizer';
   message.value = '';
+  removedOrganizer.value = false;
   busy.value = false;
 }
 
@@ -52,7 +55,7 @@ const studentsReturn = computed(() => {
 async function lookup(notice = '') {
   reset();
   const username = number.value.trim();
-  if (!detailId.value && (!username || (!technical.value && !/^\d{10}$/.test(username)))) {
+  if (!detailId.value && (!username || (technical.value ? username.length > maxLength.login_request.username : !studentNumber.test(username)))) {
     message.value = technical.value ? '请输入完整登录账号' : '请输入完整的十位学号，保留开头的 0';
     return;
   }
@@ -113,6 +116,7 @@ async function recheck() {
     if (current !== serial || account.value?.account_id !== target.account_id) return;
     if (next.version >= account.value.version && next.roles_version >= account.value.roles_version) {
       if (next.version > account.value.version || next.roles_version > account.value.roles_version) message.value = '';
+      if (next.roles_version > account.value.roles_version) removedOrganizer.value = false;
       account.value = next;
     }
     if (restoring) {
@@ -171,6 +175,8 @@ function validity(grant: RoleGrant) {
 
 function saved(roles: AccountRoles, notice: string) {
   if (account.value?.account_id !== roles.account_id || account.value.roles_version > roles.version) return;
+  removedOrganizer.value = account.value.roles.some(grant => grant.role === 'organizer')
+    && !roles.roles.some(grant => grant.role === 'organizer');
   account.value = { ...account.value, roles: roles.roles, roles_version: roles.version };
   message.value = notice;
   if (roles.account_id === props.profile.account_id) window.dispatchEvent(new Event('hongyan-roles-changed'));
@@ -197,6 +203,8 @@ function saved(roles: AccountRoles, notice: string) {
     <button v-if="detailId && !account && message" @click="lookup()">重新读取</button>
     <p v-if="checkError" role="alert">{{ checkError }} <button @click="recheck">重新核对账号</button></p>
     <section v-if="account" :inert="checking || !!checkError" :aria-busy="checking" class="identity-card" aria-label="账号核对结果">
+      <RouterLink v-if="removedOrganizer" class="button" :to="{ path: '/manage/teams',
+        query: { owner_account_id: account.account_id, owner_unavailable: 'true' } }">查看该账号待接管活动</RouterLink>
       <header class="section-heading"><h2>{{ account.display_name }}</h2><span class="state-chip">{{ account.status === 'active' ? '启用' : '停用' }}</span></header>
       <dl>
         <dt>{{ account.student_id ? '学号' : '登录账号' }}</dt><dd>{{ account.username }}</dd>

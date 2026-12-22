@@ -1,8 +1,9 @@
+import { localStamp } from '@hongyan/contracts/calendar';
 import { registrationLabels } from '@hongyan/contracts/activity';
 import type { ExportInput, SurveyAnswer } from '@hongyan/contracts/types';
 import { type Actor, studentId } from '../auth/session.guard.js';
 import type { ExportJob } from '../generated/prisma/client.js';
-import { managedScope, staff } from '../activities/read.js';
+import { managedScope } from '../activities/read.js';
 import { includeResponse, registrationView, rosterOrderBy, rosterWhere } from '../registrations/registration.js';
 import { studentWhere } from '../students/query.js';
 import type { Tx } from '../database.js';
@@ -13,6 +14,7 @@ import { receiptListQuery, receiptRowStatus } from '../notices/notice.js';
 import type { FileHandle } from 'node:fs/promises';
 import { writeExportRows } from './row-file.js';
 import type { ExportCell, ExportSheet } from '../workbook.js';
+import { staff } from '../auth/account-access.js';
 
 export const exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -27,22 +29,9 @@ const hourStatusLabels: Record<string, string> = {
   voided: '已撤销',
 };
 
-export type StoredScope = ExportInput & { student_id?: string };
+type StoredScope = ExportInput & { student_id?: string };
 
-const beijing = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-function dateTimeText(value: Date) {
-  const parts = Object.fromEntries(beijing.formatToParts(value).map((part) => [part.type, part.value]));
-  return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
-}
+const dateTimeText = (value: Date) => localStamp(value).slice(0, 16).replace('T', ' ');
 function compact<T extends Record<string, unknown>>(value: T) {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 }
@@ -181,7 +170,7 @@ export async function authorizeStoredScope(tx: Tx, actor: Actor, scope: StoredSc
   await authorizeHourLedger(tx, actor, { type: 'admin_student_hours', student_id: scope.student_id! });
 }
 
-export interface ExportContent {
+interface ExportContent {
   sheet: ExportSheet;
   fileName: string;
 }

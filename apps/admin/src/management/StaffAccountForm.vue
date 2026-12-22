@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { roleLabels as labels, roleOptions } from './accountLabels';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { ref } from 'vue';
@@ -49,10 +50,10 @@ async function submit() {
       <button type="button" @click="created = undefined">继续创建</button>
     </div>
     <form v-else-if="!review" @submit.prevent="check">
-      <label>新账号登录名<input v-model="username" required maxlength="64" autocomplete="off" /></label>
-      <label>姓名<input v-model="name" required maxlength="100" /></label>
+      <label>新账号登录名<input v-model="username" required :maxlength="maxLength.staff_account_input.username" autocomplete="off" /></label>
+      <label>姓名<input v-model="name" required :maxlength="maxLength.staff_account_input.display_name" /></label>
       <label>后台角色<UiSelect label="后台角色" v-model="role" :options="roleOptions.filter(r => ['reviewer','tech_admin'].includes(r.value))" /></label>
-      <label>创建原因<textarea v-model="reason" required maxlength="2000" rows="2" /></label>
+      <label>创建原因<textarea v-model="reason" required :maxlength="maxLength.staff_account_input.reason" rows="2" /></label>
       <button>核对创建信息</button>
     </form>
     <form v-else @submit.prevent="submit">

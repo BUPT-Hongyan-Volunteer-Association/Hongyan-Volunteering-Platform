@@ -1,14 +1,14 @@
+import { publicActivityStatuses, isPublicActivityStatus } from '@hongyan/contracts/activity';
+import { windowDays } from '@hongyan/contracts/fields';
+import { dayMs, parseCalendarDate } from '@hongyan/contracts/calendar';
 import type { Prisma } from '../generated/prisma/client.js';
-import { denied, invalid, isUuid } from '../http.js';
-import { parseCalendarDate } from './schedule.js';
+import { checkSearch, denied, invalid, isUuid } from '../http.js';
 
 type Query = Record<string, string>;
 export type ActivityWindow = { from: number; to: number };
-const statuses = ['draft', 'pending_review', 'published', 'cancelled', 'completed', 'archived'];
-export const publicActivityStatuses = ['published', 'cancelled', 'completed'];
+const statuses = ['draft', 'pending_review', ...publicActivityStatuses, 'archived'];
 const phases = ['not_open', 'open', 'closed', 'unavailable'];
 const reviewStatuses = ['draft', 'pending_review', 'approved', 'rejected', 'withdrawn', 'cancelled'];
-const day = 86_400_000;
 const dateTime = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 
 function windowBound(q: Query, field: 'from' | 'to') {
@@ -23,7 +23,7 @@ function dateRange(q: Query) {
   const from = windowBound(q, 'from');
   const to = windowBound(q, 'to');
   if (!(from < to)) invalid('to', '结束时刻必须晚于开始时刻');
-  if (to - from > 31 * day) invalid('to', '日期窗口最长 31 天');
+  if (to - from > windowDays * dayMs) invalid('to', '日期窗口最长 ' + windowDays + ' 天');
   return { from, to };
 }
 
@@ -31,9 +31,9 @@ export function parseActivityFilters(q: Query, management: boolean, requiredWind
 export function parseActivityFilters(q: Query, management: boolean, requiredWindow?: false): ActivityWindow | undefined;
 export function parseActivityFilters(q: Query, management: boolean, requiredWindow = false) {
   if (!management && (q.review_status !== undefined || q.owner_account_id !== undefined || q.revision_scope === 'working')) denied();
-  if (q.q !== undefined && (typeof q.q !== 'string' || q.q.length > 100)) invalid('q', '搜索词过长或格式无效');
+  checkSearch(q.q);
   if (q.campus !== undefined && typeof q.campus !== 'string') invalid('campus', '校区筛选值无效');
-  if (q.status !== undefined && !(management ? statuses : publicActivityStatuses).includes(q.status)) invalid('status', '活动状态筛选值无效');
+  if (q.status !== undefined && !(management ? statuses.includes(q.status) : isPublicActivityStatus(q.status))) invalid('status', '活动状态筛选值无效');
   if (q.registration_phase !== undefined && !phases.includes(q.registration_phase)) invalid('registration_phase', '报名阶段筛选值无效');
   if (q.review_status !== undefined && !reviewStatuses.includes(q.review_status)) invalid('review_status', '审核状态筛选值无效');
   if (q.revision_scope !== undefined && !['working', 'published'].includes(q.revision_scope)) invalid('revision_scope', '版本范围无效');

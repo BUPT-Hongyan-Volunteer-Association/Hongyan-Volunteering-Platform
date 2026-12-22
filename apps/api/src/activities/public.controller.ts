@@ -1,9 +1,10 @@
+import { optionalStudentId, publicActivityStatuses } from '@hongyan/contracts/activity';
 import { collectReads } from '../collect-reads.js';
-import { parseActivityFilters, publicActivityStatuses, publishedActivityFilter } from './filters.js';
+import { parseActivityFilters, publishedActivityFilter } from './filters.js';
 import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req } from '@nestjs/common';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import { envelope, invalid, invisible } from '../http.js';
-import { optionalStudentId, type SessionRequest } from '../auth/session.guard.js';
+import type { SessionRequest } from '../auth/session.guard.js';
 import { activityPage } from './list.js';
 import type { ActivityPublicationContent } from '@hongyan/contracts/types';
 import { questionnaireVersion, registrationInventory } from '../registrations/enrollment.js';
@@ -83,6 +84,6 @@ export class PublicController {
         questionnaire_version: questionnaireVersion(config.questions ?? []),
       };
       return { activity: { ...row, revisions: [revision], reviews: [] }, inventory, participants: own };
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 }

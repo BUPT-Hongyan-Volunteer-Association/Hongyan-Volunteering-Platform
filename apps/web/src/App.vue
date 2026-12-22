@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { router, studentNav, managedNav } from './router';
-import { computed, provide, shallowRef } from 'vue';
+import { discovery, schedule, notices, studentNav, publicNav, managed, managedNav } from './router';
+import { provide, shallowRef } from 'vue';
 import { formLeaveKey, type ConfirmFormLeave } from './formLeave';
 import { inboxCountsKey } from './notices/inbox';
 import { useRoute } from 'vue-router';
 import type { Profile } from '@hongyan/contracts';
-import { hasStudentAccess } from './identity';
+import { optionalStudentId } from '@hongyan/contracts/activity';
 import AccountGate from '@hongyan/ui/AccountGate.vue';
 import NoticeBadge from './notices/NoticeBadge.vue';
 import AccountIdentity from '@hongyan/ui/AccountIdentity.vue';
@@ -20,14 +20,15 @@ async function requestLogout(logout: () => void) {
 }
 const route = useRoute();
 const canManage = (profile: Profile) => profile.roles.includes('organizer');
-const isCurrent = (to: string) => route.meta.nav === to;
-const publicNav = studentNav.filter(item => !router.resolve(item.to).meta.personal);
-function studentDestination(to: string) {
-  if (to !== '/schedule' || route.path !== '/') return to;
-  const { q, campus, phase, status, ongoing, date, unit } = route.query;
-  return { path: to, query: { q, campus, phase, status, ongoing, date, unit: date ? unit || 'day' : undefined } };
+function navLink(name: string) {
+  const current = (route.meta.section ?? route.name) === name;
+  return { to: destination(name), class: { current }, 'aria-current': current ? 'page' as const : undefined };
 }
-const crumb = computed(() => route.meta.title);
+function destination(name: string) {
+  if (name !== schedule.name || route.name !== discovery.name) return { name };
+  const { q, campus, phase, status, ongoing, date, unit } = route.query;
+  return { name, query: { q, campus, phase, status, ongoing, date, unit: date ? unit || 'day' : undefined } };
+}
 </script>
 <template>
   <AccountGate v-slot="{ profile, busy, logout }">
@@ -35,7 +36,7 @@ const crumb = computed(() => route.meta.title);
       :key="profile.account_id"
       class="app-shell student-shell"
       :class="{
-        detailRoute: $route.path.startsWith('/activities/'),
+        detailRoute: !!$route.meta.detail,
         scheduleRoute: !!$route.meta.studentSchedule,
       }"
     >
@@ -43,25 +44,23 @@ const crumb = computed(() => route.meta.title);
         <BrandName :area="canManage(profile) ? '活动负责人' : '学生端'" />
         <nav class="rail-nav" aria-label="学生导航">
           <RouterLink
-            v-for="item in hasStudentAccess(profile) ? studentNav : publicNav"
-            :key="item.to"
-            :to="studentDestination(item.to)"
-            :aria-label="item.label"
-            :aria-describedby="item.to === '/notices' ? 'notice-attention-description' : undefined"
-            :class="{ current: isCurrent(item.to) }"
-            :aria-current="isCurrent(item.to) ? 'page' : undefined"
+            v-for="item in optionalStudentId(profile) ? studentNav : publicNav"
+            :key="item.name"
+            v-bind="navLink(item.name)"
+            :aria-label="item.meta.title"
+            :aria-describedby="item === notices ? 'notice-attention-description' : undefined"
           >
-            <UiIcon :name="item.icon" /><span>{{ item.label }}</span>
-            <NoticeBadge v-if="item.to === '/notices'" />
+            <UiIcon :name="item.meta.icon" /><span>{{ item.meta.title }}</span>
+            <NoticeBadge v-if="item === notices" />
           </RouterLink>
           <RouterLink
             v-if="canManage(profile)"
             class="mobile-management"
-            to="/managed"
+            :to="{ name: managed.name }"
             :class="{ current: $route.meta.organizer }"
             :aria-current="$route.meta.organizer ? 'page' : undefined"
           >
-            <UiIcon name="FolderOpened" /><span>管理</span>
+            <UiIcon :name="managed.meta.icon" /><span>管理</span>
           </RouterLink>
         </nav>
         <nav
@@ -72,12 +71,10 @@ const crumb = computed(() => route.meta.title);
           <h2 id="management-label">活动管理</h2>
           <RouterLink
             v-for="item in managedNav"
-            :key="item.to"
-            :to="item.to"
-            :class="{ current: isCurrent(item.to) }"
-            :aria-current="isCurrent(item.to) ? 'page' : undefined"
+            :key="item.name"
+            v-bind="navLink(item.name)"
           >
-            <UiIcon :name="item.icon" /><span>{{ item.label }}</span>
+            <UiIcon :name="item.meta.icon" /><span>{{ item.meta.title }}</span>
           </RouterLink>
         </nav>
       </aside>
@@ -85,22 +82,21 @@ const crumb = computed(() => route.meta.title);
         <header class="shell-top">
           <div class="crumbs">
             <span>{{ $route.meta.organizer && canManage(profile) ? '活动管理' : '学生端' }}</span
-            ><UiIcon name="ArrowRight" /><strong>{{ crumb }}</strong>
+            ><UiIcon name="ArrowRight" /><strong>{{ route.meta.title }}</strong>
           </div>
           <div class="mobile-brand"><BrandName /></div>
           <AccountIdentity :name="profile.display_name" :busy="busy" @logout="requestLogout(logout)" />
         </header>
         <main class="shell-content">
           <nav v-if="canManage(profile) && $route.meta.organizer" class="section-nav mobile-managed-nav" aria-label="管理页面">
-            <RouterLink v-for="item in managedNav" :key="item.to" :to="item.to"
-              :class="{ current: isCurrent(item.to) }" :aria-current="isCurrent(item.to) ? 'page' : undefined">
-              {{ item.label }}
+            <RouterLink v-for="item in managedNav" :key="item.name" v-bind="navLink(item.name)">
+              {{ item.meta.title }}
             </RouterLink>
           </nav>
           <p v-if="$route.meta.organizer && !canManage(profile)" role="alert">
             当前账号无活动管理权限
           </p>
-          <p v-else-if="$route.meta.personal && !hasStudentAccess(profile)" role="alert">
+          <p v-else-if="$route.meta.personal && !optionalStudentId(profile)" role="alert">
             当前账号无学生个人页面权限
           </p>
           <RouterView v-else v-slot="{ Component }"
@@ -110,7 +106,7 @@ const crumb = computed(() => route.meta.title);
                 $route.meta.profile
                   ? { profile }
                   : $route.meta.studentSchedule
-                    ? { showPersonalScope: hasStudentAccess(profile) }
+                    ? { showPersonalScope: !!optionalStudentId(profile) }
                     : {}
               "
           /></RouterView>

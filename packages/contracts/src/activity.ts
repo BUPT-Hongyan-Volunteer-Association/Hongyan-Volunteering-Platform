@@ -1,4 +1,14 @@
-import type { Activity, ActivityInput, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision } from './generated/types.gen.js';
+import { dayMs, localDate, localStamp, offset, startOfDay, weekdays } from '@hongyan/contracts/calendar';
+import { campusDirectory } from '@hongyan/contracts/fields';
+import type { Profile, Activity, ActivityInput, ItemInventory, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision, WeeklySlot } from './generated/types.gen.js';
+
+export function optionalStudentId(actor: Profile) {
+  return actor.roles.some(role => role === 'student' || role === 'organizer') ? actor.student?.id : undefined;
+}
+
+// 公开活动与历史档案的可见范围由业务规则确定。新增状态须明确选择是否公开。
+export const publicActivityStatuses = ['published', 'completed', 'cancelled'] satisfies Activity['status'][];
+export const isPublicActivityStatus = (value: unknown) => publicActivityStatuses.some(status => status === value);
 
 export function isUnpublishedDraft(activity: Pick<Activity, 'status' | 'published_revision'>) {
   return activity.published_revision == null && activity.status === 'draft';
@@ -17,6 +27,52 @@ export const registrationLabels: Record<Registration['status'], string> = {
 
 export function canChangeRegistration(status: string, decision: RegistrationDecision['decision']) {
   return ['submitted', 'waitlisted', 'rejected'].includes(status) && status !== decision;
+}
+
+// 多岗或多时段可由同一人报名，合计名额按报名项计算。
+export const capacityUnit = (activity?: Pick<ActivityInput, 'registration_mode'>) =>
+  activity?.registration_mode === 'batch' ? '人次' : '人';
+
+type Capacity = Pick<ItemInventory, 'capacity' | 'waitlist_capacity' | 'accepted_count' | 'waitlisted_count' | 'active_count'>;
+type Target = RegistrationDecision['decision'] | 'submitted';
+const emptySelection = { count: 0, accepted: 0, waitlisted: 0, active: 0 };
+
+/** 按报名项统计变更前的占位。待处理转录取或候补不再占一份有效报名。 */
+export function selectedByItem(rows: readonly { item_id?: string; status?: string }[]) {
+  const groups = new Map<string | undefined, typeof emptySelection>();
+  for (const row of rows) {
+    const group = groups.get(row.item_id) ?? { ...emptySelection };
+    group.count++;
+    if (row.status === 'accepted') group.accepted++;
+    if (row.status === 'waitlisted') group.waitlisted++;
+    if (activeRegistrationStatuses.some(status => status === row.status)) group.active++;
+    groups.set(row.item_id, group);
+  }
+  return groups;
+}
+
+export function registrationCapacity(pool: Capacity, selected = emptySelection) {
+  const accepted = pool.capacity - pool.accepted_count;
+  const waitlisted = pool.waitlist_capacity - pool.waitlisted_count;
+  const active = pool.capacity + pool.waitlist_capacity - pool.active_count;
+  function conflict(target: Target = 'submitted') {
+    if (target === 'rejected') return '';
+    if (accepted + selected.accepted < (target === 'accepted' ? selected.count : 0)) return '录取名额不足';
+    if (waitlisted + selected.waitlisted < (target === 'waitlisted' ? selected.count : 0)) return '候补名额不足';
+    if (active + selected.active < selected.count) return '报名已满';
+    return '';
+  }
+  return { accepted, waitlisted, active, conflict };
+}
+
+// 有明确时段的报名按服务先后展示。同一时刻及未设时段的项目沿用负责人的编排。
+export function registrationsBySchedule<T extends { item_id?: string }>(rows: T[], items?: RegistrationItem[]) {
+  if (rows.length < 2 || !items?.length) return rows;
+  const ordered = [...items].sort((a, b) =>
+    (a.starts_at ? Date.parse(a.starts_at) : Infinity) - (b.starts_at ? Date.parse(b.starts_at) : Infinity));
+  const rank = new Map(ordered.map((item, index) => [item.id, index]));
+  const order = (row: T) => rank.get(row.item_id ?? '') ?? items.length;
+  return [...rows].sort((a, b) => order(a) - order(b));
 }
 
 export function sameRegistrationItem(before: RegistrationItem, after: RegistrationItem) {
@@ -49,49 +105,41 @@ export function selectionRestriction(config: SelectionRules, items: readonly Reg
   return createSelectionCheck(config, items)();
 }
 
-export const campuses = ['沙河校区', '西土城校区', '沙河及西土城校区'];
-const campusAliases = new Map([
-  ['沙河', campuses[0]!], ['海淀', campuses[1]!], ['海淀校区', campuses[1]!],
-  ['西土城', campuses[1]!], ['两个校区', campuses[2]!],
-]);
-export function campusName(value?: string) {
-  return campusAliases.get(value ?? '') ?? value ?? '';
+type Campus = { aliases?: readonly string[]; includes?: readonly string[] };
+const campusRules: Record<string, Campus> = campusDirectory;
+export const campuses = Object.keys(campusRules);
+const campusAliases = new Map(Object.entries(campusRules).flatMap(([name, rule]) =>
+  (rule.aliases ?? []).map(alias => [alias, name] as const)));
+export function campusName(value = '') {
+  return campusAliases.get(value) ?? value;
 }
 export function campusValues(filter: string) {
   return [...new Set([filter, ...campuses, ...campusAliases.keys()])].filter(value => matchesCampus(value, filter));
 }
 export function matchesCampus(value: string | undefined, filter: string) {
-  const name = campusName(value),
-    selected = campusName(filter);
-  return (
-    name === selected ||
-    (name === campuses[2] && (selected === campuses[0] || selected === campuses[1]))
-  );
+  const name = campusName(value), selected = campusName(filter);
+  return name === selected || campusRules[name]?.includes?.includes(selected) === true;
 }
 
-export function parseCalendarDate(value: unknown): Date | null {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return null;
-  const date = new Date(value + 'T00:00:00Z');
-  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value + 'T') ? date : null;
+export function weeklySlotText(slot: WeeklySlot) {
+  return '每周' + weekdays[slot.weekday - 1] + ' ' + slot.start_time + '–' +
+    (slot.end_day_offset ? '次日 ' : '') + slot.end_time;
 }
 
-export const localDate = (value: string | number | Date) =>
-  new Date(new Date(value).getTime() + 8 * 3600000).toISOString().slice(0, 10);
-
-function registrationSlotText(start: string, end: string) {
-  const beijing = (value: string) => new Date(Date.parse(value) + 8 * 3600000).toISOString();
-  const first = beijing(start), last = beijing(end);
+export function serviceSlotText(start: string, end: string, shownDate?: string) {
+  const first = localStamp(start), last = localStamp(end);
   const date = first.slice(0, 10);
-  if (first.endsWith('T00:00:00.000Z') && Date.parse(end) - Date.parse(start) === 86400000)
-    return date + ' 全天';
-  const from = date + ' ' + first.slice(11, 16);
+  const prefix = date === shownDate ? '' : date + ' ';
+  if (first.endsWith('T00:00:00.000Z') && Date.parse(end) - Date.parse(start) === dayMs)
+    return prefix + '全天';
+  const from = prefix + first.slice(11, 16);
   return date === last.slice(0, 10)
     ? from + '–' + last.slice(11, 16)
     : from + ' 至 ' + last.slice(0, 16).replace('T', ' ');
 }
 
 export function registrationItemLabel(item: Pick<RegistrationItem, 'role' | 'starts_at' | 'ends_at'>) {
-  const slot = item.starts_at && item.ends_at && registrationSlotText(item.starts_at, item.ends_at);
+  const slot = item.starts_at && item.ends_at && serviceSlotText(item.starts_at, item.ends_at);
   return [item.role, slot].filter(Boolean).join(' · ');
 }
 
@@ -117,7 +165,7 @@ export function serviceDateText(schedule?: ActivitySchedule | ServiceDates) {
 export function serviceWindow(schedule?: ActivitySchedule | ServiceDates) {
   const { duration_start_date: first, duration_end_date: last } = serviceDates(schedule);
   if (!first || !last) return undefined;
-  return { start: Date.parse(first + 'T00:00:00+08:00'), end: Date.parse(last + 'T00:00:00+08:00') + 86400000 };
+  return { start: startOfDay(first), end: startOfDay(last) + dayMs };
 }
 
 /** 整项活动的办理边界，日期范围包括结束日全天。 */
@@ -126,8 +174,6 @@ export function activityBounds(schedule?: ActivitySchedule) {
     return { start: Date.parse(schedule.starts_at), end: Date.parse(schedule.ends_at) };
   return serviceWindow(schedule);
 }
-
-const day = 86_400_000;
 
 export function* occurrences(
   schedule: ActivitySchedule,
@@ -139,8 +185,8 @@ export function* occurrences(
       yield {
         field: 'schedule',
         slot: {
-          starts_at: start + 'T00:00:00+08:00',
-          ends_at: new Date(Date.parse(end + 'T00:00:00+08:00') + day).toISOString(),
+          starts_at: start + 'T00:00:00' + offset,
+          ends_at: new Date(startOfDay(end) + dayMs).toISOString(),
         },
       };
     return;
@@ -159,23 +205,23 @@ export function* occurrences(
   let lastDay = Date.parse(schedule.duration_end_date);
   if (weeklyWindow) {
     // 周规则允许次日结束，窗口首日需一并检查前一天开始的服务。
-    firstDay = Math.max(firstDay, Date.parse(localDate(weeklyWindow.from)) - day);
+    firstDay = Math.max(firstDay, Date.parse(localDate(weeklyWindow.from)) - dayMs);
     if (weeklyWindow.to !== undefined)
       lastDay = Math.min(lastDay, Date.parse(localDate(weeklyWindow.to - 1)));
   }
   const excluded = new Set(schedule.excluded_dates);
-  for (let t = firstDay; t <= lastDay; t += day) {
+  for (let t = firstDay; t <= lastDay; t += dayMs) {
     const date = new Date(t);
     const localDay = date.toISOString().slice(0, 10);
     if (excluded.has(localDay)) continue;
     for (const [i, rule] of schedule.weekly_slots.entries()) {
       if (rule.weekday !== (date.getUTCDay() || 7)) continue;
-      const endDay = new Date(t + rule.end_day_offset * day).toISOString().slice(0, 10);
+      const endDay = new Date(t + rule.end_day_offset * dayMs).toISOString().slice(0, 10);
       yield {
         field: 'schedule.weekly_slots.' + i,
         slot: {
-          starts_at: localDay + 'T' + rule.start_time + '+08:00',
-          ends_at: endDay + 'T' + rule.end_time + '+08:00',
+          starts_at: localDay + 'T' + rule.start_time + offset,
+          ends_at: endDay + 'T' + rule.end_time + offset,
         },
       };
     }
@@ -191,9 +237,9 @@ export function lastServiceEnd(schedule?: ActivitySchedule, boundsEnd?: number):
   let tail: { from: number; to: number } | undefined;
   if (schedule.schedule_type === 'weekly') {
     // 任一周规则在末尾连续被排除 N 次，向前 N+1 周就能找到最后一场。补场始终完整参与计算。
-    const to = Date.parse(schedule.duration_end_date + 'T00:00:00+08:00') + day;
+    const to = startOfDay(schedule.duration_end_date) + dayMs;
     const weeks = (schedule.excluded_dates?.length ?? 0) + 1;
-    tail = { from: to - weeks * 7 * day, to };
+    tail = { from: to - weeks * 7 * dayMs, to };
   }
   let last: number | undefined;
   for (const { slot } of occurrences(schedule, tail)) {

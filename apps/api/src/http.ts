@@ -1,3 +1,5 @@
+import { maxFileBytes, pageSize, searchLength } from '@hongyan/contracts/fields';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { HttpException, StreamableFile } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -21,6 +23,21 @@ export function invalid(field: string, message: string): never {
     { field, code: 'validation_error', message },
   ]);
 }
+
+export function checkSearch(q: unknown) {
+  if (q !== undefined && (typeof q !== 'string' || q.length > searchLength))
+    invalid('q', '搜索词最多 ' + searchLength + ' 个字符');
+}
+
+export function pagination(query: Record<string, string>) {
+  const page = Number(query.page ?? 1),
+    page_size = Number(query.page_size ?? pageSize.default);
+  if (!Number.isSafeInteger(page) || page < 1) invalid('page', '页码必须为正整数');
+  if (!Number.isInteger(page_size) || page_size < pageSize.minimum || page_size > pageSize.maximum)
+    invalid('page_size', '每页显示 ' + pageSize.minimum + ' 至 ' + pageSize.maximum + ' 条');
+  return { page, page_size, skip: (page - 1) * page_size };
+}
+
 export function envelope<T>(data: T) {
   return { data, request_id: randomUUID() };
 }
@@ -43,6 +60,11 @@ export function wrongState(): never {
 }
 
 // multipart 的原始文件名可能已解码，也可能仍以 Latin-1 表示 UTF-8 字节。
+// Multer 的 fileSize 包含上限本身。文件解析前仍由对应路由鉴权。
+export function fileUpload(limits: { fields: number; fieldSize?: number }) {
+  return FileInterceptor('file', { limits: { fileSize: maxFileBytes, files: 1, ...limits } });
+}
+
 export function uploadedFileName(originalName: string) {
   if (/[^\u0000-\u00ff]/.test(originalName)) return originalName;
   const decoded = Buffer.from(originalName, 'latin1').toString('utf8');

@@ -1,16 +1,14 @@
+import { maxLength, studentNumber } from '@hongyan/contracts/fields';
 import { hashPassword } from './password.js';
-import { guardPermanentAdminLoss, managedAccountScope, validRoleAt } from './account-access.js';
+import { guardPermanentAdminLoss, managedAccountScope, validLoginName, validRoleAt } from './account-access.js';
 import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import type { AccountStatusPatch, CredentialResetWritable, RoleReplacement, StaffAccountInput } from '@hongyan/contracts/types';
-import { checkVersion, BusinessError, denied, envelope, invalid, invisible } from '../http.js';
+import { checkSearch, checkVersion, BusinessError, denied, envelope, invalid, invisible, pagination } from '../http.js';
 import { Workflow } from '../workflow.js';
-import { type Tx, Database } from '../database.js';
+import { type Tx, Database, readSnapshot } from '../database.js';
 import { validate } from '../validation.js';
 import { audit } from '../audit.js';
 import { Prisma, Role } from '../generated/prisma/client.js';
-import { pagination } from '../activities/read.js';
-import { StaffGuard } from '../students/staff.guard.js';
-import type { Actor, SessionRequest } from './session.guard.js';
+import { type Actor, type SessionRequest, StaffGuard } from './session.guard.js';
 
 const fields = {
   id: true, username: true, password_hash: true, display_name: true, active: true, version: true, roles_version: true,
@@ -43,15 +41,15 @@ export class AdminAccountsController {
   async list(@Req() req: SessionRequest, @Query() query: Record<string, string>) {
     const { page, page_size, skip } = pagination(query);
     const { q, status, role, username } = query;
-    if (q !== undefined && (typeof q !== 'string' || q.length > 100)) invalid('q', '查询条件最多 100 字');
+    checkSearch(q);
     if (status !== undefined && !['active', 'inactive'].includes(status)) invalid('status', '账号状态无效');
     if (role !== undefined && (typeof role !== 'string' || !Object.hasOwn(Role, role))) invalid('role', '角色无效');
-    if (username !== undefined && (typeof username !== 'string' || !username || username.length > 64))
-      invalid('username', '请输入完整登录账号，最多 64 字');
+    if (username !== undefined && !validLoginName(username))
+      invalid('username', '请输入完整登录账号，最多 ' + maxLength.login_request.username + ' 字');
     const where: Prisma.AccountWhereInput = { AND: [
       managedAccountScope(req.actor),
       username ? { username } : {},
-      q && /^\d{10}$/.test(q) ? { student: { student_no: q } } : q ? {
+      q && studentNumber.test(q) ? { student: { student_no: q } } : q ? {
         OR: [{ username: { contains: q } }, { display_name: { contains: q } }],
       } : {},
       status ? { active: status === 'active' } : {},
@@ -60,14 +58,14 @@ export class AdminAccountsController {
     const [total, rows] = await this.db.$transaction([
       this.db.account.count({ where }),
       this.db.account.findMany({ where, select: fields, orderBy: { username: 'asc' }, skip, take: page_size }),
-    ], { isolationLevel: 'RepeatableRead' });
+    ], readSnapshot);
     return envelope({ items: rows.map(summary), total, page, page_size });
   }
 
   private async read(actor: Actor, id: string) {
     const [row] = await this.db.$transaction([
       this.db.account.findFirst({ where: { id, ...managedAccountScope(actor) }, select: fields }),
-    ], { isolationLevel: 'RepeatableRead' });
+    ], readSnapshot);
     if (!row) return actor.roles.includes('tech_admin') ? invisible() : denied();
     return row;
   }
@@ -87,7 +85,7 @@ export class AdminAccountsController {
       return target;
     };
     return this.workflow.runAccount(req, id, 'tech', checkAccess, async (tx, actor, row) => {
-      const input = validate<AccountStatusPatch>('account_status_patch', body);
+      const input = validate('account_status_patch', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写启停原因');
       checkVersion(row.version, input.expected_version);
@@ -115,7 +113,7 @@ export class AdminAccountsController {
       return target;
     };
     return this.workflow.runAccount(req, id, 'review', checkAccess, async (tx, actor, account) => {
-      const input = validate<CredentialResetWritable>('credential_reset', body);
+      const input = validate('credential_reset', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写核验后的重置原因');
       checkVersion(account.version, input.expected_version);
@@ -148,7 +146,7 @@ export class AdminAccountsController {
       const technical = actor.roles.includes('tech_admin');
       const row = await tx.account.findFirst({ where: { id, ...managedAccountScope(actor) }, select: fields });
       if (!row) return technical ? invisible() : denied();
-      const input = validate<RoleReplacement>('role_replacement', body);
+      const input = validate('role_replacement', body);
       const student = row.roles.find(g => g.role === 'student');
       const requestedStudent = input.roles.find(g => g.role === 'student');
       if (!technical && (!student || input.roles.some(g => g.role !== 'student' && g.role !== 'organizer'))) denied();
@@ -198,9 +196,9 @@ export class StaffAccountsController {
   @Post()
   create(@Req() req: SessionRequest, @Body() body: unknown) {
     return this.workflow.run(req, null, 'tech', async (tx, _row, actor) => {
-      const input = validate<StaffAccountInput>('staff_account_input', body);
+      const input = validate('staff_account_input', body);
       const username = input.username.trim(), display_name = input.display_name.trim(), reason = input.reason.trim();
-      if (!username) invalid('username', '请填写登录账号');
+      if (!validLoginName(username)) invalid('username', '请填写有效的单行登录账号');
       if (!display_name) invalid('display_name', '请填写姓名');
       if (!reason) invalid('reason', '请填写创建原因');
       let row: Row;

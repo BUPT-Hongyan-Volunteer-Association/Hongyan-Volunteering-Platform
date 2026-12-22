@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { beijingISO, beijingInput } from '@hongyan/contracts/calendar';
 import type { ScheduleSlot, WeeklySchedule } from '@hongyan/contracts';
-import { beijingInput, beijingISO } from '@hongyan/ui/activityDisplay';
 import { fieldValue } from '@hongyan/ui/activityFields';
 
 const props = defineProps<{ schedule: WeeklySchedule; disabled: boolean }>();

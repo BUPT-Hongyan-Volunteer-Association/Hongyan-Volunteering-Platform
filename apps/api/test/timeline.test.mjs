@@ -3,9 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { servicePeriods } from '../dist/activities/schedule.js';
-import { withFlowAccounts } from './flow-accounts-fixture.mjs';
+import { withFlowAccounts } from './api-client.mjs';
 import { atTime as at, threeSlotSchedule } from './timeline-fixture.mjs';
-import { browser } from './api-client.mjs';
 
 const day = 86_400_000;
 const iso = (value) => new Date(value).toISOString();
@@ -35,7 +34,7 @@ test('受限窗口包含上周跨夜服务，保留暂停日和补充安排的�
 });
 
 test('活动日程按范围、版本与窗口返回真实安排', { timeout: 180000 }, t =>
-  withFlowAccounts(t, async ({ db, base, student, owner, other: outsider, teacher, sample }) => {
+  withFlowAccounts(t, async ({ db, newSession, student, owner, other: outsider, teacher, sample }) => {
     const studentRow = await db.student.findUniqueOrThrow({ where: { student_no: '0000000001' } });
     const { content: template, created_by: ownerId } = sample.revisions[0];
     const now = Date.now();
@@ -372,8 +371,7 @@ test('活动日程按范围、版本与窗口返回真实安排', { timeout: 180
       await db.registration.create({
         data: { activity_id: clash.id, student_id: studentRow2.id, status: 'accepted' },
       });
-      const shared = browser(base);
-      await shared.signIn('0000000004', '000004', 't1' + randomUUID());
+      const shared = await newSession('helper');
       const mine = await timeline(shared, 'scope=mine&' + window);
       const item = mine.data.items.find((row) => row.activity_code === 'TL-0001');
       assert.equal(item.has_planned_overlap, true);
@@ -521,11 +519,11 @@ test('活动日程按范围、版本与窗口返回真实安排', { timeout: 180
         const result = await timeline(actor, 'scope=' + scope + '&' + query);
         assert.equal(result.data.total, total, scope);
       }
-      assert.equal((await student.request('/activities?scope=mine&' + query)).data.total, 1);
+      assert.equal((await student.read('/activities?scope=mine&' + query)).total, 1);
       const path = '/activities/' + archived.id;
       assert.equal((await student.request(path)).status, 404);
       assert.equal((await outsider.request(path + '?scope=mine')).status, 404);
-      const own = (await student.request(path + '?scope=mine')).data;
+      const own = await student.read(path + '?scope=mine');
       assert.equal(own.status, 'archived');
       assert.equal(own.revision_state, 'approved');
       assert.equal(own.has_pending_review, undefined);

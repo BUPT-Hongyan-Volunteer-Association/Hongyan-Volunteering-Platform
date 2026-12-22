@@ -4,14 +4,19 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./calendar": "./src/calendar.ts",
     "./activity": "./src/activity.ts",
-    "./types": "./src/generated/types.gen.ts"
+    "./types": "./src/generated/types.gen.ts",
+    "./hourTemplate": "./src/generated/hourTemplate.gen.ts",
+    "./studentTemplate": "./src/generated/studentTemplate.gen.ts",
+    "./fields": "./src/generated/fields.gen.ts",
+    "./validation": "./src/generated/validation.gen.ts"
   },
   "scripts": {
-    "generate": "openapi-ts -i openapi_v1.2.5.yaml -o src/generated",
-    "typecheck": "tsc -p tsconfig.json"
+    "generate": "node generate.mjs"
   },
   "devDependencies": {
-    "@hey-api/openapi-ts": "0.99.0"
+    "@hey-api/openapi-ts": "0.99.0",
+    "yaml": "2.9.1"
   }
 }

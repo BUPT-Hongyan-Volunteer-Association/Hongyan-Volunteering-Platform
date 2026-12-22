@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { ApiError, cancelActivity, completeActivity, createCommand, type ManagedActivityDetail } from '@hongyan/contracts';
 import { lastServiceEnd } from '@hongyan/contracts/activity';
 import ConfirmAction from './ConfirmAction.vue';
-import { localDateTime, statusLabels } from './activityDisplay';
+import { statusLabels } from './activityDisplay';
 import { message, noAccess } from './usePageRead';
 
 const props = defineProps<{ detail: ManagedActivityDetail; paused?: boolean }>();
@@ -89,7 +91,7 @@ async function submit() {
       :busy="busy" :disabled="paused || (action === 'cancel' && !reason.trim())"
       :discard-changes="action === 'cancel' && !!reason.trim()" :error="failure" @confirm="submit">
       <p>{{ activity.activity_code }} · 活动版本 {{ reviewedVersion }}</p>
-      <label v-if="action === 'cancel'" class="cancel-reason">取消原因<textarea v-model="reason" rows="3" required maxlength="2000" :disabled="busy" /></label>
+      <label v-if="action === 'cancel'" class="cancel-reason">取消原因<textarea v-model="reason" rows="3" required :maxlength="maxLength.reason_action.reason" :disabled="busy" /></label>
     </ConfirmAction>
   </section>
 </template>

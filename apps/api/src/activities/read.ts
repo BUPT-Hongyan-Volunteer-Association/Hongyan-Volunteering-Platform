@@ -2,14 +2,10 @@ import { activityBounds, lastServiceEnd } from '@hongyan/contracts/activity';
 import type { Activity as View, ActivityInput } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Actor } from '../auth/session.guard.js';
-import { validRoleAt } from '../auth/account-access.js';
+import { staff } from '../auth/account-access.js';
 import { denied, invalid, invisible } from '../http.js';
 import type { Tx } from '../database.js';
 
-export const staff = (a: Actor) => a.roles.includes('reviewer') || a.roles.includes('tech_admin');
-export const eligibleOrganizer = (now: Date): Prisma.AccountWhereInput => ({
-  active: true, password_hash: { not: null }, roles: { some: { role: 'organizer', ...validRoleAt(now) } },
-});
 export function teamManagerScope(actor: Actor): Prisma.ActivityWhereInput {
   if (staff(actor)) return { deleted_at: null };
   if (!actor.roles.includes('organizer')) denied();
@@ -147,14 +143,4 @@ export function project(
     }
   }
   return item;
-}
-
-type Query = Record<string, string>;
-export function pagination(query: Query) {
-  const page = Number(query.page ?? 1),
-    page_size = Number(query.page_size ?? 20);
-  if (!Number.isSafeInteger(page) || page < 1) invalid('page', '页码必须为正整数');
-  if (!Number.isInteger(page_size) || page_size < 1 || page_size > 100)
-    invalid('page_size', '每页显示 1 至 100 条');
-  return { page, page_size, skip: (page - 1) * page_size };
 }

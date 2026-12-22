@@ -1,8 +1,8 @@
 import { Controller, Get, Header, Req } from '@nestjs/common';
-import { staff } from './activities/read.js';
 import type { SessionRequest } from './auth/session.guard.js';
-import { Database } from './database.js';
+import { Database, readSnapshot } from './database.js';
 import { denied, envelope } from './http.js';
+import { staff } from './auth/account-access.js';
 
 @Controller('admin/task-overview')
 export class TaskOverviewController {
@@ -24,6 +24,6 @@ export class TaskOverviewController {
         FROM activity_review r JOIN activity_revision s USING (activity_id,revision)
         WHERE r.status='pending' ORDER BY r.created_at DESC,r.id LIMIT 3`;
       return envelope({ ...counts, items });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 }

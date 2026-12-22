@@ -1,3 +1,4 @@
+import { localDate } from '@hongyan/contracts/calendar';
 import { randomUUID } from 'node:crypto';
 import type { HourBatch, HourBatchReviewDecision, HourBatchSubmit, HourMisconductReview, HourRow, HourWarning, ReasonAction } from '@hongyan/contracts/types';
 import { checkVersion, wrongState, BusinessError, denied, invalid, invisible } from '../http.js';
@@ -11,7 +12,7 @@ import { batchView, digest, emptySummary, type SourceInfo } from './batch-data.j
 import { withEvidenceFiles } from './evidence.js';
 import { approvedCoverage, dateText, factKey, indexHistory, lockLedger, projectWarnings, readFactReviews,
   readHistory, recordKey, tenths, versionConflict, type LedgerKey } from './ledger-data.js';
-import { beijingDay, hours, normalizeFact, validScheduleRevision } from './values.js';
+import { hours, normalizeFact, validScheduleRevision } from './values.js';
 import { acceptWarnings, warningSnapshot } from './warnings.js';
 import { enqueueHourNotices } from './events.js';
 
@@ -55,7 +56,7 @@ async function checkedRows(tx: Tx, batch: HourImportBatch, now: Date, reauthoriz
     where: { activity_id: batch.activity_id, revision: { in: revisions } },
     select: { revision: true, revision_state: true, content: true },
   }));
-  const today = beijingDay(now);
+  const today = localDate(now);
   const entries = rows.map((row) => {
     const record = existing.get(recordKey(row));
     const duration = coverage(row.bound_schedule_revision, row.service_date);

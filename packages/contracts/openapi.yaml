@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: 志愿服务平台接口契约
-  version: 1.2.5
-  description: 鸿雁志愿服务平台现行接口契约。沿用/api/v1，本次校订后按本文件重新生成客户端。确认学生初始密码为学号后六位，首次登录强制改密。学号和班级均为十位数字，建档不含在校状态。时长以录入单为准，整数部分最多三位、最多一位小数。本轮聚焦平台搭建与功能实现，暂不考虑部署维护。业务字段、枚举及错误码使用snake_case，自动限制固定off。
-    沿用：时长模板末列是否有违纪情况，时长与违规核实合并审批。规则未确定时正常审核时长，处罚固定未启用。按表头识别七列与兼容六列，不仅依赖文件名或版本号。
-  x-document-revision: 2026-12-02-r12
+  version: 1.3.0
+  description: 鸿雁志愿服务平台现行接口契约。沿用/api/v1，本次校订后按本文件重新生成客户端。确认学生初始密码为学号后六位，首次登录强制改密。学号和班级均为十位数字，建档不含在校状态。时长以录入单为准，整数部分最多三位、最多一位小数。本人参与记录按活动归组。时长差异仅供负责人核对。活动列表和通知支持按需读取。业务字段、枚举及错误码使用snake_case，自动限制固定off。
+    时长模板末列为“是否有违纪情况”，时长与违规核实合并审批。规则未确定时正常审核时长，处罚固定未启用。按表头识别七列与兼容六列，不仅依赖文件名或版本号。
+  x-document-revision: 2026-12-22-r14
 servers:
 - url: /api/v1
   description: 同源相对路径，不指向已部署服务
@@ -280,12 +280,7 @@ paths:
       - reviewer
       - tech_admin
       parameters:
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 100
+      - $ref: '#/components/parameters/search'
       - name: campus
         in: query
         required: false
@@ -420,12 +415,13 @@ paths:
       - reviewer
       - tech_admin
       parameters:
-      - name: q
+      - name: projection
         in: query
-        required: false
         schema:
           type: string
-          maxLength: 100
+          enum: [summary, compact]
+        description: 省略时返回完整管理列表。summary 保留活动标识、标题、版本、状态、报名阶段、负责人、校区、地点、服务安排及报名窗口。compact 供活动选择和团队列表使用，进一步省略校区、地点、服务安排和报名窗口。两种摘要均不返回问卷、报名项、联系方式或入群信息，权限、筛选与分页规则不变。
+      - $ref: '#/components/parameters/search'
       - name: campus
         in: query
         required: false
@@ -538,6 +534,7 @@ paths:
           $ref: '#/components/responses/ActivityPageResponse'
     post:
       operationId: create_activity
+      x-json-limit: &activityJsonLimit 7mb
       summary: 创建活动草稿
       description: 创建者自动成为唯一owner。有标题即可暂存，送审时校验完整内容。生成不复用的activity_code，容量为平台总录取名额。
       tags:
@@ -578,6 +575,7 @@ paths:
     get:
       operationId: get_activity_group_image
       summary: 读取有权查看的版本使用的入群二维码
+      tags: [活动]
       x-requirement: FR01
       x-acceptance: [AC02, AC03, AC04]
       parameters:
@@ -620,6 +618,7 @@ paths:
         '422': {$ref: '#/components/responses/ValidationError'}
     patch:
       operationId: update_activity_draft
+      x-json-limit: *activityJsonLimit
       summary: 修改活动草稿版本
       description: 仅draft、pending_review或published的活动可维护草稿。主负责人、协作者及后台按授权操作。待审版本不可静默编辑，须先撤回。已发布内容保持展示，改动产生新工作版本。仅传 expected_version 时返回当前版本，版本号不变。cancelled、completed、archived拒绝日程或招募修改。已发生服务与时长保留原历史安排依据。
       tags:
@@ -670,7 +669,7 @@ paths:
       description: 有效活动成员或后台读取。公开版本和最新工作版本分开返回，未发布活动不返回published_snapshot。current_review关联确切审核快照。 点击列表或时间条后重新请求详情，不把列表摘要作为完整详情。提供is_ongoing和state_evaluated_at。
         管理详情activity与working_snapshot使用同一工作版本，依次选待审版本、可编辑草稿、获批版本，均不存在时回退最近终态快照且仅供查看。published_snapshot单独返回已获批版本，无获批版本时省略。has_pending_review独立于用户选中的展示快照，true时current_review_id必须等于current_review.id。前端按已选版本展示相应快照，已失效的版本选择提示刷新。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -1213,7 +1212,7 @@ paths:
       - name: username
         in: query
         required: true
-        schema: {type: string, minLength: 1, maxLength: 64}
+        schema: {type: string, minLength: 1, maxLength: &loginLength 64}
       responses:
         '200':
           description: 符合条件的负责人
@@ -1289,7 +1288,7 @@ paths:
       summary: 查询活动日程时间轴
       description: 按活动分页，page_size默认20最大100，total为活动数。按角色和统一筛选选活动，每项返回所选版本完整的北京时间服务起止日期，含首尾两日。from/to必填，窗口最多31日且from <
         to。按activity_code、activity_id稳定排序。public默认published，可显式查看曾公开的completed/cancelled。mine为本人已录取（含退出待处理）且有获批版本的活动，包含历史档案中本人的旧录取。public/mine仅获批版本，不返回管理字段。managed为有效角色且当前成员，all为授权后台，默认不按生命周期或审核状态过滤。managed/all默认working，依次选待审版本、可编辑草稿、获批版本，均不存在时回退最近终态快照且仅供查看。published只选获批版本，没有获批版本则不返回该活动。所有内容字段与服务起止日期取所选版本，revision_state和schedule_revision明确所选版本。review_status按当前工作版本筛选，has_pending_review及current_review_id独立于展示版本。is_ongoing始终按完整获批安排计算，取消活动不计计划重叠。列表与日程共用权限、筛选、窗口及排序语义，禁止前端仅筛当前页。color_index为活动ID标准小写UUID字符串的UTF-8字节FNV-1a
-        32位无符号散列模6。甘特图每项绘制一条服务日期，按可见窗口裁剪。无人员名单或异常。 managed在兼任后台时仍限本人有效管理的活动，与管理列表的显式scope相同。每页返回统一的state_evaluated_at，空页也返回此值。
+        32位无符号散列对日程色表长度取模。甘特图每项绘制一条服务日期，按可见窗口裁剪。无人员名单或异常。 managed在兼任后台时仍限本人有效管理的活动，与管理列表的显式scope相同。每页返回统一的state_evaluated_at，空页也返回此值。
       tags:
       - 日程
       x-requirement: FR07
@@ -1336,12 +1335,7 @@ paths:
           enum:
           - published
           - working
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 100
+      - $ref: '#/components/parameters/search'
       - name: campus
         in: query
         required: false
@@ -1560,6 +1554,48 @@ paths:
             schema:
               $ref: '#/components/schemas/registration_input'
             example: {}
+  /me/participations:
+    get:
+      operationId: list_my_participations
+      summary: 按活动查询我的参与
+      description: 以本人报名、正式台账（含历史）、活动记录和反馈关联的活动为范围，每个活动只计一次。按活动编号、ID 升序分页。报名状态命中任一项即保留该活动的全部本人报名摘要。归档活动仅已录取者可见服务安排。
+      tags: [报名]
+      x-requirement: FR02
+      x-acceptance: [AC04]
+      x-roles: [student, organizer]
+      parameters:
+      - name: status
+        in: query
+        description: unregistered 限无本人报名的活动。
+        schema: {type: string, enum: [submitted, waitlisted, accepted, rejected, withdrawn, exited, unregistered]}
+      - $ref: '#/components/parameters/search'
+      - name: activity_id
+        in: query
+        schema: {type: string, format: uuid}
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/page_size'
+      responses:
+        '200':
+          description: 本人参与的活动及各报名项摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id]
+                additionalProperties: false
+                properties:
+                  data: {$ref: '#/components/schemas/participation_page'}
+                  request_id: {type: string, format: uuid}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /me/registrations:
     get:
       operationId: list_my_registrations
@@ -1684,6 +1720,7 @@ paths:
         schema: {type: string, format: uuid}
       - name: student_ids
         in: query
+        x-max-items: 100
         description: 以逗号分隔的最多 100 个学生 UUID，将名单所选对象与本活动现有参与范围取交集。
         schema: {type: string, maxLength: 3699}
       - name: purpose
@@ -1765,6 +1802,7 @@ paths:
         schema: {type: string, format: uuid}
       - name: answer_filters
         in: query
+        x-max-items: 100
         description: JSON 条件数组。每项传 question_id 和 option_id 或 answer_text，可附 questionnaire_version。所有条件须由同一份当前或历史答卷满足。
         schema: {type: string, maxLength: 32000}
       - $ref: '#/components/parameters/workspace_scope'
@@ -2245,16 +2283,17 @@ paths:
       - student
       - organizer
       parameters:
-      - name: q
-        in: query
-        description: 在本人通知的标题和正文中搜索。
-        schema:
-          type: string
-          maxLength: 100
+      - $ref: '#/components/parameters/search'
       - name: unread_only
         in: query
         schema:
           type: boolean
+      - name: counts_only
+        in: query
+        description: 仅统计同一筛选范围的 total，items 为空数组，省略活动标题。可与 with_counts 组合读取分类计数。
+        schema:
+          type: boolean
+          default: false
       - name: with_counts
         in: query
         description: 返回同一搜索和活动范围的全部、未读和待确认数量。
@@ -2415,6 +2454,12 @@ paths:
           - acknowledged
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
+      - name: counts_only
+        in: query
+        description: 仅统计同一筛选范围的 total，items 为空数组，不返回人员明细。
+        schema:
+          type: boolean
+          default: false
       - name: follow_up_only
         in: query
         required: false
@@ -2539,7 +2584,7 @@ paths:
       summary: 查询活动导入批次历史
       description: 当前有效成员或后台查询全部相关批次，支持刷新、换设备及负责人交接，包含失败及驳回批次。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC07
@@ -2736,6 +2781,50 @@ paths:
                       misconduct_review_required_count: 1
                       review_only_count: 0
                     request_id: 00000000-0000-4000-8000-000000000912
+  /organizer/activities/{id}/hour-imports/{batch_id}/reconciliation:
+    get:
+      operationId: get_hour_reconciliation
+      summary: 负责人按北京时间服务日核对时长导入名单
+      description: 仅本活动当前负责人可读。按学生合并与获批服务时段相交的录取记录，日期可不在工作簿内。统计覆盖当日全部名单，明细按所选状态分页。依据不足单列，不认定缺席或改变审批。
+      tags: [时长]
+      x-requirement: FR04
+      x-acceptance: [AC06]
+      x-roles: [organizer]
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: batch_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: service_date, in: query, required: true, schema: {type: string, format: date}}
+      - name: status
+        in: query
+        schema: {$ref: '#/components/schemas/hour_reconciliation_status'}
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/page_size'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: 当日核对结果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, request_id]
+                properties:
+                  data: {$ref: '#/components/schemas/hour_reconciliation'}
+                  request_id: {type: string, format: uuid}
   /hour-imports/{id}/rows:
     get:
       operationId: get_hour_batch_rows
@@ -3079,6 +3168,7 @@ paths:
   /admin/hour-imports/{id}/decision:
     post:
       operationId: review_hour_batch
+      x-json-limit: 64mb
       summary: 批准或驳回时长批次
       description: 仅pending_review且审核人不是提交者。同一审核页展示时长、违纪标记、备注、已有核实结果。批准时misconduct_reviews恰好覆盖misconduct_requires_review=true的所有行，每项确认属实或不成立且填写意见，缺项、重复、额外项、空意见返回422
         validation_error。驳回整批不改变时长或异常记录。事务内按固定顺序锁定学生日期、时长业务键和违纪元信息，检查授权、获批安排、时长版本、misconduct_version及可选关联异常版本。new新增，correction替代，void撤销，review_only仅保存违纪元信息，原时长ID和累计不变。任何冲突整批回滚并返回409
@@ -3564,11 +3654,7 @@ paths:
       - reviewer
       - tech_admin
       parameters:
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
+      - $ref: '#/components/parameters/search'
       - name: grade
         in: query
         required: false
@@ -4360,9 +4446,7 @@ paths:
         in: query
         description: 精确复核本人可反馈的指定活动。此时未传 status 表示查全部可反馈状态。
         schema: {type: string, format: uuid}
-      - name: q
-        in: query
-        schema: {type: string, maxLength: 100}
+      - $ref: '#/components/parameters/search'
       - name: status
         in: query
         schema: {type: string, enum: [published, completed, cancelled, archived], default: published}
@@ -4479,6 +4563,10 @@ paths:
       - student
       - organizer
       parameters:
+      - name: activity_id
+        in: query
+        description: 仅查询本人在该活动下的反馈，可与反馈编号组合定位。
+        schema: {type: string, format: uuid}
       - $ref: '#/components/parameters/appeal_id'
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
@@ -5321,7 +5409,7 @@ paths:
       summary: 查询活动版本历史
       description: 按版本号倒序，包含各审核终态，不授予普通学生访问权。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -5372,7 +5460,7 @@ paths:
       summary: 读取指定活动版本快照
       description: 按活动与revision精确读取不可变快照。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -5429,7 +5517,7 @@ paths:
       summary: 读取待审快照及与公开版本的差异
       description: 审核页以snapshot.content为唯一审核对象，展示previous_published_snapshot与changes，禁止用公开详情代替待审内容。 进入审核页时重新获取详情。is_current_pending 在同一快照中判断该版本是否仍待审，符合权限的非提交人可办理决定。审核已经处理、撤回或活动取消结束时更新页面状态，不沿用侧栏旧数据提交。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -5466,7 +5554,7 @@ paths:
       summary: 撤回未处理活动审核
       description: 仅pending，当前活动成员或后台操作。与审批竞争时仅一个版本条件更新成功。撤回后可复制内容为新草稿再提交，公开版本保持原值。
       tags:
-      - FR01
+      - 活动
       x-requirement: FR01
       x-acceptance:
       - AC03
@@ -5510,7 +5598,7 @@ paths:
       description: 同一活动1—100个不重复报名ID。事务内核验全部成员授权、学生状态、报名版本及可转换状态，录取检查新增人数和当前余量。活动须published，须在已批准的活动总结束前办理。任一失败整批回滚，409 details逐行返回resource_id（报名ID）及失败码，不返回部分成功。通知事件与状态同事务写入，按幂等键重试不重复决定。
         首次报名截止只关闭学生主动报名。结果通知投递前复核报名版本；已失效的待投递结果跳过，已送达的旧结果及回执可在历史中查看。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5590,7 +5678,7 @@ paths:
       summary: 撤回尚未处理的退出申请
       description: 仅本人pending申请，撤回不改变accepted报名或名额，与负责人审批按版本竞争。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5635,7 +5723,7 @@ paths:
       summary: 退出后申请恢复报名
       description: 仅本人exited、学生启用且活动published，原报名窗口截止不阻止此恢复申请。同一条报名记录（分批时为同一报名项）最多成功提交一次恢复申请，已有历史申请同样计入。提交后即用尽次数，撤回、驳回或再次退出都不重置。幂等重试返回原申请，另行重复提交返回409 invalid_state。待处理期间不占名额。分批按原报名项的服务结束核验，整批按日期发布可办理至北京时间结束日当天，整批精确安排须有未开始的获批时段。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5688,7 +5776,7 @@ paths:
       operationId: list_my_restoration_requests
       summary: 查询本人恢复申请
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5728,7 +5816,7 @@ paths:
       summary: 撤回待处理恢复申请
       description: 仅本人pending，原报名保持exited。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5770,7 +5858,7 @@ paths:
       operationId: list_activity_restoration_requests
       summary: 查询活动恢复申请
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5823,7 +5911,7 @@ paths:
       description: 仅pending。批准时锁定活动与原报名，复核有效授权、学生启用、exited状态、有效安排和余量。同一事务将原registration_id改回accepted、增加名额占用、写历史及通知事件。名额或版本冲突整笔失败，申请保持pending。拒绝保留exited并说明原因，取消或结束自动cancelled。
         首次报名截止只关闭学生主动报名。分批按原报名项的服务结束核验，整批按日期发布可办理至北京时间结束日当天，整批精确安排须有未开始的获批时段。
       tags:
-      - FR02
+      - 报名
       x-requirement: FR02
       x-acceptance:
       - AC04
@@ -5867,7 +5955,7 @@ paths:
       summary: 重试系统失败的导入校验
       description: 仅failed且仍有当前活动权限，复用不可变源文件重启异步校验。invalid需修正后新建批次，pending_review不得重试或修改。相同幂等键只排队一次。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC07
@@ -5910,7 +5998,7 @@ paths:
       summary: 下载全部导入行错误
       description: 读取校验阶段生成的受控xlsx行错误报告资源，包含全部错误行号、字段和原因，非入账模板。仅当前活动成员或后台可访问，file_id经/files/{id}/download再次授权。尚未产生错误报告返回404，不含额外人员资料。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC06
@@ -5957,11 +6045,12 @@ paths:
   /organizer/hour-correction-groups:
     post:
       operationId: create_hour_correction_group
+      x-json-limit: 4mb
       summary: 提交业务键错账修复组
       description: 一次1—100对旧记录与目标数据，直接进入pending_review并冻结快照。负责人必须同时有所有源及目标活动管理权，不具备时由后台接手。源记录须current且版本匹配，每个源只能有一个待审修复组。目标姓名学号一致，日期属于目标获批历史版本且非未来，时长为正数、整数部分最多三位且最多一位小数，以录入单为准，同组目标键唯一。目标键曾被使用则409
         target_key_conflict，不自动合并或恢复，留给独立更正处理。源目标键必须不同。提交不改累计。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6024,7 +6113,7 @@ paths:
       summary: 查询与活动相关的错账修复组
       description: 组中所有源和目标活动均仍有管理权才返回完整组，范围不全则不泄露其他活动或人员，由后台查询处理。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC07
@@ -6062,7 +6151,7 @@ paths:
       summary: 读取修复组快照和处理结果
       description: 当前具有全部源目标活动权限的负责人或后台。学生通过本人申诉与时长结果查询，不读取含其他学生的修复组。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6097,7 +6186,7 @@ paths:
       summary: 撤回待审修复组
       description: 仅pending_review且为提交者或后台，并仍有组内全部活动权限。与审批竞争时按expected_version决定，撤回不改累计。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6139,7 +6228,7 @@ paths:
       operationId: list_hour_correction_groups
       summary: 查询错账修复审核队列
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6182,7 +6271,7 @@ paths:
         投影当日累计先扣除全组源有效值，再加全组目标值，跨学生、活动或日期分别核算。 目标记录写correction_group_id，源记录另写voided_by_group_id并保留原创建来源。 批准前在事务中重算警告。警告新增、消失、数值已变或当前有警告却缺少匹配摘要时，返回409
         warning_review_required，context含最新warnings与warning_snapshot_hash。审核人复看后用新幂等键与新摘要重试。警告仍存在但仅缺非空白接受依据时返回422 validation_error。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC07
@@ -6240,7 +6329,7 @@ paths:
       summary: 查询本活动时长更正和漏记反馈
       description: 只返回hours、missing_hours且当前活动有关的申请。负责人核实后通过时长批次或修复组提交处理，结案由后台完成。本接口不返回学生在其他活动的记录或异常申诉。
       tags:
-      - FR04
+      - 时长
       x-requirement: FR04
       x-acceptance:
       - AC08
@@ -6288,7 +6377,7 @@ paths:
       summary: 读取当前有效集合信息
       description: 当前活动管理者或授权后台读取本活动最新的集合源通知。尚无集合源时返回 404 notice_not_found。活动取消或结束后保留最后一版，集合回执停止催办。
       tags:
-      - FR03
+      - 通知
       x-requirement: FR03
       x-acceptance:
       - AC05
@@ -6322,7 +6411,7 @@ paths:
       operationId: list_notification_events
       summary: 查询通知失败及重试队列
       tags:
-      - FR03
+      - 通知
       x-requirement: FR03
       x-acceptance:
       - AC05
@@ -6387,7 +6476,7 @@ paths:
       summary: 重试失败通知事件
       description: 仅failed，复用原事件ID重新排队，业务状态不重做。再次确认当前对象及有效信息版本，已被替代的事件标superseded而不发送。以原事件与接收人唯一键防重复。自动重试5次，间隔1、2、5、15、30分钟，之后failed并在后台显示。
       tags:
-      - FR03
+      - 通知
       x-requirement: FR03
       x-acceptance:
       - AC05
@@ -6444,7 +6533,7 @@ paths:
       summary: 检索学生与独立后台账号
       description: tech_admin可检索全部账号。reviewer仅返回学生档案关联且无reviewer/tech_admin角色的账号，以办理负责人授权和重置。不返回密码、凭证或会话。
       tags:
-      - FR06
+      - 账号
       x-requirement: FR06
       x-acceptance:
       - AC02
@@ -6452,19 +6541,14 @@ paths:
       parameters:
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 100
+      - $ref: '#/components/parameters/search'
       - name: username
         in: query
         description: 完整登录账号精确匹配，保留学号前导零。查询范围仍按办理人角色限定。
         schema:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: *loginLength
       - name: role
         in: query
         required: false
@@ -6520,7 +6604,7 @@ paths:
       summary: 读取授权范围内的账号摘要
       description: 范围与/admin/accounts一致，其他账号对reviewer返回forbidden。
       tags:
-      - FR06
+      - 账号
       x-requirement: FR06
       x-acceptance:
       - AC02
@@ -6554,7 +6638,7 @@ paths:
       summary: 启停独立后台账号
       description: 仅tech_admin。停用撤销会话，不删除历史。学生账号仍由学生资料接口统一启停。任何操作后必须至少保留一个启用、凭证有效且tech_admin角色无到期日的技术管理员。
       tags:
-      - FR06
+      - 账号
       x-requirement: FR06
       x-acceptance:
       - AC02
@@ -6598,7 +6682,7 @@ paths:
       summary: 设置向本人展示的处理后证据
       description: 仅后台审核者。原始证据不覆盖，先上传已遮蔽第三方信息的redacted_evidence，再关联至同一incident。允许空数组并说明不展示附件的原因。所有变更审计，学生下载只能访问获准的处理后附件。
       tags:
-      - FR05
+      - 名单
       x-requirement: FR05
       x-acceptance:
       - AC09
@@ -7267,6 +7351,9 @@ components:
     csrf_token:
       type: object
       properties:
+        test_environment:
+          type: boolean
+          description: 独立试用环境返回 true。前台与后台显示测试标识，不参与授权。
         csrf_token:
           type: string
         expires_at:
@@ -7283,7 +7370,7 @@ components:
           type: string
           description: 学生为十位数字学号，按文本传输并保留前导零，后台人员为独立账号。
           minLength: 1
-          maxLength: 64
+          maxLength: *loginLength
         password:
           type: string
           format: password
@@ -9093,7 +9180,7 @@ components:
         username:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: *loginLength
         display_name:
           type: string
           minLength: 1
@@ -10057,6 +10144,51 @@ components:
       - page
       - page_size
       - total
+    participation:
+      type: object
+      required: [activity_id, activity_code, activity_title, activity_status, registrations, total_hours, incident_count, appeal_count, pending_notice_count, recent_notices]
+      additionalProperties: false
+      properties:
+        activity_id: {type: string, format: uuid}
+        activity_code: {type: string}
+        activity_title: {type: string}
+        activity_status: *id006
+        activity_scope: {type: string, enum: [public, mine], description: 无权打开活动详情时省略。}
+        schedule: {$ref: '#/components/schemas/activity_schedule'}
+        campus: {type: string}
+        location: {type: string}
+        registrations:
+          type: array
+          items: {$ref: '#/components/schemas/registration'}
+        total_hours: {type: string, description: 仅合计本人本活动已批准的有效时长，单位为小时。}
+        pending_notice_count: {type: integer, minimum: 0, description: 本人仍有确认资格的待确认通知总数，含已读未确认。}
+        recent_notices:
+          type: array
+          description: 本人收到的最近三条通知摘要，不含正文。
+          maxItems: 3
+          items:
+            type: object
+            required: [id, title, published_at, read, acknowledged]
+            additionalProperties: false
+            properties:
+              id: {type: string, format: uuid}
+              title: {type: string}
+              published_at: {type: string, format: date-time}
+              read: {type: boolean}
+              acknowledged: {type: boolean}
+        incident_count: {type: integer, minimum: 0}
+        appeal_count: {type: integer, minimum: 0}
+    participation_page:
+      type: object
+      required: [items, page, page_size, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/participation'}
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
     registration_page:
       type: object
       properties:
@@ -10139,6 +10271,47 @@ components:
       - page
       - page_size
       - total
+    hour_reconciliation_status:
+      type: string
+      enum: [needs_check, listed, credited, pending, uncertain]
+      default: needs_check
+    hour_reconciliation:
+      type: object
+      additionalProperties: false
+      required: [service_date, read_at, basis, status, counts, items, page, page_size, total]
+      properties:
+        service_date: {type: string, format: date}
+        read_at: {type: string, format: date-time}
+        basis: {type: string, description: 未逐人绑定版本时采用的获批安排及适用范围}
+        status: {$ref: '#/components/schemas/hour_reconciliation_status'}
+        counts:
+          type: object
+          additionalProperties: false
+          required: [needs_check, listed, credited, pending, uncertain]
+          properties:
+            needs_check: *pageTotal
+            listed: *pageTotal
+            credited: *pageTotal
+            pending: *pageTotal
+            uncertain: *pageTotal
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [student_id, student_no, student_name, assignments]
+            properties:
+              student_id: {type: string, format: uuid}
+              student_no: {type: string}
+              student_name: {type: string}
+              assignments:
+                type: array
+                items: {type: string}
+              schedule_revision: {type: integer, minimum: 1}
+              note: {type: string}
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
     hour_row_page:
       type: object
       properties:
@@ -10869,6 +11042,10 @@ components:
           type: string
         location:
           type: string
+        registration_mode:
+          type: string
+          enum: [whole, batch]
+          description: 所选版本的报名方式。整批按人数展示，分批名额合计按人次展示。
         capacity:
           type: integer
           minimum: 0
@@ -11621,7 +11798,7 @@ components:
       - accepted_count
       - capacity
     activity_publication_content:
-      description: 送审和批准要求完整内容。入群文字或二维码至少一项，联系方式至少一项。日期活动的起止日须齐全，校区限沙河校区、西土城校区或沙河及西土城校区，报名时刻按整分钟填写，预计导入日使用 hours_import_date。报名开放早于活动总开始，报名截止早于活动总结束。
+      description: 送审和批准要求完整内容。入群文字或二维码至少一项，联系方式至少一项。日期活动的起止日须齐全，校区按 x-campuses 的名称及别名校验，报名时刻按整分钟填写，预计导入日使用 hours_import_date。报名开放早于活动总开始，报名截止早于活动总结束。
       allOf:
       - $ref: '#/components/schemas/activity_input'
       - required: [title, description, beneficiaries, campus, location, meeting_point, transport_notes, registration_opens_at, registration_closes_at, capacity, hours_rule_text, schedule]
@@ -11639,6 +11816,11 @@ components:
           registration_closes_at: {type: string, format: date-time}
           capacity: {type: integer, minimum: 1}
   parameters:
+    search:
+      name: q
+      in: query
+      description: 在已授权范围内搜索，活动按获批或工作版本的名称和编号、通知按标题和正文、人员按相应姓名和编号匹配。
+      schema: {type: string, maxLength: 100}
     appeal_id:
       name: appeal_id
       in: query
@@ -11698,10 +11880,21 @@ components:
       description: 服务端会话。HttpOnly、Secure、SameSite。每次请求重新校验角色与活动范围。
 x-rules-enforcement: 'off'
 x-auth-initial-policy: student_number_suffix_6
+x-campuses:
+  沙河校区:
+    aliases: [沙河]
+  西土城校区:
+    aliases: [海淀, 海淀校区, 西土城]
+  沙河及西土城校区:
+    aliases: [两个校区]
+    includes: [沙河校区, 西土城校区]
 x-confirmed-capacity:
   scope: 本学院志协
   planning_basis: 首期预计录入 4,000–5,000 人，平台承载按第 17 章在实际部署条件下验证。
+x-default-json-bytes: 102400
+x-max-upload-bytes: &maxUploadBytes 5242880
 x-template:
+  filename: 志愿时长录入模板_v1.5.xlsx
   version: v1.5
   worksheet: 时长录入
   columns:
@@ -11735,14 +11928,17 @@ x-template:
   - 认证时长（小时）
   - 备注
   misconduct_policy: 上报与核实分离，reported须在整批审核页确认属实或不成立并说明。与时长在一次事务保存。处罚未启用，时长正常按已确认口径审核，不自动扣减或限制报名。
-  capacity:
+  capacity: &workbookCapacity
     prepared_rows: 200
     max_data_rows: 5000
-    max_file_bytes: 5242880
+    max_file_bytes: *maxUploadBytes
 x-naming-convention: snake_case for application-owned identifiers. Preserve OpenAPI keywords, standard HTTP headers, external
   library APIs and protocol values.
 x-auth-future-integration: 后续联系学校信息化部门对接统一身份认证。
 x-student-template:
+  optional_columns: [college]
+  identifier_input_limit: 100
+  filename: 学生建档导入模板_v1.5.xlsx
   version: v1.5
   worksheet: 学生建档
   columns:
@@ -11758,18 +11954,16 @@ x-student-template:
   - class_name
   - college
   parse_policy: 学号、姓名、年级、班级为必需表头，每行必填学号、姓名。学院列可省略，列顺序不限。学号及非空班级均为十位文本数字，保留前导零。年级接受 YYYY 或 YYYY级，统一保存为 YYYY。仅在年级留空且学号前四位为 19xx 或 20xx 时推断，非法值按原行报错并保留原值。忽略说明页、全空行和无值空列，扫描表格范围外的追加行。拒绝重复或未知表头、未知有值列、公式与合计行。同键资料冲突关联所有相关原行号。
-  capacity:
-    prepared_rows: 200
-    max_data_rows: 5000
-    max_file_bytes: 5242880
+  capacity: *workbookCapacity
 x-college-confirmations:
   C01: 学生初始密码使用学号后六位，首次登录强制改密，后续联系信息化对接统一身份认证。 重置时核验本人并撤销旧会话，具体发放渠道仍待明确。
   C02: 时长以录入单为准，不设24小时单条上限，整数部分最多三位且最多一位小数。
   C03: 按异常审核与申诉方案执行，自动限制关闭，具体处理期限待定。
   C04: 按原数据保留与访问方案执行，具体保留期限待定，确认前不自动物理清理业务历史。
   C05: 当前先完成平台搭建和功能实现，暂不考虑部署维护。
-x-release-gate: 本轮按PRD验收平台搭建与功能实现，部署维护不作为本轮交付条件。
+x-release-gate: 本地验收后在隔离测试环境使用模拟业务数据，实际部署与真人试用单独验收。
 x-error-codes:
+  payload_too_large: JSON 请求体超过当前操作的大小上限，返回 HTTP 413。文件超限仍按上传字段错误返回 HTTP 422。
   validation_error: 字段、必填说明或业务校验失败，按details定位。
   forbidden: 当前角色或活动范围无权执行。
   password_change_required: 首次改密未完成，仅开放改密、退出及CSRF。
@@ -11784,8 +11978,9 @@ x-error-codes:
   warning_review_required: 批准时警告快照已变化，返回最新快照供审核后重试。
   notice_not_found: 未找到当前活动的集合源通知。
   conflict: 请求与已有状态或幂等内容冲突。
-x-implementation-state: specification_only
 x-timeline-interaction:
+  colors: ['#3B82F6', '#10B981', '#8B5CF6', '#06B6D4', '#F97316', '#84CC16']
+  max_window_days: 31
   rendering: Vue与SVG绘制，数据来自后端。支持筛选、列表与甘特图切换、选择与详情联动，不支持拖拽改期、拉伸时长或时间条直接审批。
   selection: 桌面点击名称或时间条打开详情侧栏，手机打开详情页。每项活动占一行，按activity_id保留选中。切换与返回保留窗口、筛选、选中活动及浏览位置。
   review: 管理详情展示待审提示，进入审核页后读取冻结快照及差异，再通过或驳回。打开详情、进入审核及提交时分别重新检查状态与权限。

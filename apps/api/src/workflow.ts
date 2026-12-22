@@ -1,12 +1,13 @@
+import { idempotency } from '@hongyan/contracts/fields';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { studentId, type Actor, type SessionRequest } from './auth/session.guard.js';
-import { validRoleAt } from './auth/account-access.js';
+import { validRoleAt, staff } from './auth/account-access.js';
 import { Database, json, stable, type Tx } from './database.js';
 import type { Activity } from './generated/prisma/client.js';
 import { BusinessError, denied, envelope, expired, invalid, invisible } from './http.js';
-import { publicActivityStatuses } from './activities/filters.js';
-import { managedScope, readWorkingActivity, staff, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
+import { isPublicActivityStatus } from '@hongyan/contracts/activity';
+import { managedScope, readWorkingActivity, teamManagerScope, workspaceScope, type LoadedActivity } from './activities/read.js';
 
 export type Reauthorize = () => Promise<Actor>;
 export type Target =
@@ -86,8 +87,8 @@ export class Workflow {
     commandInput: unknown = req.body ?? {},
   ) {
     const key = req.get('Idempotency-Key');
-    if (!key || key.length < 8 || key.length > 100)
-      invalid('Idempotency-Key', '幂等键长度须为 8 至 100');
+    if (!key || key.length < idempotency.minLength || key.length > idempotency.maxLength)
+      invalid('Idempotency-Key', '幂等键长度须为 ' + idempotency.minLength + ' 至 ' + idempotency.maxLength);
     const account_id = req.actor.account_id,
       method = req.method,
       path = req.path;
@@ -151,7 +152,7 @@ export class Workflow {
           if (!account) expired();
           if (personal && studentId(actor) !== account.student?.id) invisible();
         }
-        if (access === 'apply' && (!row?.published_revision || !publicActivityStatuses.includes(row.status))) invisible();
+        if (access === 'apply' && (!row?.published_revision || !isPublicActivityStatus(row.status))) invisible();
         if (access === 'deleteDraft' && (!actor.roles.includes('organizer') || row?.members[0]?.account_id !== account_id))
           invisible();
         if (access === 'create' && !actor.roles.includes('organizer')) denied();

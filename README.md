@@ -4,48 +4,68 @@
 
 | 身份 | 入口与主要操作 |
 | --- | --- |
-| 学生 | 在「活动发现」选报岗位或时段、填写问卷，在「我的报名」查看结果。录取前撤回后可按原项重新报名一次，录取后退出获批可申请恢复一次。在「通知」确认回执，从报名详情查本次活动记录，从「我的」查个人违规、时长和反馈。 |
-| 活动负责人 | 从「我的管理活动」进入活动工作区，编辑送审、维护团队、跨页选择报名记录、办理异常登记和通知回执。从「时长管理」核对批次、台账、修复及反馈。 |
-| 审核员 | 从「待办」进入活动和时长审核、异常审核及申诉。从「学生档案」批量建档、查个人台账，按授权办理账号与活动交接。 |
+| 学生 | 从「活动发现」选择岗位或时段，在「我的参与」按活动查看各项结果、确认通知、核对本人时长和提交反馈。录取前撤回后每项可重新报名一次，录取后退出获批可申请恢复一次。 |
+| 活动负责人 | 从「我的管理活动」编辑送审、交接团队和跨页处理报名。可沿用所选人员发通知、逐人登记现场情况，在「时长批次」按服务日只读核对名单。 |
+| 审核员 | 从「待办」进入活动、时长、错账、异常与申诉队列。活动和时长审批后可选择查看下一条。核对档案、授权及交接时按账号和活动范围办理。 |
 | 技术管理员 | 从「账号与角色」创建后台账号、管理角色和凭证，在「审计记录」核对变更。 |
 
-产品需求文档 v1.3.13 在本地维护。仓库提供接口契约、两份 v1.5 导入模板和工程使用说明。[OpenAPI 契约](packages/contracts/openapi_v1.2.5.yaml) · [导入模板](packages/contracts/templates/) · [三端界面规范](DESIGN.md) · [日程范围与分页](docs/timeline.md) · [页面截图](docs/ui-samples/README.md) · [工程协作约定](AGENTS.md)
+产品需求文档在本地维护。仓库提供 OpenAPI 1.3.0 接口契约、两份 v1.5 导入模板和工程使用说明。[OpenAPI 契约](packages/contracts/openapi.yaml) · [导入模板](packages/contracts/templates/) · [三端界面规范](DESIGN.md) · [日程范围与分页](docs/timeline.md) · [页面截图](docs/ui-samples/README.md) · [工程协作约定](AGENTS.md)
 
 ## 账号与活动团队
 
 - **本人改密**。在「我的 → 账号管理」输入原密码和新密码，选择「保存新密码」。新密码至少 8 个字符，同时包含英文字母和数字。保存成功后，本次登录继续有效，其他已登录会话须重新登录。
 - **忘记密码或新账号首次领用**。普通学生及负责人的凭证可由授权老师办理，含后台角色的账号由技术管理员办理。办理人在「账号与角色」核对本人后，进入「账号安全」。旧账号先重置登录凭证，新建后台账号从待发放状态开始。办理人复制临时凭证、填写原因，确认签发成功后交给本人。领取人首次登录时设置自己的新密码。具体发放渠道由学院确认。
-- **授权与交接**。老师按完整十位学号核对姓名，授予学生长期或限期负责人资格。主负责人再到具体活动添加协作者。接任人须为本活动中资格有效且具有登录凭证的协作者，交接后原主负责人成为协作者。原主负责人停用、凭证待发放或负责人角色失效时，后台可在「活动团队」勾选「仅看待接管活动」办理交接。
+- **授权与交接**。老师按完整十位学号核对姓名，授予学生长期或限期负责人资格。主负责人再到具体活动添加协作者。接任人须为本活动中资格有效且具有登录凭证的协作者，交接后原主负责人成为协作者。原主负责人停用、凭证待发放或负责人角色失效时，后台可在「活动团队」勾选「仅看待接管活动」办理交接。收回角色后也可直接点「查看该账号待接管活动」，逐项确认接任人。
 
 ## 本地运行
 
-1. 准备 Node.js 24、pnpm 10.32.1 和 PostgreSQL 18.7（18 系列）。启动数据库并创建开发库，将 [环境变量示例](apps/api/.env.example) 复制为 `apps/api/.env`，填写 `DATABASE_URL`。
-2. 在仓库根目录依次运行以下命令。Windows PowerShell 可使用 `pnpm.cmd`。
+准备 Node.js 24、pnpm 10.32.1 和 PostgreSQL 18.7。新建专用数据库，复制 [环境变量示例](apps/api/.env.example) 为 `apps/api/.env`，填写 `DATABASE_URL`。在仓库根目录运行以下命令。Windows PowerShell 可使用 `pnpm.cmd`。两个前端共用同一套构建命令。API 连接时核对实际库名和库标记。独立试用库在登录和业务页显示测试标识，导出文件名也注明测试用途。
 
-   ```sh
-   pnpm install --frozen-lockfile
-   pnpm contracts:generate
-   pnpm db:generate
-   pnpm db:migrate
-   pnpm build
-   ```
+```sh
+pnpm install --frozen-lockfile
+pnpm contracts:generate
+pnpm db:generate
+pnpm db:migrate
+pnpm build
+```
 
-3. 首次体验时，在终端分别设置 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，两者均至少 12 个字符且互不相同，运行 `pnpm --filter @hongyan/api db:seed` 创建示例账号和活动。学生 `0000000001`、负责人 `0000000002` 首登使用学号后六位，审核员 `demo.teacher` 和长期技术管理员 `demo.admin` 分别使用各自的密码。已有账号沿用原凭证。三项体验活动分别是可报名的「校园读书角整理」、待审的「校园开放日引导」和已入账的「校园无障碍路线巡查」。初始化日期按北京时间计算。已迁入体验账号的本地库可运行 `pnpm --filter @hongyan/api db:seed --existing-accounts` 补齐场景，再次运行沿用原日期和办理进度。
-4. 在三个终端分别启动服务。
+构建后的前后台分别位于 `apps/web/dist`、`apps/admin/dist`。API 入口为 `apps/api/dist/main.js`。保留完整 API 构建目录（含 Prisma 客户端及 `jobs/workbook-thread.js`）、工作区依赖和生成后的 `packages/contracts`。改动契约、模板或模型后重新生成并构建。两个站点都要把同源 `/api/v1` 转给同一 API，支持事件流、表单上传与网页深链接刷新。
 
-   | 服务 | 命令 | 本机地址 |
-   | --- | --- | --- |
-   | API | `pnpm dev:api` | `127.0.0.1:3000` |
-   | 学生与负责人端 | `pnpm dev:web` | `http://localhost:5173` |
-   | 审核后台 | `pnpm dev:admin` | `http://localhost:5174` |
+迁移和普通启动均不创建体验账号或模拟活动。按用途选用以下入口，独立试用和本地体验使用不同数据库。
 
-可直接用浏览器访问前端。Safari 手动登录时，启动前为两个前端设置 `HY_LOCAL_HTTPS=1`，通过 HTTPS 访问。多角色体验可运行 `pnpm demo:open` 并打开 `http://127.0.0.1:5180`。身份选择页为各账号打开独立窗口。体验账号自行改密后，直接打开对应前端，使用新密码登录。
+### 首位技术管理员
 
-macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，双击 [一键启动.command](一键启动.command)。更新代码后再次双击即可。脚本核对正在运行的本仓库 API 与当前源码、接口契约和数据库迁移，版本一致时复用。需要重启时会重新生成接口和 Prisma 客户端，并向开发库应用待执行的迁移。
+空账号库可通过本机控制台运行一次 `pnpm db:init-admin <登录账号> <姓名>`。用密码管理器生成 24–128 位随机临时凭证，限可见 ASCII 字符，须包含英文字母和数字。凭证只从标准输入读取。以下示例用受保护的单行文件传入，文件放在仓库外，使用后安全移除。
+
+```sh
+pnpm db:init-admin trial.root 测试管理员 < /path/to/private-input
+```
+
+命令在同一事务内创建长期技术管理员并记录审计，重复或并发执行不会再建账号。首次登录后台须改密。已有库从后台「账号与角色」办理新增和凭证签发。
+
+### 独立试用
+
+1. 每轮单独建库，例如 `hy_trial_r01`。由库所有者执行 `COMMENT ON DATABASE hy_trial_r01 IS 'hongyan:trial';`。核对连接指向该库，按上文迁移、构建并初始化首位技术管理员，账号须与下列测试账号错开。
+2. 仅在需要模拟数据时执行 `pnpm trial:load hy_trial_r01`。命令要求库中只有初始化的管理员且尚无活动。它会创建测试学生 `9900000001`、三名有负责人资格的学生 `9900000002` 至 `9900000004`、审核员 `trial.teacher` 和兼任负责人的审核员 `trial.dual`。账号均待发放，由技术管理员逐人签发临时凭证。只用合成资料，一人一号。
+3. 执行 `pnpm trial:start hy_trial_r01`。同一进程运行编译后的 API 和两个 HTTPS 预览入口。前台 `https://127.0.0.1:4173`、后台 `https://127.0.0.1:4174` 均通过同源 `/api/v1` 转发到 `127.0.0.1:3100`，支持深链接刷新、名单实时更新和文件上传。使用自签证书，仅供本机演练。不同身份用独立浏览器配置文件，端口不能隔离 Cookie。
+4. 读书角活动用于整项报名与回执。开放日使用两个相邻时段的岗位，审核通过即可多岗报名。巡查已有两名录取者，仅一人列入时长表，可核对另一人，在后台重试一条失败的时长通知并检查学生收件箱。通知只写站内，导出文件名以“【测试】”开头。
+5. **重置会清空本轮全部业务数据，包括管理员、审计、会话、作业、附件和导出文件。** 先保留所需证据和备份，停止服务并断开其他连接，再执行 `pnpm trial:reset hy_trial_r01`。命令核对实际库名、库标记和本轮装载记录，保留迁移并复位活动编号序列。重开时重新初始化、装载并逐人签发新凭证。
+
+### 本地开发与体验
+
+在三个终端分别运行 `pnpm dev:api`（127.0.0.1:3000）、`pnpm dev:web`（localhost:5173）和 `pnpm dev:admin`（localhost:5174）。默认使用 HTTP，Safari 手动登录时为两个前端设置 `HY_LOCAL_HTTPS=1` 并使用 HTTPS。
+
+开发、体验和独立试用共用[本机地址设置](apps/api/src/local.ts)。在各启动终端导出相同的 `PORT`（API）、`HY_WEB_PORT`（前台）、`HY_ADMIN_PORT`（后台）和 `DEMO_LAUNCHER_PORT`（体验入口）即可覆盖各自的默认端口。只需设置要改的项目。`HY_LOCAL_HOST` 可将本轮服务统一绑定到 `localhost`、`127.0.0.1` 或 `::1`。一键启动可在 `.local/env.sh` 中导出相同设置。使用 `.local/pgdata` 时，启动器按 `DATABASE_URL` 的回环地址和端口启动本地 PostgreSQL。数据库连接和体验凭证仍分别配置，独立试用始终使用 HTTPS 前后台。
+
+本机体验库在 `apps/api/.env` 中用 `HY_DEMO_DATABASE` 指定准确库名。首次体验时分别设置 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，两者均至少 12 个字符且互不相同，运行 `pnpm --filter @hongyan/api db:seed`。学生 `0000000001`、负责人 `0000000002` 首登使用学号后六位，审核员 `demo.teacher` 和技术管理员 `demo.admin` 使用各自的密码。已有体验账号可用 `pnpm --filter @hongyan/api db:seed --existing-accounts` 补齐场景，保留原凭证、活动日期和办理进度。
+
+多角色体验可运行 `pnpm demo:open` 并访问 `http://127.0.0.1:5180`。身份选择页为各账号打开独立窗口。体验账号自行改密后，直接打开对应前端，使用新密码登录。
+
+macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，双击 [一键启动.command](一键启动.command)。脚本核对本仓库进程和启动指纹，复用就绪服务。重启 API 时重新生成接口和 Prisma 客户端，并向开发库应用待执行的迁移。
 
 ### 数据库基线
 
-新库运行 `pnpm db:migrate` 会执行 [初始化迁移](apps/api/prisma/migrations/000000000000_baseline/migration.sql) 及后续增量。示例账号和活动由 `db:seed` 单独创建。
+新库运行 `pnpm db:migrate` 会执行 [初始化迁移](apps/api/prisma/migrations/000000000000_baseline/migration.sql) 及后续增量。本机体验和独立试用分别通过 `db:seed` 和 `trial:load` 装载。
 
 异常登记随[统一登记迁移](apps/api/prisma/migrations/202612020001_unify_incidents/migration.sql)切换。迁移移除旧出勤表，其中的现场登记按本次清理约定删除。已有正式异常沿用原编号、核实结果、申诉和时长关联。前后台与 API 同版更新，旧活动页面链接自动转到「异常登记」。
 
@@ -77,9 +97,11 @@ pnpm --filter @hongyan/api test:database
 pnpm --filter @hongyan/api test:pages
 ```
 
-只做页面回归时可直接运行 `pnpm test:pages`，该命令会先构建。浏览器可使用本机 Chrome 或 Edge，也可用 `pnpm exec playwright-core install chromium` 安装 Chromium。单模块命令见 API 包的 `scripts`。PR 的「基础检查」汇总数据库和页面两个作业的结果。[测试命令](apps/api/package.json) · [CI 配置](.github/workflows/pr-ci.yml)
+只做页面回归时可直接运行 `pnpm test:pages`，该命令会先构建。浏览器可使用本机 Chrome 或 Edge，也可用 `pnpm exec playwright-core install chromium` 安装 Chromium。单个或多份用例用 `pnpm --filter @hongyan/api test:file test/notice-flow.test.mjs`，同一命令可追加文件名。它会先编译一次 API。
 
-跨浏览器复查可在页面测试命令前指定 `HY_BROWSER=chromium`、`HY_BROWSER=firefox` 或 `HY_BROWSER=webkit`，每次使用一个已安装的引擎。上传重试用例由浏览器原生发送工作簿，收到首次受理响应后再模拟页面丢失结果。
+`pnpm typecheck:frontend` 统一核对两个前端、共享组件、Vite 配置和契约。页面 CI 用这条命令配合 `pnpm test:pages`，API 只编译一次。PR 的「基础检查」汇总数据库和页面两个作业的结果。[测试命令](apps/api/package.json) · [CI 配置](.github/workflows/pr-ci.yml)
+
+自动化回归和本机体验默认依次尝试 Chromium、Edge、Chrome。可设置 `HY_BROWSER=chrome`、`HY_BROWSER=msedge` 或 `HY_BROWSER=chromium` 固定浏览器。Safari 通过 HTTPS 手动检查，单独记录设备、版本与结果。
 
 核对[会话与权限](apps/api/src/auth/session.guard.ts)时，先让一个窗口退出，再为同一账号授予新角色。旧会话及其在途请求不能使用后授的角色。只读请求可在同一处理入口合并查询，按每个会话分别匹配身份。写请求单独校验 CSRF，业务事务在获锁后再次核对原会话与角色。[会话交错回归](apps/api/test/account-lifecycle.test.mjs)
 

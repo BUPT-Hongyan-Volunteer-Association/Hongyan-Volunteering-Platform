@@ -1,10 +1,7 @@
+import { dayMs, startOfDay } from '@hongyan/contracts/calendar';
 import type { ActivitySchedule } from '@hongyan/contracts/types';
-import { occurrences } from '@hongyan/contracts/activity';
+import { occurrences, serviceWindow } from '@hongyan/contracts/activity';
 import { invalid } from '../http.js';
-
-const day = 86_400_000;
-
-export { parseCalendarDate } from '@hongyan/contracts/activity';
 
 export function* servicePeriods(schedule: ActivitySchedule | undefined, from: number, to: number) {
   if (!schedule) return;
@@ -15,7 +12,7 @@ export function* servicePeriods(schedule: ActivitySchedule | undefined, from: nu
 }
 
 export function serviceDayMilliseconds(schedule: ActivitySchedule | undefined, serviceDate: string) {
-  const from = Date.parse(serviceDate + 'T00:00:00+08:00'), to = from + day;
+  const from = startOfDay(serviceDate), to = from + dayMs;
   let duration = 0;
   for (const { start, end } of servicePeriods(schedule, from, to))
     duration += Math.min(end, to) - Math.max(start, from);
@@ -23,19 +20,14 @@ export function serviceDayMilliseconds(schedule: ActivitySchedule | undefined, s
 }
 
 export function validateSchedule(schedule: ActivitySchedule) {
-  let from = -Infinity,
-    until = Infinity;
-  if (schedule.schedule_type !== 'continuous') {
-    from = Date.parse(schedule.duration_start_date + 'T00:00:00+08:00');
-    until = Date.parse(schedule.duration_end_date + 'T00:00:00+08:00') + day;
-    if (until <= from) invalid('schedule.duration_end_date', '结束日期不能早于开始日期');
-  }
+  const bounds = schedule.schedule_type === 'continuous' ? undefined : serviceWindow(schedule);
+  if (bounds && bounds.end <= bounds.start) invalid('schedule.duration_end_date', '结束日期不能早于开始日期');
   const segments = [];
   for (const { slot, field } of occurrences(schedule)) {
     const start = Date.parse(slot.starts_at),
       end = Date.parse(slot.ends_at);
     if (!(start < end)) invalid(field, '时段开始必须早于结束');
-    if (start < from || end > until) invalid(field, '完整时段须落在活动持续日期内（北京时间）');
+    if (bounds && (start < bounds.start || end > bounds.end)) invalid(field, '完整时段须落在活动持续日期内（北京时间）');
     segments.push({ start, end, field });
   }
   if (!segments.length) invalid('schedule', '至少需要一个有效时段');

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { fileHash } from '@hongyan/ui/files';
+import { pageSize } from '@hongyan/contracts/fields';
+import studentTemplate from '@hongyan/contracts/studentTemplate';
+import { canRetryUpload, uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
 import { useJobPoll } from '@hongyan/ui/useJobPoll';
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { message, noAccess, pageNumber } from '@hongyan/ui/usePageRead';
@@ -20,7 +22,6 @@ import {
   type StudentImportRow,
   type StudentImportRowPage,
 } from '@hongyan/contracts';
-import templateUrl from '../../../../packages/contracts/templates/学生建档导入模板_v1.5.xlsx?url';
 
 const route = useRoute(),
   router = useRouter(),
@@ -131,7 +132,7 @@ async function loadRows(page: number, serial = loadSerial) {
   try {
     const { data } = await getStudentImportRows({
       path: { id: current.id },
-      query: { page, page_size: 100, errors_only: errorsOnly.value || undefined, locate_row: locatedRow.value },
+      query: { page, page_size: pageSize.maximum, errors_only: errorsOnly.value || undefined, locate_row: locatedRow.value },
       throwOnError: true,
     });
     if (!isCurrent()) return;
@@ -178,10 +179,8 @@ function acceptFile(next: File | undefined) {
   if (!next || busy.value) return;
   fileError.value = chosenName.value = '';
   failedUpload.value = undefined;
-  if (!/\.xlsx$/i.test(next.name) || next.size > 5_242_880) {
-    fileError.value = '请选择不超过 5 MB 的 .xlsx 学生建档模板';
-    return;
-  }
+  fileError.value = workbookError(next, '学生建档模板');
+  if (fileError.value) return;
   chosenName.value = next.name;
   void uploadFile(next);
 }
@@ -194,12 +193,6 @@ function drop(event: DragEvent) {
   dragging.value = false;
   acceptFile(event.dataTransfer?.files?.[0]);
 }
-function dragOver() {
-  if (!busy.value) dragging.value = true;
-}
-function dragLeave() {
-  dragging.value = false;
-}
 async function uploadFile(source: File) {
   if (busy.value) return;
   const version = routeVersion;
@@ -209,12 +202,11 @@ async function uploadFile(source: File) {
   writeFailure.value = undefined;
   notice.value = '';
   try {
-    const hash = await fileHash(source);
-    const headers = command.headers('upload_student_import', '', { file: [source.name, hash] });
+    const body = { file: source };
+    const signature = await uploadSignature(body);
+    if (!currentRoute(version)) return;
     const result = await uploadStudentImport({
-      body: { file: source },
-      headers,
-      throwOnError: true,
+      body, headers: command.headers('upload_student_import', '', signature), throwOnError: true,
     });
     command.confirmed();
     if (!currentRoute(version)) return;
@@ -231,8 +223,7 @@ async function uploadFile(source: File) {
     if (!currentRoute(version)) return;
     fileError.value = message(reason);
     if (noAccess(reason)) readFailed(reason);
-    else if (!(reason instanceof ApiError) || !reason.status || reason.status >= 500 || reason.status === 429)
-      failedUpload.value = source;
+    else if (canRetryUpload(reason)) failedUpload.value = source;
   } finally {
     if (!disposed) busy.value = false;
   }
@@ -324,7 +315,7 @@ watch(
         neutral: batch.status === 'validating',
       }">{{ statusText }}</span>
     </div>
-    <a class="button" :href="templateUrl" download="学生建档导入模板_v1.5.xlsx">下载空白模板</a>
+    <a class="button" v-bind="studentTemplate">下载空白模板</a>
   </div>
   <input
     ref="picker"
@@ -335,24 +326,21 @@ watch(
     aria-label="名单文件"
     @change="choose"
   />
-  <div
+  <button
+    type="button"
     v-if="!batchId && !busy"
     class="dropzone reading-area"
     :class="{ dragging }"
-    role="button"
-    tabindex="0"
     aria-label="选择或拖入学生建档模板"
     @click="openPicker"
-    @keydown.enter.prevent="openPicker"
-    @keydown.space.prevent="openPicker"
-    @dragover.prevent="dragOver"
-    @dragleave.prevent="dragLeave"
+    @dragover.prevent="dragging = true"
+    @dragleave.prevent="dragging = false"
     @drop.prevent="drop"
   >
     <UiIcon name="Upload" />
-    <p>{{ dragging ? '松开即上传' : '拖拽文件到此处，或点击选择' }}</p>
-    <small v-if="chosenName">{{ chosenName }}</small>
-  </div>
+    <span>{{ dragging ? '松开即上传' : '拖拽文件到此处，或点击选择' }}</span>
+    <small>{{ chosenName || workbookHint }}</small>
+  </button>
   <p v-if="busy && !batchId" role="status">正在上传 {{ chosenName }}…</p>
   <p v-if="fileError" role="alert">{{ fileError }}
     <button v-if="failedUpload" :disabled="busy" @click="uploadFile(failedUpload)">重试上传</button>
@@ -476,6 +464,7 @@ watch(
   pointer-events: none;
 }
 .dropzone {
+  width: 100%;
   display: grid;
   justify-items: center;
   gap: 8px;
@@ -486,31 +475,25 @@ watch(
   background: var(--surface);
   color: var(--muted);
   text-align: center;
-  cursor: pointer;
-  transition: border-color 0.14s, background-color 0.14s;
 }
 .dropzone:hover,
-.dropzone:focus-visible {
-  border-color: var(--brand);
-  background: var(--brand-tint);
-  color: var(--brand);
-}
+.dropzone:focus-visible,
 .dropzone.dragging {
   border-color: var(--brand);
-  border-style: solid;
   background: var(--brand-tint);
   color: var(--brand);
 }
+.dropzone.dragging { border-style: solid; }
 .dropzone .ui-icon {
   width: 28px;
   height: 28px;
 }
-.dropzone p {
-  margin: 0;
+.dropzone span {
   color: var(--ink);
   font-size: 15px;
 }
 .dropzone small {
+  overflow-wrap: anywhere;
   color: var(--muted);
 }
 @media (max-width: 700px) {

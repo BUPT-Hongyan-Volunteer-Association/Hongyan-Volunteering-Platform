@@ -1,3 +1,4 @@
+import { studentNumber } from '@hongyan/contracts/fields';
 import type { ActivitySchedule, RegistrationItem } from '@hongyan/contracts/types';
 import type { Actor } from '../auth/session.guard.js';
 import { managedScope } from '../activities/read.js';
@@ -19,7 +20,7 @@ export async function previewActivityHours(
   if (!activity) return invisible();
   const book = 'book' in source ? source.book : await parseHourWorkbook(source.name, Buffer.from(source.contents));
   const numbers = new Set(book.rows.flatMap(({ student_no }) =>
-    student_no?.type === 'text' && /^\d{10}$/.test(student_no.value) ? [student_no.value] : []));
+    student_no?.type === 'text' && studentNumber.test(student_no.value) ? [student_no.value] : []));
   const students = await tx.student.findMany({
     where: { student_no: { in: [...numbers] } },
     select: { id: true, student_no: true, account: { select: { display_name: true } },

@@ -1,37 +1,28 @@
+import { fileLimit, maxLength } from '@hongyan/contracts/fields';
+import { reconcileHours } from './reconciliation.js';
 import { approvedOrigin } from './read-ledger.js';
-import { Body, CallHandler, CanActivate, Controller, ExecutionContext, Get, HttpCode, Injectable, Param, ParseUUIDPipe, PayloadTooLargeException,
+import { Body, CanActivate, Controller, ExecutionContext, Get, HttpCode, Injectable, Param, ParseUUIDPipe,
   Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
-import type { ActivityInput, HourBatchReviewDecision, HourBatchSubmit, ReasonAction, VersionAction } from '@hongyan/contracts/types';
+import type { ActivityInput } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import { bindEvidence, withEvidenceFiles } from './evidence.js';
-import { Database, json } from '../database.js';
-import { denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, uploadedFileName } from '../http.js';
-import { managedScope, pagination, staff } from '../activities/read.js';
+import { Database, json, readSnapshot } from '../database.js';
+import { fileUpload, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, uploadedFileName, pagination } from '../http.js';
+import { managedScope } from '../activities/read.js';
 import { Workflow } from '../workflow.js';
 import { validate } from '../validation.js';
 import { batchSummaries, batchView, digest, emptySummary, mime } from './batch-data.js';
 import { HourValidationWorker } from './validation-worker.js';
 import { requestVoid, reviewBatch, submitBatch } from './batch-review.js';
 import { validScheduleRevision } from './values.js';
+import { staff } from '../auth/account-access.js';
 
-const maxSize = 5242880;
 const statuses = ['validating','invalid','ready','pending_review','approved','rejected','failed'];
 const metadataOnly = { id: true, name: true, size: true, purpose: true, created_at: true } as const;
 type QueryValues = Record<string,string>;
 type Upload = { originalname: string; buffer: Buffer };
-@Injectable()
-class HourWorkbookFile extends FileInterceptor('file', { limits: { fileSize: maxSize + 1, files: 1, fields: 64, fieldSize: 8192 } }) {
-  async intercept(context: ExecutionContext, next: CallHandler) {
-    try { return await super.intercept(context,next); }
-    catch (error) {
-      if (error instanceof PayloadTooLargeException) return invalid('file','工作簿不能超过 5 MB');
-      throw error;
-    }
-  }
-}
 function choice(value: unknown, field: string, choices: string[]) {
   if (typeof value !== 'string' || !choices.includes(value)) return invalid(field,'不支持的选项');
   return value;
@@ -45,7 +36,7 @@ function options(body: Record<string,unknown>) {
     || !validScheduleRevision(Number(revision)))) invalid('schedule_revision','仅新增模式可指定正整数安排版本');
   const previous = body.previous_batch_id, description = body.source_description;
   if (previous !== undefined && !isUuid(previous)) return invalid('previous_batch_id','批次 ID 无效');
-  if (description !== undefined && (typeof description !== 'string' || !description.trim() || [...description].length > 2000)) return invalid('source_description','说明须为 1 至 2000 字');
+  if (description !== undefined && (typeof description !== 'string' || !description.trim() || [...description].length > maxLength.upload_hour_batch.source_description)) return invalid('source_description','说明须为 1 至 ' + maxLength.upload_hour_batch.source_description + ' 字');
   const evidence = body.evidence_file_ids === undefined ? [] : [body.evidence_file_ids].flat();
   if (!evidence.every(isUuid)) return invalid('evidence_file_ids','附件 ID 无效');
   return { mode, ...(revision && { schedule_revision: Number(revision) }), ...(previous && { previous_batch_id: previous }),
@@ -69,10 +60,10 @@ export class HourBatchesController {
   constructor(private db: Database, private commands: Workflow, private worker: HourValidationWorker) {}
   @Post('organizer/activities/:id/hour-imports') @HttpCode(202)
   @UseGuards(HourUploadScope)
-  @UseInterceptors(HourWorkbookFile)
+  @UseInterceptors(fileUpload({ fields: 64, fieldSize: 8192 }))
   async upload(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest,
     @UploadedFile() file: Upload | undefined, @Body() body: Record<string,unknown>) {
-    if (!file || !/\.xlsx$/i.test(file.originalname) || file.buffer.length > maxSize) return invalid('file','只接受不超过 5 MB 的 .xlsx 工作簿');
+    if (!file || !/\.xlsx$/i.test(file.originalname)) return invalid('file','只接受不超过 ' + fileLimit + ' 的 .xlsx 工作簿');
     const source_file_name = uploadedFileName(file.originalname);
     const source_hash = digest(file.buffer);
     const input = options(body);
@@ -146,7 +137,7 @@ export class HourBatchesController {
         ? await batchSummaries(tx, (await tx.hourImportBatch.findMany({ ...window, select: { id: true } })).map(row => row.id))
         : (await tx.hourImportBatch.findMany(window)).map(batchView);
       return envelope({ items, total, page, page_size });
-    },{isolationLevel:'RepeatableRead'});
+    }, readSnapshot);
   }
 
   @Get('hour-imports/:id')
@@ -154,6 +145,13 @@ export class HourBatchesController {
     const batch = await this.db.hourImportBatch.findFirst({ where: { id, activity: managedScope(req.actor) },
       include: withEvidenceFiles });
     return envelope(batchView(batch ?? invisible()));
+  }
+
+  @Get('organizer/activities/:id/hour-imports/:batch_id/reconciliation')
+  async reconciliation(@Param('id', ParseUUIDPipe) id: string, @Param('batch_id', ParseUUIDPipe) batchId: string,
+    @Req() req: SessionRequest, @Query() query: QueryValues) {
+    return this.db.$transaction(async tx => envelope(await reconcileHours(tx, req, id, batchId, query)),
+      readSnapshot);
   }
 
   @Get('hour-imports/:id/rows')
@@ -168,7 +166,7 @@ export class HourBatchesController {
       const total = await tx.hourImportRow.count({where});
       const rows = await tx.hourImportRow.findMany({where,skip,take:page_size,orderBy:{row_number:'asc'},select:{detail:true}});
       return envelope({items:rows.map((row) => row.detail),page,page_size,total});
-    },{isolationLevel:'RepeatableRead'});
+    }, readSnapshot);
   }
 
   @Post('hour-imports/:id/submit') @HttpCode(200)
@@ -177,7 +175,7 @@ export class HourBatchesController {
       where: { id, activity: managedScope(req.actor) }, select: { activity_id: true },
     });
     if (!batch) invisible();
-    const input = validate<HourBatchSubmit>('hour_batch_submit', req.body);
+    const input = validate('hour_batch_submit', req.body);
     return this.commands.runScopedActivity(req, batch.activity_id, 'manage', (tx, actor, reauthorize) =>
       submitBatch(tx, batch.activity_id, id, input, actor, req.receivedAt, reauthorize));
   }
@@ -187,7 +185,7 @@ export class HourBatchesController {
     if (!staff(req.actor)) denied();
     const batch = await this.db.hourImportBatch.findUnique({ where: { id }, select: { activity_id: true } });
     if (!batch) invisible();
-    const input = validate<HourBatchReviewDecision>('hour_batch_review_decision', req.body);
+    const input = validate('hour_batch_review_decision', req.body);
     return this.commands.runScopedActivity(req, batch.activity_id, 'review', (tx, actor, reauthorize) =>
       reviewBatch(tx, batch.activity_id, id, input, actor, req.receivedAt, reauthorize));
   }
@@ -198,7 +196,7 @@ export class HourBatchesController {
       where: { id, activity: managedScope(req.actor), ...approvedOrigin }, select: { activity_id: true },
     });
     if (!record) invisible();
-    const input = validate<ReasonAction>('reason_action', req.body);
+    const input = validate('reason_action', req.body);
     return this.commands.runScopedActivity(req, record.activity_id, 'manage', (tx, actor, reauthorize) =>
       requestVoid(tx, record.activity_id, id, input, actor, req.receivedAt, reauthorize));
   }
@@ -210,7 +208,7 @@ export class HourBatchesController {
     });
     if (!batch) invisible();
     const response = await this.commands.runScopedActivity(req, batch.activity_id, 'manage', async (tx, _actor, reauthorize) => {
-      const { expected_version } = validate<VersionAction>('version_action', req.body);
+      const { expected_version } = validate('version_action', req.body);
       const [current] = await tx.$queryRaw<{ version: number; status: string }[]>`
         SELECT version, status FROM hour_import_batch
         WHERE id = ${id}::uuid AND activity_id = ${batch.activity_id}::uuid FOR UPDATE`;

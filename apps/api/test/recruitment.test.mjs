@@ -2,12 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registrationItemLabel } from '@hongyan/contracts/activity';
 import { randomUUID } from 'node:crypto';
-import { createApp } from '../dist/app.js';
-import { Database } from '../dist/database.js';
 import { canDecide, canRecruit } from '../dist/registrations/registration.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
-import { browser } from './api-client.mjs';
-import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
+import { result as success, withFlowAccounts } from './api-client.mjs';
+import { revokeWhileBlocked, seedStudents } from './prepare-test-database.mjs';
 
 test('报名项按北京时间合并同日日期，并区分跨日和全天', () => {
   const role = '读者服务岗';
@@ -49,26 +47,12 @@ test('按日期与精确时段的退出、录取和恢复边界', () => {
 });
 
 test('招募写入、最后一席竞争及通知回执使用独立库', async (t) => {
-  process.env.NOTICE_WORKER = 'off';
-  let app;
-  t.after(() => app?.close());
-  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: randomUUID() });
-  app = await createApp();
-  await app.listen(0, '127.0.0.1');
-  const db = app.get(Database),
-    worker = app.get(NoticeWorker);
-  const base = (await app.getUrl()) + '/api/v1';
-  const users = Array.from({ length: 4 }, () => browser(base));
-  const [alice, owner, bob, helper] = users;
-  await Promise.all(
-    users.map((u, i) =>
-      u.signIn(String(i + 1).padStart(10, '0'), String(i + 1).padStart(6, '0'), randomUUID()),
-    ),
-  );
-  const activity = await db.activity.findUniqueOrThrow({
-    where: { activity_code: 'P2026-0001' },
-    include: { revisions: true },
-  });
+  t.mock.method(NoticeWorker.prototype, 'onModuleInit', () => {});
+  await withFlowAccounts(t, checkRecruitment, ['student', 'owner', 'other', 'helper']);
+});
+
+async function checkRecruitment({ t, db, app, student: alice, owner, other: bob, helper, sample: activity }) {
+  const worker = app.get(NoticeWorker);
   const id = activity.id,
     content = { ...activity.revisions[0].content, waitlist_capacity: 105 };
   const revision = { activity_id_revision: { activity_id: id, revision: 1 } };
@@ -81,10 +65,6 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
   } });
   const registration = (r) => db.registration.findUniqueOrThrow({ where: { id: r.id } });
   const accepted = () => db.registration.count({ where: { activity_id: id, status: 'accepted' } });
-  const success = (r, status = 200) => {
-    assert.equal(r.status, status, JSON.stringify(r));
-    return r.data;
-  };
   const write = (u, path, body, key) => u.write('POST', path, body, key);
   const apply = (u) => write(u, '/activities/' + id + '/registrations', {});
   const items = (rows) => rows.map((r) => ({ registration_id: r.id, expected_version: r.version }));
@@ -118,7 +98,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
   const mineSchedule = async () => {
     const { starts_at, ends_at } = content.schedule;
     const params = new URLSearchParams({ scope: 'mine', from: starts_at, to: ends_at });
-    return success(await alice.request('/timeline?' + params)).items.some((a) => a.activity_id === id);
+    return (await alice.read('/timeline?' + params)).items.some((a) => a.activity_id === id);
   };
   let a = success(await apply(alice), 201).items[0],
     b = success(await apply(bob), 201).items[0];
@@ -150,7 +130,12 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal((await bulk(Array(101).fill(a), 'accepted')).status, 422);
     const stale = await bulk([a, { ...b, version: b.version + 1 }], 'accepted');
     assert.equal(stale.details[0].resource_id, b.id);
-    assert.equal((await bulk([a, b], 'accepted')).code, 'capacity_conflict');
+    const full = await bulk([b, a], 'accepted');
+    assert.equal(full.status, 409);
+    assert.equal(full.code, 'capacity_conflict');
+    assert.deepEqual(full.details.map(d => [d.row, d.resource_id, d.message]), [
+      [1, b.id, '整批报名 · 录取名额不足'], [2, a.id, '整批报名 · 录取名额不足'],
+    ]);
     assert.deepEqual(await counts(), before);
     const key = randomUUID();
     const decision = await bulk([a, b], 'rejected', owner, key);
@@ -173,7 +158,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       [alice, '已被录取'],
       [bob, '进入候补'],
     ]) {
-      const rows = success(await u.request('/me/notices?notice_kind=result')).items;
+      const rows = (await u.read('/me/notices?notice_kind=result')).items;
       assert.ok(rows.some((n) => n.body.includes(expected)));
       assert.ok(rows.some((n) => n.body.includes('未被录取') && !n.is_current));
       assert.equal(rows.filter(n => n.is_current).length, 1);
@@ -184,7 +169,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const url = '/activities/' + open.id;
     const signup = (key, body = {}) => write(alice, url + '/registrations', body, key);
     const initial = success(await signup(), 201).items[0];
-    const mine = async () => success(await alice.request('/me/registrations?id=' + initial.id)).items[0];
+    const mine = async () => (await alice.read('/me/registrations?id=' + initial.id)).items[0];
     const retract = row => write(alice, '/me/registrations/' + row.id + '/withdraw', { expected_version: row.version });
     assert.equal(initial.reapplication_used, false);
     success(await retract(initial));
@@ -206,7 +191,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const row = await mine();
     assert.equal(row.status, 'withdrawn');
     assert.equal(row.reapplication_status, 'limit_reached');
-    assert.equal(success(await alice.request(url)).my_registrations[0].reapplication_used, true);
+    assert.equal((await alice.read(url)).my_registrations[0].reapplication_used, true);
     assert.equal(await db.registrationHistory.count({ where: { registration_id: row.id, status: 'submitted' } }), 2);
   });
   await t.test('退出申请可撤回、驳回，批准退出仅释放一次', async () => {
@@ -229,7 +214,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal(a.status, 'exited');
     assert.equal(await accepted(), 1);
     assert.equal(await mineSchedule(), false);
-    const mine = success(await alice.request('/me/registrations?id=' + a.id)).items[0];
+    const mine = (await alice.read('/me/registrations?id=' + a.id)).items[0];
     assert.equal(mine.can_request_restoration, true);
     assert.equal(mine.restoration_request_used, false);
   });
@@ -265,7 +250,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     await worker.drain();
     assert.equal(success(await inbox('')).total, 2);
     assert.ok(
-      success(await alice.request('/me/notices?notice_kind=result&page_size=100')).items.some((n) =>
+      (await alice.read('/me/notices?notice_kind=result&page_size=100')).items.some((n) =>
         n.body.includes('恢复申请已批准'),
       ),
     );
@@ -276,7 +261,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       [alice, a.student_id, 'withdrawn'], [bob, b.student_id, 'rejected'], [helper, helperStudent.id, 'approved'],
     ]) {
       let row = await db.registration.create({ data: { activity_id: quotaActivity.id, student_id: studentId, status: 'exited' } });
-      const mine = async () => success(await client.request('/me/registrations?id=' + row.id)).items[0];
+      const mine = async () => (await client.read('/me/registrations?id=' + row.id)).items[0];
       assert.equal((await mine()).can_request_restoration, true);
       assert.equal((await request(client, 'restoration', { ...row, version: row.version + 1 })).code, 'version_conflict');
       const keys = [randomUUID(), randomUUID()];
@@ -309,15 +294,9 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     }
   });
   await t.test('百人批量处理在停用一人时整批回滚，启用后只生效一次', async () => {
-    const accounts = Array.from({ length: 100 }, (_, index) => ({
-      id: randomUUID(),
-      username: String(8100000000 + index),
-      display_name: '独立库学生' + index,
-      password_hash: 'fixture',
-    }));
-    await db.account.createMany({ data: accounts });
-    const students = accounts.map((r) => ({ id: randomUUID(), student_no: r.username, account_id: r.id }));
-    await db.student.createMany({ data: students });
+    const students = await seedStudents(db, Array.from({ length: 100 }, (_, index) => ({
+      username: String(8100000000 + index), display_name: '独立库学生' + index, password_hash: 'fixture',
+    })));
     const records = students.map((r) => ({
       id: randomUUID(),
       version: 1,
@@ -331,14 +310,14 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       registration_id: row.id, version: row.version, status: row.status,
       submitted_at: row.submitted_at, changed_at: row.submitted_at,
     })) });
-    const last = accounts.at(-1);
-    await db.account.update({ where: { id: last.id }, data: { active: false } });
+    const last = students.at(-1).account_id;
+    await db.account.update({ where: { id: last }, data: { active: false } });
     const before = await counts();
     const failure = await bulk(records, 'waitlisted');
     assert.equal(failure.status, 409);
     assert.equal(failure.details[0].resource_id, records.at(-1).id);
     assert.deepEqual(await counts(), before);
-    await db.account.update({ where: { id: last.id }, data: { active: true } });
+    await db.account.update({ where: { id: last }, data: { active: true } });
     const key = randomUUID();
     const result = await bulk(records, 'waitlisted', owner, key);
     assert.equal(success(result).affected_count, 100);
@@ -377,7 +356,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
   });
   await t.test('活动终态在同一事务取消申请，成员被移出后旧窗口提交失败', async () => {
     const submitted = success(await apply(owner), 201).items[0];
-    const ownRegistration = async () => success(await owner.request('/me/registrations?id=' + submitted.id)).items[0];
+    const ownRegistration = async () => (await owner.read('/me/registrations?id=' + submitted.id)).items[0];
     const restored = await helperRegistration();
     const supplement = await db.notificationEvent.findUniqueOrThrow({
       where: { event_key: `gathering:${restored.id}:${restored.version}:${source.id}` },
@@ -387,7 +366,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     // 给另一名已退出学生预置待恢复申请，与退出申请一起验证同事务收尾。
     await db.registration.update({ where: { id: b.id }, data: { status: 'exited' } });
     const restore = success(await request(bob, 'restoration', await registration(b)), 201);
-    success(await helper.request('/organizer/activities/' + id + '/exit-requests'));
+    await helper.read('/organizer/activities/' + id + '/exit-requests');
     await db.activityMember.deleteMany({ where: { activity_id: id, account_id: helperStudent.account_id } });
     assert.equal((await finish(helper, 'exit', q, 'approved')).status, 404);
     for (const status of ['cancelled', 'completed']) {
@@ -406,16 +385,16 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       assert.equal((await db.exitRequest.findUniqueOrThrow({ where: { id: q.id } })).status, 'pending');
     }
     const managePath = '/organizer/activities/' + id;
-    const current = success(await owner.request(managePath)).activity;
+    const current = (await owner.read(managePath)).activity;
     success(await write(owner, managePath + '/cancel', { expected_version: current.version, reason: '校区活动取消' }));
-    assert.equal(success(await owner.request(managePath)).cancellation_reason, '校区活动取消');
+    assert.equal((await owner.read(managePath)).cancellation_reason, '校区活动取消');
     assert.equal((await finish(owner, 'exit', q, 'approved')).status, 409);
     await worker.drain();
     assert.equal(await db.notice.count({ where: { source_event_id: supplement.id } }), 0);
     assert.equal((await db.notificationEvent.findUniqueOrThrow({ where: { id: supplement.id } })).status, 'superseded');
     assert.equal((await ownRegistration()).can_withdraw, false);
     assert.equal((await write(owner, '/me/registrations/' + submitted.id + '/withdraw', { expected_version: submitted.version })).code, 'invalid_state');
-    const results = success(await alice.request('/me/notices?notice_kind=result&page_size=100'));
+    const results = await alice.read('/me/notices?notice_kind=result&page_size=100');
     assert.ok(results.items.some((n) => n.body.includes('因活动取消或结束已取消')));
   });
   await t.test('活动取消与恢复批准争用同一活动锁，迟到集合补发作废', async () => {
@@ -441,8 +420,8 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal(event.payload.activity_title, content.title);
     const ids = [form.student_id, additional.student_id, helperStudent.id].sort();
     assert.deepEqual([...event.payload.recipient_student_ids].sort(), ids);
-    assert.equal((await alice.request('/activities/' + next.id)).data.status, 'cancelled');
-    const visible = success(await alice.request('/me/appeal-activities?status=cancelled'));
+    assert.equal((await alice.read('/activities/' + next.id)).status, 'cancelled');
+    const visible = await alice.read('/me/appeal-activities?status=cancelled');
     assert.ok(visible.items.some(item => item.id === next.id));
     success(await write(alice, '/me/appeals', { target_type: 'missing_hours', activity_id: next.id,
       service_date: new Date(Date.now() - 86400000).toISOString().slice(0, 10), description: '核对取消前已完成的服务' }), 201);
@@ -454,12 +433,12 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const events = await db.notificationEvent.findMany({ where: { activity_id: next.id, event_type: 'gathering_supplement' } });
     assert.equal(events.length, 1 + Number(won) + Number(promotion.status === 200));
     assert.ok(events.every(e => e.status === 'superseded'));
-    assert.equal(success(await alice.request('/me/notices?notice_kind=gathering&activity_id=' + next.id)).total, 0);
-    const [decision] = success(await alice.request('/me/notices?notice_kind=result&activity_id=' + next.id)).items;
+    assert.equal((await alice.read('/me/notices?notice_kind=gathering&activity_id=' + next.id)).total, 0);
+    const [decision] = (await alice.read('/me/notices?notice_kind=result&activity_id=' + next.id)).items;
     assert.match(decision.body, /已被录取.*活动已取消/);
     assert.doesNotMatch(decision.body, /按时参加活动/);
     assert.equal(decision.requires_ack, true);
-    const results = success(await bob.request('/me/notices?notice_kind=result&activity_id=' + next.id));
+    const results = await bob.read('/me/notices?notice_kind=result&activity_id=' + next.id);
     assert.equal(results.total, 1);
     assert.match(results.items[0].body, won ? /已批准/ : /已取消/);
   });
@@ -486,8 +465,11 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     ];
     const config = {...content,capacity:4,waitlist_capacity:2,registration_mode:'batch',questions,registration_items:items};
     const batch = await published('RECRUIT-SURVEY', config);
+    const window = new URLSearchParams({ scope: 'public', from: starts_at, to: ends_at, q: 'RECRUIT-SURVEY' });
+    const entry = (await alice.read('/timeline?' + window)).items.find(item => item.activity_id === batch.id);
+    assert.deepEqual([entry.registration_mode, entry.capacity], ['batch', 4]);
     const path = '/activities/' + batch.id;
-    const detail = async u => success(await u.request(path));
+    const detail = u => u.read(path);
     const version = (await detail(alice)).questionnaire_version;
     let revision = 1;
     const submit = (u, item_ids, extras, key) => write(u,path+'/registrations',{published_revision:revision,questionnaire_version:version,item_ids,...extras},key);
@@ -535,7 +517,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal(supplemental.answers.find(a=>a.question_id===fill).text,'可协助讲解');
     assert.equal(await db.questionnaireResponse.count({where:{activity_id:batch.id}}),1);
     const filters = encodeURIComponent(JSON.stringify([{question_id:single,option_id:opt.id},{question_id:fill,answer_text:'协助'}]));
-    const roster = async query => success(await owner.request('/organizer'+path+'/registrations?scope=managed&'+query));
+    const roster = query => owner.read('/organizer'+path+'/registrations?scope=managed&'+query);
     const all = await roster('answer_filters='+filters);
     assert.equal(all.total,3);
     assert.equal(all.unique_student_count,1);
@@ -577,11 +559,11 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const myList = await alice.request('/me/registrations');
     assert.ok(myList.data.items.some(r=>r.id===reapplyId));
     assert.ok(myList.data.items.every(r=>!Object.hasOwn(r,'answers') && !Object.hasOwn(r,'answer_history')));
-    const [myDetail] = success(await alice.request('/me/registrations?id='+reapplyId)).items;
+    const [myDetail] = (await alice.read('/me/registrations?id='+reapplyId)).items;
     assert.deepEqual(myDetail.answers,updated.answers);
     assert.deepEqual(myDetail.answer_history,updated.answer_history);
     assert.deepEqual(await roster('item_id='+role.toUpperCase()), await roster('item_id='+role));
-    for (const [actor, url] of [[alice,'/activities'],[alice,path],[alice,'/me/registrations?id='+reapplyId],[owner,'/organizer'+path+'/registrations?scope=managed']]) {
+    for (const [actor, url] of [[alice,'/activities'],[alice,path],[alice,'/me/participations'],[alice,'/me/registrations?id='+reapplyId],[owner,'/organizer'+path+'/registrations?scope=managed']]) {
       const result = await actor.raw(url);
       assert.equal(result.headers.get('cache-control'), 'private, no-store');
       await result.body.cancel();
@@ -591,12 +573,31 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const acceptedRows = success(await write(owner,'/organizer'+path+'/registration-decisions',{
       decision:'accepted',items:picked.map(r=>({registration_id:r.id,expected_version:r.version})),
     })).items;
+    const participation = query => alice.read('/me/participations?' + query);
+    const grouped = await participation('q=RECRUIT-SURVEY&status=accepted&page_size=1');
+    assert.equal(grouped.total, 1);
+    assert.equal(grouped.items[0].activity_id, batch.id);
+    const mine = grouped.items[0].registrations;
+    assert.deepEqual(mine.map(r => r.status).sort(), ['accepted', 'accepted', 'submitted']);
+    assert.deepEqual(mine.slice(0, 2).map(r => r.item_id), [role, second]);
+    assert.equal(grouped.items[0].registration_items, undefined);
+    assert.ok(mine.every(r => r.student_id === updated.student_id && !r.answers && !r.answer_history));
+    assert.equal(grouped.items[0].group_join_instructions, undefined);
+    assert.deepEqual((await participation('q=RECRUIT-SURVEY&status=submitted')).items, grouped.items);
+    const ids = await db.registration.findMany({ where: { student_id: updated.student_id }, distinct: ['activity_id'],
+      select: { activity_id: true }, orderBy: { activity: { activity_code: 'asc' } } });
+    assert.ok(ids.length > 1);
+    const pages = await Promise.all(ids.map((_, i) => participation('page_size=1&page=' + (i + 1))));
+    assert.ok(pages.every(p => p.total === ids.length));
+    assert.deepEqual(pages.flatMap(p => p.items.map(a => a.activity_id)), ids.map(r => r.activity_id));
+    assert.equal((await participation('page_size=1&page=' + (ids.length + 1))).items.length, 0);
+    assert.equal((await alice.request('/me/participations?status=invalid')).status, 422);
     const batchSource = success(await write(owner, '/organizer' + path + '/notices', gathering), 201);
     assert.equal(batchSource.recipient_count, 1);
-    const pendingGathering = async () => success(await alice.request('/me/notices?activity_id=' + batch.id +
+    const pendingGathering = async () => (await alice.read('/me/notices?activity_id=' + batch.id +
       '&notice_kind=gathering&unacknowledged_only=true')).items;
     const quit = success(await request(alice,'exit',acceptedRows[0]),201);
-    assert.equal(success(await alice.request('/me/exit-requests?registration_id='+acceptedRows[1].id)).total,0);
+    assert.equal((await alice.read('/me/exit-requests?registration_id='+acceptedRows[1].id)).total,0);
     success(await finish(owner,'exit',quit,'approved'));
     // 同一活动同时读取，已录取、待处理和未报名者只收到本人的投影。
     const simultaneous = await Promise.all([alice, bob, helper].map(client => client.request(path)));
@@ -620,16 +621,16 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal(supplement.source_notice_id, batchSource.id);
     assert.equal(supplement.information_version, batchSource.information_version);
     const receiptPath = '/organizer/notices/' + batchSource.id + '/receipts';
-    const pendingReceipt = success(await owner.request(receiptPath + '?follow_up_only=true'));
+    const pendingReceipt = await owner.read(receiptPath + '?follow_up_only=true');
     assert.deepEqual(pendingReceipt.items.map(row => row.notice_id), [supplement.id]);
-    assert.deepEqual(success(await owner.request(receiptPath)).items.map(row => row.notice_id), [batchSource.id]);
+    assert.deepEqual((await owner.read(receiptPath)).items.map(row => row.notice_id), [batchSource.id]);
     const confirmed = success(await write(alice, '/me/notices/' + supplement.id + '/ack'));
-    assert.equal(success(await owner.request(receiptPath + '?follow_up_only=true')).total, 0);
+    assert.equal((await owner.read(receiptPath + '?follow_up_only=true')).total, 0);
     const updatedSource = success(await write(owner, '/organizer' + path + '/notices', {
       ...gathering, body: '西门', supersedes_id: batchSource.id,
     }), 201);
     assert.deepEqual((await pendingGathering()).map(row => row.id), [updatedSource.id]);
-    const retired = success(await alice.request('/me/notices?notice_id=' + supplement.id)).items[0];
+    const retired = (await alice.read('/me/notices?notice_id=' + supplement.id)).items[0];
     assert.equal(retired.is_current, false);
     assert.equal(retired.acknowledged_at, confirmed.acknowledged_at);
 
@@ -683,10 +684,9 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
         { id: free, role: '引导', capacity: 1, waitlist_capacity: 0 },
       ],
     });
-    const prepared = Array.from({length:14},(_,i)=>({id:randomUUID(),username:String(8200000000+i),display_name:'名额测试'+i}));
-    await db.account.createMany({data:prepared});
-    const fixtureStudents = prepared.map(a=>({id:randomUUID(),student_no:a.username,account_id:a.id}));
-    await db.student.createMany({data:fixtureStudents});
+    const fixtureStudents = await seedStudents(db, Array.from({ length: 14 }, (_, i) => ({
+      username: String(8200000000 + i), display_name: '名额测试' + i,
+    })));
     await db.registration.createMany({data:fixtureStudents.map(r=>({student_id:r.id,activity_id:next.id,item_id:full,item_label:'讲解',status:'submitted'}))});
     const post = (u, ids) => write(u,'/activities/'+next.id+'/registrations',{published_revision:1,item_ids:ids});
     const results = await Promise.all([post(alice,[full]),post(bob,[full])]);
@@ -699,15 +699,22 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.ok(rows.every(r=>r.status==='submitted'));
     const decide = (rows, decision) => write(owner,'/organizer/activities/'+next.id+'/registration-decisions',{items:items(rows),decision});
     success(await decide(rows.slice(0,9),'accepted'));
-    assert.equal((await decide(rows.slice(9,10),'accepted')).code,'capacity_conflict');
-    success(await decide(rows.slice(9),'waitlisted'));
     const noWait = success(await post(lose,[free]),201).items[0];
+    const blocked = await decide([noWait, rows[9]], 'accepted');
+    assert.equal(blocked.code, 'capacity_conflict');
+    assert.deepEqual(blocked.details.map(d => [d.row, d.resource_id]), [[2, rows[9].id]]);
+    assert.equal((await registration(noWait)).status, 'submitted');
+    success(await decide(rows.slice(9),'waitlisted'));
     assert.equal((await decide([noWait],'waitlisted')).code,'capacity_conflict');
     const winner = lose === alice ? bob : alice;
     const conflict = await post(winner, [full, free]);
     assert.equal(conflict.code, 'capacity_conflict');
     assert.equal(conflict.details[0].row, 2);
     assert.equal(conflict.details[0].resource_id, free);
+    const refused = success(await decide([noWait], 'rejected')).items[0];
+    success(await post(winner, [full, free]), 201);
+    assert.equal((await decide([refused], 'accepted')).details[0].message, '引导 · 报名已满');
+    assert.equal((await registration(refused)).status, 'rejected');
   });
 
   await t.test('按统一窗口报名和办理已过及进行中场次，未来场次可独立申请退出', async () => {
@@ -735,8 +742,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal((await request(alice,'exit',accepted[0])).code,'invalid_state');
     success(await request(alice,'exit',accepted[1]),201);
   });
-
-});
+}
 
 test('精确安排的最后实际结束时刻关闭招募，覆盖跨午夜、周期停办和补场', () => {
   const duration = { duration_start_date: '2026-11-01', duration_end_date: '2026-11-30' };

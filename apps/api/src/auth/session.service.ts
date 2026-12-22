@@ -1,16 +1,17 @@
+import { apiPath, sessionCookie } from '@hongyan/contracts/fields';
+import { WorkerLoop } from '../jobs/queue.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit, type OnModuleDestroy } from '@nestjs/common';
 import { parse } from 'cookie';
 import type { Response } from 'express';
 import { Database } from '../database.js';
 
-const cookieName = 'volunteer_session';
-const cookieOptions = { httpOnly: true, secure: true, sameSite: 'lax', path: '/api/v1' } as const;
+const cookieOptions = { httpOnly: true, secure: true, sameSite: 'lax', path: apiPath } as const;
 export function clearCookie(res: Response) {
-  res.clearCookie(cookieName, cookieOptions);
+  res.clearCookie(sessionCookie, cookieOptions);
 }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-export const cookieHash = (header?: string) => hash(parse(header ?? '')[cookieName] ?? '');
+export const cookieHash = (header?: string) => hash(parse(header ?? '')[sessionCookie] ?? '');
 
 export function issueSession(account_id?: string) {
   const value = randomBytes(32).toString('base64url');
@@ -25,32 +26,22 @@ export function issueSession(account_id?: string) {
   };
 }
 export function setCookie(res: Response, issued: ReturnType<typeof issueSession>) {
-  res.cookie(cookieName, issued.value, { ...cookieOptions, expires: issued.data.expires_at });
+  res.cookie(sessionCookie, issued.value, { ...cookieOptions, expires: issued.data.expires_at });
 }
 
 @Injectable()
 export class SessionService implements OnModuleInit, OnModuleDestroy {
-  private timer?: NodeJS.Timeout;
-  private active?: Promise<void>;
-  private stopped = false;
+  private readonly loop = new WorkerLoop();
   onModuleInit() {
-    this.timer = setInterval(() => {
+    this.loop.start(60_000, () => {
       void this.cleanupExpired().catch(error => Logger.error({ worker: 'session-cleanup', error: error.name }));
-    }, 60000);
-    this.timer.unref();
+    });
   }
-  async onModuleDestroy() {
-    this.stopped = true;
-    clearInterval(this.timer);
-    await this.active;
-  }
-  cleanupExpired() {
-    if (this.stopped) return Promise.resolve();
-    return this.active ??= this.cleanup().finally(() => { this.active = undefined; });
-  }
+  onModuleDestroy() { return this.loop.stop(); }
+  cleanupExpired() { return this.loop.run(() => this.cleanup()); }
   private async cleanup() {
     const start = performance.now();
-    for (let batch = 0; batch < 10 && !this.stopped; batch++) {
+    for (let batch = 0; batch < 10 && !this.loop.stopped; batch++) {
       const [sessions, windows] = await this.db.$transaction([
         this.db.$executeRaw`DELETE FROM http_session WHERE id_hash IN (
           SELECT id_hash FROM http_session WHERE expires_at <= CURRENT_TIMESTAMP

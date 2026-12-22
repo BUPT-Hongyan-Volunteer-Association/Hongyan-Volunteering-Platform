@@ -1,26 +1,28 @@
+import { localDate, parseCalendarDate } from '@hongyan/contracts/calendar';
 import { incidentLabels, incidentParticipants } from './incident-data.js';
 import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
-import type { ActivityInput, Incident as View, IncidentDecision, IncidentEdit, IncidentInput, VersionAction, ReasonAction, StudentEvidencePublication } from '@hongyan/contracts/types';
-import { managedScope, pagination, publishedRevision, staff, type LoadedActivity } from '../activities/read.js';
-import { parseCalendarDate, serviceDayMilliseconds } from '../activities/schedule.js';
+import type { ActivityInput, Incident as View, IncidentEdit, IncidentInput, ReasonAction } from '@hongyan/contracts/types';
+import { managedScope, publishedRevision, type LoadedActivity } from '../activities/read.js';
+import { serviceDayMilliseconds } from '../activities/schedule.js';
 import { validate } from '../validation.js';
-import { BusinessError, checkVersion, wrongState, denied, envelope, invalid, isUuid, invisible } from '../http.js';
+import { BusinessError, checkVersion, wrongState, denied, envelope, invalid, isUuid, invisible, pagination } from '../http.js';
 import { Workflow } from '../workflow.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { audit, auditMany } from '../audit.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { bindEvidence, evidenceFileView, withEvidenceFiles } from './evidence.js';
 import { enqueueHourNotices } from './events.js';
 import { dateText, lockLedger } from './ledger-data.js';
-import { beijingDay, normalizeFact } from './values.js';
+import { normalizeFact } from './values.js';
+import { staff } from '../auth/account-access.js';
 
 type Audience = 'own' | 'staff' | 'organizer';
 type IncidentWithEvidence = Prisma.IncidentGetPayload<{ include: typeof withEvidenceFiles }>;
 
 function incidentFields(input: IncidentEdit | IncidentInput, now: Date) {
   const day = parseCalendarDate(input.service_date);
-  if (!day || input.service_date > beijingDay(now)) invalid('service_date', '请选择有效且非未来的日期');
+  if (!day || input.service_date > localDate(now)) invalid('service_date', '请选择有效且非未来的日期');
   const facts = normalizeFact(input.facts);
   if (!facts) invalid('facts', '请填写情况说明');
   return { service_date: day, occurred_at: null, facts, kind: input.kind };
@@ -75,7 +77,7 @@ export class HourIncidentsController {
 
   @Post('organizer/activities/:id/incidents')
   report(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
-    const input = validate<IncidentInput>('incident_input', req.body);
+    const input = validate('incident_input', req.body);
     const fields = incidentFields(input, req.receivedAt);
     return this.workflow.run(req, { publishedActivityId: id }, 'workspace', async (tx, activity, actor) => {
       checkServiceDate(activity!, fields);
@@ -120,13 +122,13 @@ export class HourIncidentsController {
 
   @Put('organizer/activities/:id/incidents/:incidentId')
   edit(@Param('id', ParseUUIDPipe) activityId: string, @Param('incidentId', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
-    const input = validate<IncidentEdit>('incident_edit', req.body);
+    const input = validate('incident_edit', req.body);
     return this.updatePending(activityId, id, req, input.expected_version, incidentFields(input, req.receivedAt));
   }
 
   @Delete('organizer/activities/:id/incidents/:incidentId')
   withdraw(@Param('id', ParseUUIDPipe) activityId: string, @Param('incidentId', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
-    const input = validate<VersionAction>('version_action', req.body);
+    const input = validate('version_action', req.body);
     return this.updatePending(activityId, id, req, input.expected_version);
   }
 
@@ -211,13 +213,13 @@ export class HourIncidentsController {
       const labels = await incidentLabels(tx, items, audience === 'own');
       return envelope({ items: items.map(row => ({ ...incidentView(row, audience, actorId), ...labels(row) })), page: page.page,
         page_size: page.page_size, total: await tx.incident.count({ where }) });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Put('admin/incidents/:id/student-evidence')
   async publish(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
     if (!staff(req.actor)) denied();
-    const input = validate<StudentEvidencePublication>('student_evidence_publication', req.body);
+    const input = validate('student_evidence_publication', req.body);
     const reason = input.reason.trim();
     if (!reason) invalid('reason', '请填写向本人展示的材料说明');
     const ids = input.student_visible_file_ids.map(fileId => fileId.toLowerCase());
@@ -247,13 +249,13 @@ export class HourIncidentsController {
 
   @Post('admin/incidents/:id/decision') @HttpCode(200)
   decide(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
-    const input = validate<IncidentDecision>('incident_decision', req.body);
+    const input = validate('incident_decision', req.body);
     return this.change(req, id, input, input.decision, input.student_summary?.trim());
   }
 
   @Post('admin/incidents/:id/revoke') @HttpCode(200)
   revoke(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
-    return this.change(req, id, validate<ReasonAction>('reason_action', req.body), 'revoked');
+    return this.change(req, id, validate('reason_action', req.body), 'revoked');
   }
 
   private async change(req: SessionRequest, id: string, input: ReasonAction, status: 'confirmed' | 'rejected' | 'revoked', studentSummary?: string) {

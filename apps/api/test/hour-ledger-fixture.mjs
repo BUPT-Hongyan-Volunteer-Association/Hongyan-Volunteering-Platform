@@ -30,9 +30,13 @@ export function ledgerWorkbook(activity, entries) {
   }).join(''));
 }
 
-export async function seedApprovedHours(db, record, submittedBy) {
-  const batch = await db.hourImportBatch.create({ data: { activity_id: record.activity_id, mode: 'new',
+export function approvedBatch(db, activity_id, submittedBy) {
+  return db.hourImportBatch.create({ data: { activity_id, mode: 'new',
     status: 'approved', submitted_by: submittedBy, validation_by: submittedBy, reviewed_at: new Date(),
     metadata: {}, summary: {} } });
+}
+
+export async function seedApprovedHours(db, record, submittedBy) {
+  const batch = await approvedBatch(db, record.activity_id, submittedBy);
   return db.hourRecord.create({ data: { ...record, batch_id: batch.id } });
 }

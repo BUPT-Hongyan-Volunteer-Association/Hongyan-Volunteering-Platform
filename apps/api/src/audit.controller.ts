@@ -1,11 +1,10 @@
 import { Controller, Get, Query, Req } from '@nestjs/common';
 import type { Prisma } from './generated/prisma/client.js';
-import { pagination, staff } from './activities/read.js';
 import type { SessionRequest } from './auth/session.guard.js';
-import { Database } from './database.js';
-import { denied, envelope, invalid, isUuid } from './http.js';
+import { Database, readSnapshot } from './database.js';
+import { denied, envelope, invalid, isUuid, pagination } from './http.js';
+import { staff } from './auth/account-access.js';
 
-const snapshot = { isolationLevel: 'RepeatableRead' } as const;
 
 function text(value: Prisma.JsonValue | null) {
   if (value === null) return undefined;
@@ -62,7 +61,7 @@ export class AuditController {
         page_size,
         total,
       };
-    }, snapshot);
+    }, readSnapshot);
     return envelope(result);
   }
 }

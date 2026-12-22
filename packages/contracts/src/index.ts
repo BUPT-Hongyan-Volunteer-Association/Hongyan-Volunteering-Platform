@@ -1,3 +1,4 @@
+import { authPaths } from './generated/fields.gen';
 import { client } from './generated/client.gen';
 import { changePassword, getCsrf, getProfile } from './generated/sdk.gen';
 import type { Error as ContractError } from './generated/types.gen';
@@ -30,7 +31,7 @@ export const isCsrfMismatch = (error: unknown) => error instanceof ApiError && e
   error.body?.code === 'forbidden' && error.body.details?.some(detail => detail.field === 'csrf_token') === true;
 
 client.interceptors.error.use((error, response) => {
-  if (response?.status === 401 && !response.url.endsWith('/auth/login')) {
+  if (response?.status === 401 && !response.url.endsWith(authPaths.login)) {
     window.dispatchEvent(new Event('hongyan-session-expired'));
   }
   return new ApiError(response?.status, isContractError(error) ? error : undefined);
@@ -50,7 +51,7 @@ export async function openSession() {
   csrfToken = undefined;
   const session = await sessionCredentials();
   csrfToken = session.csrf_token;
-  return { expiresAt: session.expires_at };
+  return { expiresAt: session.expires_at, testEnvironment: session.test_environment === true };
 }
 
 /** 仅在同一账号的最新身份核验通过后接纳新令牌。写请求由用户复核后另行发起。 */

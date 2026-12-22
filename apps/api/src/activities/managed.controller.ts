@@ -1,15 +1,16 @@
+import { studentNumber } from '@hongyan/contracts/fields';
 import { parseActivityFilters } from './filters.js';
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
-import type { MemberAdd, MemberReplacement, OwnerTransfer, ReasonAction } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
 import { audit } from '../audit.js';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { Database, type Tx } from '../database.js';
+import { Database, type Tx, readSnapshot } from '../database.js';
 import { BusinessError, envelope, invalid, invisible, checkVersion } from '../http.js';
 import { activityPage } from './list.js';
-import { eligibleOrganizer, managedScope, staff, teamManagerScope } from './read.js';
+import { managedScope, teamManagerScope } from './read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
+import { staff, eligibleOrganizer } from '../auth/account-access.js';
 
 async function readTeam(db: Tx, where: Prisma.ActivityWhereInput) {
   const row = await db.activity.findFirst({
@@ -63,6 +64,9 @@ export class ManagedController {
   @Get() async list(@Req() req: SessionRequest, @Query() q: Record<string, string>) {
     const scope = q.revision_scope === 'published' ? 'published' : 'working';
     const range = parseActivityFilters(q, true);
+    const { projection } = q;
+    if (projection !== undefined && projection !== 'summary' && projection !== 'compact')
+      invalid('projection', '活动列表摘要类型无效');
     const access = managedScope(req.actor, q.scope);
     const where = {
       AND: [
@@ -77,7 +81,7 @@ export class ManagedController {
       ],
     };
     return envelope(await activityPage(this.db, where, scope, q, {
-      range, showOwnerAvailability: staff(req.actor) && q.scope !== 'managed',
+      range, projection, showOwnerAvailability: staff(req.actor) && q.scope !== 'managed',
     }));
   }
   @Get(':id/members') async members(
@@ -87,14 +91,14 @@ export class ManagedController {
     return this.db.$transaction(async tx => {
       const team = await readTeam(tx, { id, ...managedScope(req.actor) });
       return envelope(staff(req.actor) ? await staffTeam(tx, team) : team);
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Get(':id/member-candidates')
   @Header('Cache-Control', 'no-store')
   async candidate(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string,
     @Query('student_no') number: string) {
-    if (typeof number !== 'string' || !/^[0-9]{10}$/.test(number)) invalid('student_no', '请输入完整的十位学号');
+    if (typeof number !== 'string' || !studentNumber.test(number)) invalid('student_no', '请输入完整的十位学号');
     return this.db.$transaction(async tx => {
       if (!await tx.activity.count({ where: { id, ...teamManagerScope(req.actor) } })) invisible();
       const match = await tx.student.findFirst({
@@ -103,14 +107,14 @@ export class ManagedController {
       });
       return envelope({ items: match ? [{ account_id: match.account_id, student_no: match.student_no,
         display_name: match.account.display_name }] : [] });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Post(':id/members')
   @HttpCode(200)
   add(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.workflow.run(req, { teamId: id }, 'team', async (tx, _row, actor, reauthorize) => {
-      const input = validate<MemberAdd>('member_add', body);
+      const input = validate('member_add', body);
       const target = input.account_id.toLowerCase();
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写添加原因');
@@ -129,7 +133,7 @@ export class ManagedController {
   remove(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string,
     @Param('account_id', ParseUUIDPipe) accountId: string, @Body() body: unknown) {
     return this.workflow.run(req, { teamId: id }, 'team', async (tx, _row, actor, reauthorize) => {
-      const input = validate<ReasonAction>('reason_action', body);
+      const input = validate('reason_action', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写移除原因');
       await tx.$queryRaw`SELECT id FROM account WHERE id = ${actor.account_id}::uuid FOR SHARE`;
@@ -149,7 +153,7 @@ export class ManagedController {
   @HttpCode(200)
   transfer(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.workflow.run(req, { teamId: id }, 'team', async (tx, _row, actor, reauthorize) => {
-      const input = validate<OwnerTransfer>('owner_transfer', body);
+      const input = validate('owner_transfer', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写交接原因');
       const target = input.target_account_id.toLowerCase();
@@ -173,7 +177,7 @@ export class AdminTeamController {
   @Put(':id/members')
   replace(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.workflow.run(req, { teamId: id }, 'review', async (tx, _row, actor, reauthorize) => {
-      const input = validate<MemberReplacement>('member_replacement', body);
+      const input = validate('member_replacement', body);
       const reason = input.reason.trim();
       if (!reason) invalid('reason', '请填写成员调整原因');
       const desired = new Map(input.members.map(member => [member.account_id.toLowerCase(), member.member_role]));

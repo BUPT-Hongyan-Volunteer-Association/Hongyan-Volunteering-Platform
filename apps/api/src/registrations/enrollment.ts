@@ -5,7 +5,7 @@ import type {
   SurveyAnswer,
   RegistrationInput,
 } from '@hongyan/contracts/types';
-import { activeRegistrationStatuses, registrationItemLabel, selectionRestriction } from '@hongyan/contracts/activity';
+import { activeRegistrationStatuses, registrationCapacity, registrationItemLabel, selectedByItem, selectionRestriction } from '@hongyan/contracts/activity';
 import { json, stable, type Tx } from '../database.js';
 import type { QuestionnaireAnswer, Registration } from '../generated/prisma/client.js';
 import { BusinessError, invalid } from '../http.js';
@@ -58,7 +58,7 @@ export function inventoryFromCounts(content: ActivityInput | undefined, counts: 
     const waitlisted_count = count?.get('waitlisted') ?? 0;
     const submitted_count = count?.get('submitted') ?? 0;
     const active_count = accepted_count + waitlisted_count + submitted_count;
-    return {
+    const pool = {
       ...(item.id !== wholeItemId && { item_id: item.id }),
       item_label: item.label,
       capacity: item.capacity,
@@ -67,39 +67,31 @@ export function inventoryFromCounts(content: ActivityInput | undefined, counts: 
       accepted_count,
       waitlisted_count,
       active_count,
-      remaining: Math.max(0, item.capacity + item.waitlist_capacity - active_count),
     };
+    return { ...pool, remaining: Math.max(0, registrationCapacity(pool).active) };
   });
 }
 
-type Change = { item_id: string; status: string; previous?: string; id?: string; row?: number };
-const active = (status?: string) => activeRegistrationStatuses.some((s) => s === status);
-export function capacityConflict(pool: ReturnType<typeof inventoryFromCounts>[number]) {
-  if (pool.accepted_count > pool.capacity) return '录取名额不足';
-  if (pool.waitlisted_count > pool.waitlist_capacity) return '候补名额不足';
-  if (pool.active_count > pool.capacity + pool.waitlist_capacity) return '报名已满';
-  return '';
-}
-
-export async function checkCapacity(tx: Tx, activity_id: string, content: ActivityInput, changes: Change[]) {
-  const inventory = await registrationInventory(tx, activity_id, content, new Set(changes.map(change => change.item_id)));
-  const byItem = new Map(inventory.map((pool) => [pool.item_id ?? wholeItemId, pool]));
-  for (const change of changes) {
-    const pool = byItem.get(change.item_id);
-    if (!pool) invalid('item_ids', '该报名项已调整，请刷新后核对');
-    pool.active_count += Number(active(change.status)) - Number(active(change.previous));
-    pool.accepted_count += Number(change.status === 'accepted') - Number(change.previous === 'accepted');
-    pool.waitlisted_count += Number(change.status === 'waitlisted') - Number(change.previous === 'waitlisted');
-  }
-  const conflicts = changes.flatMap((change, index) => {
-    const pool = byItem.get(change.item_id)!;
-    const reason = capacityConflict(pool);
+type Selection = { item_id: string; status?: string; id?: string; row?: number };
+export async function checkCapacity(
+  tx: Tx, activity_id: string, content: ActivityInput, rows: Selection[], target: 'submitted' | 'accepted' | 'waitlisted',
+) {
+  const groups = selectedByItem(rows);
+  const inventory = await registrationInventory(tx, activity_id, content, new Set(rows.map(row => row.item_id)));
+  const byItem = new Map(inventory.map(pool => {
+    const id = pool.item_id ?? wholeItemId;
+    return [id, { label: pool.item_label, reason: registrationCapacity(pool, groups.get(id)).conflict(target) }];
+  }));
+  const conflicts = rows.flatMap((change, index) => {
+    const result = byItem.get(change.item_id);
+    if (!result) invalid('item_ids', '该报名项已调整，请刷新后核对');
+    const { label, reason } = result;
     return reason ? [{
       field: change.id ? 'items' : 'item_ids',
       row: change.row ?? index + 1,
       resource_id: change.id ?? change.item_id,
       code: 'capacity_conflict',
-      message: pool.item_label + ' · ' + reason,
+      message: label + ' · ' + reason,
     }] : [];
   });
   if (conflicts.length) throw new BusinessError(409, 'capacity_conflict', conflicts[0].message, conflicts);

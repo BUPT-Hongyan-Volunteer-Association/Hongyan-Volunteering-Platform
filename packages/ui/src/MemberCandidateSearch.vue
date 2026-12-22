@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { studentNumber } from '@hongyan/contracts/fields';
 import { onScopeDispose, ref, watch } from 'vue';
 import { findActivityMemberCandidate, type ActivityMemberCandidate } from '@hongyan/contracts';
 
@@ -18,7 +19,7 @@ async function lookup() {
   if (props.disabled) return;
   reset();
   emit('clear');
-  if (!/^\d{10}$/.test(number.value)) { hint.value = '请输入完整的十位学号'; return; }
+  if (!studentNumber.test(number.value)) { hint.value = '请输入完整的十位学号'; return; }
   const current = new AbortController();
   request = current;
   looking.value = true;

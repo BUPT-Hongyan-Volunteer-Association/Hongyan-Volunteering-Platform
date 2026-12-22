@@ -1,21 +1,23 @@
 <script setup lang="ts">
+import { beijingISO, beijingInput, localDateTime } from '@hongyan/contracts/calendar';
+import { pageSize } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Pager from '@hongyan/ui/Pager.vue';
-import { beijingInput, beijingISO, localDateTime } from '@hongyan/ui/activityDisplay';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
 import { pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import { listAuditEvents } from '@hongyan/contracts';
 
 const route = useRoute(),
   router = useRouter();
-const size = 20;
+const size = pageSize.default;
 const actionLabels: Record<string, string> = {
   upload: '上传', publish_student_evidence: '设置本人可见材料',
   submit: '提交', withdraw: '撤回', approve: '批准', reject: '驳回', approved: '批准', rejected: '驳回',
   confirmed: '核实属实', revoked: '撤销', resolved: '结案', in_review: '受理', cancelled: '取消',
   publish: '发布', supersede: '发布新版', read: '标记已读', acknowledge: '确认收到', retry: '重新排队',
   create: '创建', download: '下载', update_student: '更新学生档案', decide_registrations: '处理报名',
+  initialize_tech_admin: '初始化首位技术管理员', load_trial: '装载测试场景',
   set_account_status: '调整账号状态', set_account_roles: '调整角色授权', create_staff_account: '创建后台账号',
   issue_temporary_password: '签发临时凭证', reset_password: '重置登录凭证', review_activity: '审核活动',
   add_activity_member: '添加活动成员', remove_activity_member: '移除活动成员',

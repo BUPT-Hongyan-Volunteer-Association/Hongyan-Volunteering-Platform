@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -11,12 +13,12 @@ import DiscardFormButton from './DiscardFormButton.vue';
 import IncidentEvidencePublication from './IncidentEvidencePublication.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
-import { beijing, incidentKinds } from './hourDisplay';
-import { message, noAccess, onPageOverflow, usePageRead } from './usePageRead';
+import { incidentKinds } from './hourDisplay';
+import { listSize, message, noAccess, onPageOverflow, usePageRead } from './usePageRead';
 
 const props = defineProps<{ mode: 'self' | 'organizer' | 'admin'; activityId?: string; serviceDate?: string; history?: boolean; paused?: boolean }>();
-const emit = defineEmits<{ denied: []; edit: [row: Incident] }>();
-const router = useRouter(), route = useRoute(), page = ref(1), size = 15;
+const emit = defineEmits<{ denied: []; edit: [row: Incident]; reviewed: [] }>();
+const router = useRouter(), route = useRoute(), page = ref(1);
 const studentId = computed(() => typeof route.query.student_id === 'string' ? route.query.student_id : undefined);
 const incidentId = computed(() => props.mode !== 'organizer' && typeof route.query.incident_id === 'string' ? route.query.incident_id : undefined);
 const sourceBatch = computed(() => props.mode === 'self' && typeof route.query.source_batch_id === 'string' ? route.query.source_batch_id : undefined);
@@ -30,7 +32,7 @@ const status = computed(() => {
 });
 const { data, loading, error, refresh } = usePageRead(
   () => [props.mode, props.history, props.serviceDate, activityFilter.value, route.params.id, studentId.value, incidentId.value, sourceBatch.value, page.value, status.value], async (signal) => {
-    const query = { page: page.value, page_size: size };
+    const query = { page: page.value, page_size: listSize.queue };
     const options = { query, signal, throwOnError: true as const };
     if (props.mode === 'self') return (await listMyIncidents({ ...options, query: { ...query, view: props.history ? 'activity' : 'violations', activity_id: activityFilter.value, incident_id: incidentId.value, source_batch_id: sourceBatch.value } })).data.data;
     if (props.mode === 'organizer') return (await listActivityIncidents({
@@ -99,6 +101,7 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
     }
     command.confirmed(); selected.value = undefined;
     result.value = '异常记录' + labels[kind];
+    if (kind !== 'revoked') emit('reviewed');
     await refresh();
   } catch (error) {
     if (noAccess(error) || error instanceof ApiError && error.status === 409) {
@@ -145,7 +148,7 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
         <p v-if="row.student_summary">本人可见说明：{{ row.student_summary }}</p>
         <p v-if="row.revoke_reason">撤销原因：{{ row.revoke_reason }}</p>
         <div v-if="mode === 'admin' && row.revoked_at" class="meta-line">
-          <span>撤销时间 {{ beijing(row.revoked_at) }}</span><span v-if="row.revoked_by">撤销人 {{ row.revoked_by }}</span>
+          <span>撤销时间 {{ localDateTime(row.revoked_at) }}</span><span v-if="row.revoked_by">撤销人 {{ row.revoked_by }}</span>
         </div>
         <section v-if="row.evidence_file_ids?.length">
           <h3>{{ mode === 'self' ? '本人可见材料' : '异常原件' }}</h3>
@@ -175,9 +178,9 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
           @done="closePublication(true)" @cancel="closePublication()" @refresh="closePublication(false, $event)" />
         <fieldset v-if="selected?.id === row.id && row.status === 'pending'" :disabled="busy || loading">
           <legend>核实意见</legend>
-          <label>异常处理原因<textarea v-model="reason" rows="2" maxlength="2000" /></label>
+          <label>异常处理原因<textarea v-model="reason" rows="2" :maxlength="maxLength.incident_decision.reason" /></label>
           <label>给学生的核实说明（选填）
-            <textarea v-model="studentSummary" rows="2" maxlength="2000" placeholder="审核后向当事人展示，请仅填写本人可见的事实" />
+            <textarea v-model="studentSummary" rows="2" :maxlength="maxLength.incident_decision.student_summary" placeholder="审核后向当事人展示，请仅填写本人可见的事实" />
           </label>
           <div class="page-actions">
             <button class="primary" :disabled="!reason.trim()" @click="decide('confirmed')">认定违规</button>
@@ -191,7 +194,7 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
           @close="selected = undefined" @confirm="decide('revoked')">
           <p>{{ row.student_name ?? row.student_no }} · {{ row.activity_title }} · {{ row.service_date }}</p>
           <p v-if="row.facts">{{ row.facts }}</p>
-          <label class="revoke-reason">撤销原因<textarea v-model="reason" rows="2" maxlength="2000" required :disabled="busy || loading" /></label>
+          <label class="revoke-reason">撤销原因<textarea v-model="reason" rows="2" :maxlength="maxLength.reason_action.reason" required :disabled="busy || loading" /></label>
         </ConfirmAction>
       </li>
     </ul>

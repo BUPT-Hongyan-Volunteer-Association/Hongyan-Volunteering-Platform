@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -8,8 +10,7 @@ import {
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
-import { onPageOverflow, message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, onPageOverflow, message, noAccess, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import { requestStates, requestKinds, type RequestKind } from './labels';
 
 const props = defineProps<{ activityId: string; requestId?: string; writesPaused?: boolean }>();
@@ -44,7 +45,7 @@ const kind = computed<RequestKind>(() => resolvedKind.value ?? 'exit');
 const listQuery = computed(() => ({ ...route.query, kind: resolvedKind.value }));
 const { data: queue, loading, error: listError, refresh: reloadList, clear: clearList } = usePageRead(
   () => [props.activityId, resolvedKind.value, status.value, page.value],
-  async signal => resolvedKind.value && read(resolvedKind.value, signal, { page: page.value, page_size: 10,
+  async signal => resolvedKind.value && read(resolvedKind.value, signal, { page: page.value, page_size: listSize.summary,
     status: Object.hasOwn(requestStates, status.value) ? status.value as ExitRequest['status'] : undefined }),
   denied,
 );
@@ -173,7 +174,7 @@ async function decide(decision: 'approved' | 'rejected') {
           </dl>
           <form v-if="detail.row.status === 'pending'" @submit.prevent="decide('approved')">
             <p>{{ detail.kind === 'exit' ? '批准后释放该生名额' : '批准时重新核对余量，成功后占用一个名额' }}</p>
-            <label>处理说明（驳回必填）<textarea v-model="reason" maxlength="2000" rows="2" /></label>
+            <label>处理说明（驳回必填）<textarea v-model="reason" :maxlength="maxLength.review_decision.reason" rows="2" /></label>
             <div class="page-actions">
               <button class="primary" :disabled="busy || writesPaused || conflict">批准{{ detail.kind === 'exit' ? '退出' : '恢复' }}</button>
               <button type="button" :disabled="busy || writesPaused || conflict || !reason.trim()" @click="decide('rejected')">驳回{{ detail.kind === 'exit' ? '退出' : '恢复' }}</button>

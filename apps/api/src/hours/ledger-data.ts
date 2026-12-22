@@ -4,7 +4,7 @@ import { BusinessError } from '../http.js';
 import { hourWarnings } from './warnings.js';
 import { hourTenths, scheduleCoverage } from './values.js';
 
-export interface StudentDay {
+interface StudentDay {
   student_id: string;
   service_date: string;
 }
@@ -20,7 +20,7 @@ export function versionConflict(message = '账务或获批安排已变化，请�
   throw new BusinessError(409, 'version_conflict', message);
 }
 
-export function distinctDays(rows: readonly StudentDay[]) {
+function distinctDays(rows: readonly StudentDay[]) {
   return [...new Map(rows.map(({ student_id, service_date }) =>
     [dayKey({ student_id, service_date }), { student_id, service_date }])).values()];
 }

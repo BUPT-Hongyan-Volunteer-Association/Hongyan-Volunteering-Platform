@@ -1,16 +1,16 @@
 import { Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import type { AppealDecision, AppealInput } from '@hongyan/contracts/types';
-import { publicActivityStatuses } from '../activities/filters.js';
+import { isPublicActivityStatus } from '@hongyan/contracts/activity';
 import { activityPage } from '../activities/list.js';
-import { managedScope, pagination, staff } from '../activities/read.js';
+import { managedScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import { denied, envelope, invalid, isUuid, invisible } from '../http.js';
+import { checkSearch, denied, envelope, invalid, isUuid, invisible, pagination } from '../http.js';
 import { organizerFeedbackTypes } from './events.js';
 import { appealActivity, appealActivityScope, appealInclude, appealViews, createAppeal, decideAppeal, openAppealStates, resolutionSources } from './appeals.js';
+import { staff } from '../auth/account-access.js';
 
 type QueryValues = Record<string, string>;
 
@@ -21,7 +21,7 @@ export class HourAppealsController {
   @Post('me/appeals')
   create(@Req() req: SessionRequest) {
     studentId(req.actor);
-    const input = validate<AppealInput>('appeal_input', req.body);
+    const input = validate('appeal_input', req.body);
     if (input.target_type === 'restriction') invalid('target_type', '当前未启用限制规则');
     return this.workflow.run(req, { activityIds: (tx) => appealActivity(tx, input, req.actor) }, 'self',
       (tx, _, actor) => createAppeal(tx, input, actor, req.receivedAt));
@@ -33,15 +33,18 @@ export class HourAppealsController {
     const scope = appealActivityScope(studentId(req.actor));
     const { activity_id, status = activity_id ? undefined : 'published', q, page, page_size } = query;
     if (activity_id !== undefined && !isUuid(activity_id)) invalid('activity_id', '活动编号无效');
-    if (status !== undefined && status !== 'archived' && !publicActivityStatuses.includes(status)) invalid('status', '活动状态筛选值无效');
-    if (q !== undefined && (typeof q !== 'string' || q.length > 100)) invalid('q', '搜索词过长或格式无效');
+    if (status !== undefined && status !== 'archived' && !isPublicActivityStatus(status)) invalid('status', '活动状态筛选值无效');
+    checkSearch(q);
     const result = await activityPage(this.db, { ...scope, ...(status && { status }), ...(activity_id && { id: activity_id }) }, 'public', { q, page, page_size }, { range: undefined });
     return envelope({ ...result, items: result.items.map(({ id, title, activity_code }) => ({ id, title, activity_code })) });
   }
 
   @Get('me/appeals')
   mine(@Req() req: SessionRequest, @Query() query: QueryValues) {
-    return this.page(query, { student_id: studentId(req.actor) }, true);
+    const student_id = studentId(req.actor);
+    const { activity_id } = query;
+    if (activity_id !== undefined && !isUuid(activity_id)) invalid('activity_id', '活动编号无效');
+    return this.page(query, { student_id, activity_id }, true);
   }
 
   @Get('organizer/activities/:id/appeals')
@@ -69,7 +72,7 @@ export class HourAppealsController {
       });
       return envelope({ items: await appealViews(tx, rows, own), page: page.page, page_size: page.page_size,
         total: await tx.hourAppeal.count({ where }) });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Get('admin/appeals/:id/resolution-candidates')
@@ -87,13 +90,13 @@ export class HourAppealsController {
       candidates.sort((a, b) => (b.reviewed_at ?? '').localeCompare(a.reviewed_at ?? '') || a.id.localeCompare(b.id));
       return envelope({ page, page_size, total: candidates.length,
         items: candidates.slice(skip, skip + page_size).map(({ id, label, reviewed_at }) => ({ id, label, reviewed_at })) });
-    }, { isolationLevel: 'RepeatableRead' });
+    }, readSnapshot);
   }
 
   @Post('admin/appeals/:id/decision') @HttpCode(200)
   async decide(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest) {
     if (!staff(req.actor)) denied();
-    const input = validate<AppealDecision>('appeal_decision', req.body);
+    const input = validate('appeal_decision', req.body);
     const appeal = await this.db.hourAppeal.findUnique({ where: { id }, select: { activity_id: true } }) ?? invisible();
     return this.workflow.runScopedActivity(req, appeal.activity_id, 'review', (tx, actor) =>
       decideAppeal(tx, id, { ...input,

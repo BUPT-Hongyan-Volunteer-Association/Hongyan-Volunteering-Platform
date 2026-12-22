@@ -1,5 +1,7 @@
 import { createApp } from './app.js';
+import { localServices } from './local.js';
 
+const { api } = localServices();
 const app = await createApp();
 app.enableShutdownHooks();
-await app.listen(Number(process.env.PORT ?? 3000), '127.0.0.1');
+await app.listen(api.port, api.host);

@@ -1,14 +1,22 @@
-import { registrationItemLabel } from '@hongyan/contracts/activity';
-import type { RegistrationItem } from '@hongyan/contracts';
-import { localDateTime } from './activityDisplay';
+import { weekdays, localDateTime } from '@hongyan/contracts/calendar';
+import { capacityUnit, registrationItemLabel } from '@hongyan/contracts/activity';
+import type { ActivityInput, RegistrationItem } from '@hongyan/contracts';
 import type { IconName } from './UiIcon.vue';
 
 type Field = [
   key: string,
   label: string,
-  control?: 'number' | 'datetime-local' | 'textarea' | 'date' | 'campus' | 'qr' | 'contacts',
+  control?: 'text' | 'number' | 'datetime-local' | 'textarea' | 'date' | 'campus' | 'qr' | 'contacts',
+  hint?: '选填' | '至少一项',
 ];
-export const fieldGroups: { title: string; icon: IconName; fields: Field[] }[] = [
+type Group = {
+  title: string;
+  icon: IconName;
+  schedule?: boolean;
+  quotas?: [key: 'capacity' | 'waitlist_capacity', label: string, control: 'number'][];
+  fields: Field[];
+};
+export const fieldGroups: Group[] = [
   {
     title: '活动信息',
     icon: 'Document',
@@ -20,13 +28,13 @@ export const fieldGroups: { title: string; icon: IconName; fields: Field[] }[] =
       ['location', '活动地点'],
       ['meeting_point', '集合地点'],
       ['transport_notes', '交通说明'],
-      ['precautions', '注意事项', 'textarea'],
-      ['related_notes', '相关说明', 'textarea'],
+      ['precautions', '注意事项', 'textarea', '选填'],
+      ['related_notes', '相关说明', 'textarea', '选填'],
     ],
   },
   {
     title: '服务与报名时间',
-    icon: 'Calendar',
+    icon: 'Calendar', schedule: true,
     fields: [
       ['duration_start_date', '活动开始日期', 'date'],
       ['duration_end_date', '活动结束日期', 'date'],
@@ -37,13 +45,15 @@ export const fieldGroups: { title: string; icon: IconName; fields: Field[] }[] =
   {
     title: '参与与录取',
     icon: 'User',
-    fields: [
+    quotas: [
       ['capacity', '计划名额', 'number'],
       ['waitlist_capacity', '候补人数', 'number'],
-      ['group_join_instructions', '入群方式'],
-      ['group_qr_id', '群二维码', 'qr'],
+    ],
+    fields: [
+      ['group_join_instructions', '入群方式', 'text', '至少一项'],
+      ['group_qr_id', '群二维码', 'qr', '至少一项'],
       ['contacts', '联系方式', 'contacts'],
-      ['safety_notes', '安全或培训说明', 'textarea'],
+      ['safety_notes', '安全或培训说明', 'textarea', '选填'],
     ],
   },
   {
@@ -55,7 +65,7 @@ export const fieldGroups: { title: string; icon: IconName; fields: Field[] }[] =
     ],
   },
 ];
-export const activityFields = fieldGroups.flatMap((g) => g.fields);
+export const activityFields = fieldGroups.flatMap(g => [...(g.quotas ?? []), ...g.fields]);
 const labels: Record<string, string> = {
   ...Object.fromEntries(activityFields.map(([key, label]) => [key, label])),
   registration_mode: '报名方式', registration_items: '报名项', role: '岗位',
@@ -63,8 +73,6 @@ const labels: Record<string, string> = {
   questions: '报名问卷', type: '题型', required: '必答', options: '选项', label: '选项内容',
   starts_at: '开始时间', ends_at: '结束时间',
   schedule: '活动日期',
-  duration_start_date: '活动开始日期',
-  duration_end_date: '活动结束日期',
   weekly_slots: '每周时段',
   excluded_dates: '暂停日期',
   additional_slots: '补充时段',
@@ -87,7 +95,7 @@ export function fieldLabel(path: string) {
   }).join(' / ');
 }
 
-export function fieldValue(key: string, value: unknown): string {
+export function fieldValue(key: string, value: unknown, version?: Pick<ActivityInput, 'registration_mode'>): string {
   if (value == null || value === '') return '未填写';
   if (Array.isArray(value))
     return value.length ? value.map((v) => fieldValue(key, v)).join('\n') : '无';
@@ -107,8 +115,8 @@ export function fieldValue(key: string, value: unknown): string {
   if (part === 'registration_mode') return value === 'batch' ? '分批报名' : '整批报名';
   if (part === 'type') return ({ single: '单选题', multiple: '多选题', text: '填空题' } as Record<string,string>)[String(value)] ?? String(value);
   if (part === 'group_qr_id') return '已上传二维码';
-  if (part === 'capacity' || part === 'waitlist_capacity') return value + ' 人';
-  if (part === 'weekday') return '周' + '一二三四五六日'[Number(value) - 1];
+  if (part === 'capacity' || part === 'waitlist_capacity') return value + ' ' + capacityUnit(version);
+  if (part === 'weekday') return '周' + weekdays[Number(value) - 1];
   if (part === 'end_day_offset') return value ? '次日' : '当日';
   return String(value);
 }

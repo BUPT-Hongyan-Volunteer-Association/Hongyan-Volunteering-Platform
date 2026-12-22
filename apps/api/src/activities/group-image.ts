@@ -1,10 +1,12 @@
+import { isPublicActivityStatus } from '@hongyan/contracts/activity';
+import { fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Param, ParseUUIDPipe, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { SessionRequest } from '../auth/session.guard.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import { invalid, invisible } from '../http.js';
-import { staff } from './read.js';
+import { staff } from '../auth/account-access.js';
 
 export function parseGroupImage(data: string | undefined) {
   if (data === undefined) return;
@@ -19,8 +21,8 @@ export function parseGroupImage(data: string | undefined) {
   const encoded = data.slice(comma + 1);
   const contents = Buffer.from(encoded, 'base64');
   const size = contents.length;
-  if (!type || size > 5 * 1024 * 1024 || contents.toString('base64') !== encoded)
-    invalid('group_qr_id', '请选择不超过 5 MB 的 PNG 或 JPEG 图片');
+  if (!type || size > maxFileBytes || contents.toString('base64') !== encoded)
+    invalid('group_qr_id', '请选择不超过 ' + fileLimit + ' 的 PNG 或 JPEG 图片');
   const isImage =
     type === 'image/png'
       ? size >= 45 &&
@@ -75,7 +77,7 @@ export class GroupImageController {
           !manager &&
           (!accepted ||
             !activity.published_revision ||
-            !['published', 'completed', 'cancelled', 'archived'].includes(activity.status))
+            (activity.status !== 'archived' && !isPublicActivityStatus(activity.status)))
         )
           invisible();
         const visible = await tx.activityRevision.count({
@@ -89,7 +91,7 @@ export class GroupImageController {
         if (!visible) invisible();
         return tx.activityGroupImage.findUniqueOrThrow({ where: { id } });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
     res
       .set({

@@ -1,6 +1,8 @@
+import { timelineColors } from '@hongyan/contracts/fields';
+import { localDate } from '@hongyan/contracts/calendar';
 import { parseActivityFilters, publishedActivityFilter } from '../activities/filters.js';
 import { servicePeriods } from '../activities/schedule.js';
-import { localDate, registrationItemLabel, serviceDates } from '@hongyan/contracts/activity';
+import { optionalStudentId, registrationItemLabel, serviceDates } from '@hongyan/contracts/activity';
 import { createHash } from 'node:crypto';
 import type {
   Activity, ActivityInput,
@@ -8,23 +10,23 @@ import type {
   TimelineActivityPage,
 } from '@hongyan/contracts/types';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { Database, Tx } from '../database.js';
-import { optionalStudentId, type Actor } from '../auth/session.guard.js';
+import { type Database, type Tx, readSnapshot } from '../database.js';
+import type { Actor } from '../auth/session.guard.js';
 import { invalid } from '../http.js';
 import { managedScope, publishedRevision } from '../activities/read.js';
 import { activityViews } from '../activities/list.js';
 
-export type TimelineScope = 'public' | 'mine' | 'managed' | 'all';
+type TimelineScope = 'public' | 'mine' | 'managed' | 'all';
 const scopes: TimelineScope[] = ['public', 'mine', 'managed', 'all'];
 const overlappingStatuses = ['published', 'completed'];
 type Query = Record<string, string>;
 
-/** 契约：活动 ID 标准小写 UUID 字符串的 UTF-8 字节 FNV-1a 32 位无符号散列模 6。 */
-export function colorIndex(id: string) {
+/** 契约：活动 ID 标准小写 UUID 字符串的 UTF-8 字节 FNV-1a 32 位无符号散列对日程色表长度取模。 */
+function colorIndex(id: string) {
   let hash = 2166136261;
   for (const byte of new TextEncoder().encode(id.toLowerCase()))
     hash = Math.imul(hash ^ byte, 16777619);
-  return (hash >>> 0) % 6;
+  return (hash >>> 0) % timelineColors.length;
 }
 
 type Period = { activityId: string; start: number; end: number };
@@ -57,6 +59,7 @@ function toActivity(view: Activity, scope: TimelineScope, labels?: string[], ove
     registration_phase: view.registration_phase ?? 'unavailable',
     ...(view.campus && { campus: view.campus }),
     location: view.location ?? '',
+    registration_mode: view.registration_mode ?? 'whole',
     capacity: view.capacity ?? 0,
     ...(scope === 'public' && view.status === 'published' && view.registration_closes_at && { registration_closes_at: view.registration_closes_at }),
     ...(view.owner_account_id && { owner_account_id: view.owner_account_id }),
@@ -154,7 +157,7 @@ export async function timelinePage(
     });
     const owners = management ? await ownerChoices(tx, actor, scope) : undefined;
     return { views, owners };
-  }, { isolationLevel: 'RepeatableRead' });
+  }, readSnapshot);
   const overlaps = scope === 'mine' ? plannedOverlapIds(periods) : undefined;
   const items = views.items
     .map((view) => toActivity(view, scope, myItems.get(view.id), overlaps))

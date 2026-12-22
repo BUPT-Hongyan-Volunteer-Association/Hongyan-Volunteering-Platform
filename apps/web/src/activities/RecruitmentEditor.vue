@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength, maximum } from '@hongyan/contracts/fields';
 import type { RecruitmentForm } from './activityForm';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 
@@ -45,7 +46,7 @@ function moveQuestion(index: number, delta: number) {
         <legend>报名项 {{ i + 1 }}</legend>
         <label :for="'role-' + item.id">岗位</label>
         <div class="row role-controls">
-          <input :id="'role-' + item.id" v-model="item.role" :aria-label="'第 '+(i+1)+' 项岗位'" placeholder="按时段报名时可留空">
+          <input :id="'role-' + item.id" v-model="item.role" :maxlength="maxLength.registration_item.role" :aria-label="'第 '+(i+1)+' 项岗位'" placeholder="按时段报名时可留空">
           <label class="inline all-day"><input type="checkbox" v-model="item.allDay">全天</label>
         </div>
         <div class="row" v-if="item.allDay">
@@ -56,8 +57,8 @@ function moveQuestion(index: number, delta: number) {
           <label>服务结束<input type="datetime-local" v-model="item.end"></label>
         </div>
         <div class="row">
-          <label>录取人数<input type="number" min="1" step="1" v-model.number="item.capacity"></label>
-          <label>候补人数<input type="number" min="0" step="1" v-model.number="item.waitlist_capacity"></label>
+          <label>录取人数<input type="number" min="1" step="1" :max="maximum.registration_item.capacity" v-model.number="item.capacity"></label>
+          <label>候补人数<input type="number" min="0" step="1" :max="maximum.registration_item.waitlist_capacity" v-model.number="item.waitlist_capacity"></label>
         </div>
         <div v-if="!disabled" class="tools">
           <button type="button" @click="addItem(item)">复制报名项</button>
@@ -74,11 +75,11 @@ function moveQuestion(index: number, delta: number) {
         <label>题型<UiSelect :label="'第 '+(i+1)+' 题题型'" :model-value="q.type" :options="types" :disabled="disabled" @update:model-value="setType(q,$event)" /></label>
         <label class="inline"><input type="checkbox" v-model="q.required">必答</label>
       </div>
-      <label>题目<input v-model="q.title" :aria-label="'第 '+(i+1)+' 题题目'"></label>
-      <label>题目说明<textarea v-model="q.description" rows="2" /></label>
+      <label>题目<input v-model="q.title" :maxlength="maxLength.survey_question.title" :aria-label="'第 '+(i+1)+' 题题目'"></label>
+      <label>题目说明<textarea v-model="q.description" :maxlength="maxLength.survey_question.description" rows="2" /></label>
       <template v-if="q.type !== 'text'">
         <div v-for="(o,j) in q.options" :key="o.id" class="option">
-          <label>选项 {{ j+1 }}<input v-model="o.label" :aria-label="'第 '+(i+1)+' 题选项 '+(j+1)"></label>
+          <label>选项 {{ j+1 }}<input v-model="o.label" :maxlength="maxLength.question_option.label" :aria-label="'第 '+(i+1)+' 题选项 '+(j+1)"></label>
           <button v-if="!disabled" type="button" :disabled="q.options.length <= 2" @click="q.options.splice(j,1)">删除选项</button>
         </div>
         <button v-if="!disabled" type="button" @click="q.options.push(option())">添加选项</button>

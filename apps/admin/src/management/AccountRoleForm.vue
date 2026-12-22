@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { beijingInput, offset } from '@hongyan/contracts/calendar';
+import { maxLength } from '@hongyan/contracts/fields';
+import { restoreFocus } from '@hongyan/ui/onPageReturn';
 import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
-import { beijingInput, beijingISO } from '@hongyan/ui/activityDisplay';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
-import { computed, nextTick, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { ApiError, isCsrfMismatch, createCommand, setAccountRoles, type AccountRoles, type AccountSummary, type RoleReplacement } from '@hongyan/contracts';
 
 const props = defineProps<{ account: AccountSummary; now: number; role: 'organizer' | 'reviewer' | 'tech_admin' }>();
@@ -34,12 +36,10 @@ function open(action: 'grant' | 'remove') {
   reason.value = '';
   error.value = '';
 }
-async function discard() {
+function discard() {
   const opener = editing.value === 'remove' ? removeButton : grantButton;
   editing.value = undefined;
-  await nextTick();
-  // WebKit 关闭确认框后需要先确认新挂载的按钮已参与布局。
-  if (opener.value?.getClientRects().length) opener.value.focus();
+  void restoreFocus(opener);
 }
 
 async function submit() {
@@ -50,9 +50,9 @@ async function submit() {
     reason: reason.value.trim(), roles: props.account.roles.filter(grant => grant.role !== props.role) };
   if (!body.reason) { error.value = '请填写办理原因'; return; }
   if (!removing) {
-    const expiry = term.value === 'limited' ? Date.parse(end.value + '+08:00') : undefined;
+    const expiry = term.value === 'limited' ? Date.parse(end.value + offset) : undefined;
     if (expiry !== undefined && !(expiry > Date.now())) { error.value = '请选择未来的北京时间'; return; }
-    body.roles.push({ role: props.role, ...(expiry !== undefined && { expires_at: beijingISO(end.value) }) });
+    body.roles.push({ role: props.role, ...(expiry !== undefined && { expires_at: new Date(expiry).toISOString() }) });
   }
   busy.value = true;
   error.value = '';
@@ -92,7 +92,7 @@ async function submit() {
       <p v-else-if="role === 'organizer' && account.student_id">收回后，该账号将失去负责人管理权限，学生身份和历史记录保留</p>
       <p v-else>收回后，此角色的授权将在下一次请求时失效，其他角色和历史记录保留</p>
       <p v-if="editing === 'remove' && role === 'organizer'">若其担任主负责人，请到「活动团队」筛选待接管活动，重新指定主负责人。账号启用并重新获授资格后，可按届时保留的成员身份继续参与活动</p>
-      <label>办理原因<textarea v-model="reason" rows="2" maxlength="2000" required /></label>
+      <label>办理原因<textarea v-model="reason" rows="2" :maxlength="maxLength.role_replacement.reason" required /></label>
       <div class="page-actions">
         <button class="primary" :disabled="busy">{{ busy ? '正在办理…' : editing === 'remove' ? (role === 'organizer' ? '确认收回资格' : '确认收回' + title) : '保存' + title }}</button>
         <DiscardFormButton :dirty="dirty" :disabled="busy || stale" @discard="discard" />

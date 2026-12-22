@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { downloadBlob, downloadFilename } from '@hongyan/ui/files';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import {
@@ -11,7 +12,6 @@ import {
   type ExportInput,
   type ExportJob,
 } from '@hongyan/contracts';
-import { beijing } from './hourDisplay';
 import { useFormSession } from './formSession';
 import { useJobPoll } from './useJobPoll';
 import { message, noAccess } from './usePageRead';
@@ -126,7 +126,7 @@ async function download() {
     <span v-if="pending" role="status">正在生成文件…</span>
     <template v-if="job?.status === 'ready'">
       <button :disabled="disabled || busy" @click="download">{{ labels.download }}</button>
-      <span v-if="job.expires_at" class="meta-line">{{ beijing(job.expires_at) }} 到期</span>
+      <span v-if="job.expires_at" class="meta-line">{{ localDateTime(job.expires_at) }} 到期</span>
     </template>
     <span v-if="job?.status === 'expired'">文件已过期，请重新导出</span>
     <span v-if="job?.status === 'failed'" role="alert">{{ job.error_message ?? labels.failed }}</span>

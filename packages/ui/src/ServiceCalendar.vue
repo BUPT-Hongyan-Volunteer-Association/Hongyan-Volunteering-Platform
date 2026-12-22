@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { localDate, monthDays, weekdays, weekOffset } from '@hongyan/contracts/calendar';
 import { computed, ref, watch } from 'vue';
 import UiIcon from './UiIcon.vue';
-import { localDate } from './activityDisplay';
 
 const props = defineProps<{ selected: string; picker?: boolean }>();
 const emit = defineEmits<{ select: [date: string] }>();
@@ -14,10 +14,8 @@ watch(
   },
 );
 const start = computed(() => new Date(month.value + '-01T00:00:00Z'));
-const offset = computed(() => (start.value.getUTCDay() + 6) % 7);
-const days = computed(() =>
-  new Date(Date.UTC(start.value.getUTCFullYear(), start.value.getUTCMonth() + 1, 0)).getUTCDate(),
-);
+const offset = computed(() => weekOffset(start.value));
+const days = computed(() => monthDays(start.value));
 const label = computed(
   () => start.value.getUTCFullYear() + ' 年 ' + (start.value.getUTCMonth() + 1) + ' 月',
 );
@@ -45,7 +43,7 @@ function move(step: number) {
       </button>
     </div>
     <div class="days">
-      <span v-for="day in '一二三四五六日'" :key="day" class="weekday">{{ day }}</span>
+      <span v-for="day in weekdays" :key="day" class="weekday">{{ day }}</span>
       <span v-for="n in offset" :key="'blank' + n" aria-hidden="true"></span>
       <button
         v-for="n in days"

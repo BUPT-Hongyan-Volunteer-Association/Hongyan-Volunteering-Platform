@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { registrationItemLabel, serviceDateText } from '@hongyan/contracts/activity';
+import { activityImage } from '@hongyan/contracts/fields';
+import { localDateTime as date } from '@hongyan/contracts/calendar';
+import { capacityUnit, registrationItemLabel, serviceDateText, weeklySlotText } from '@hongyan/contracts/activity';
 import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { useListEntry } from '@hongyan/ui/onPageReturn';
 import UiIcon, { type IconName } from '@hongyan/ui/UiIcon.vue';
 import ActivitySignup from './ActivitySignup.vue';
-import { activityPrimaryStatus, capacityUnit, localDateTime as date } from '@hongyan/ui/activityDisplay';
-import {
-  listMyNotices,
-  type Activity, type Student,
-  type Registration,
-} from '@hongyan/contracts';
-import { usePageRead } from '@hongyan/ui/usePageRead';
+import { signupChoices } from './signup';
+import { decisionLabel, registrationStep } from '../registrations/labels';
+import { activityPrimaryStatus } from '@hongyan/ui/activityDisplay';
+import type { Activity, Student, Registration } from '@hongyan/contracts';
+import PendingNotices from '../notices/PendingNotices.vue';
 const props = defineProps<{
   activity: Activity;
   showRegistrations: boolean;
@@ -18,7 +20,11 @@ const props = defineProps<{
   student?: Student;
 }>();
 const emit = defineEmits<{ applied: [registrations: Registration[]]; refresh: [] }>();
+const choices = computed(() => signupChoices(props.activity, props.showRegistrations && !!props.student));
+const outcomes = computed(() => choices.value.mine);
+const results = ref<HTMLElement>();
 const showSignupDates = computed(() => props.showRegistrations && props.activity.status === 'published');
+const showCapacity = computed(() => !outcomes.value.length || choices.value.canApply);
 const origin = window.history.state?.scheduleReturn;
 const scheduleReturn =
   typeof origin === 'string' && /^\/(?:mine\/)?schedule(?:\?|$)/.test(origin) ? origin : undefined;
@@ -28,29 +34,23 @@ const registrationReturn =
   /^\/registrations(?:\/[a-f0-9-]+)?(?:\?|$)/i.test(registrationPath)
     ? registrationPath
     : undefined;
+const entry = useListEntry();
+const fromRegistration = registrationReturn ? useRouter().resolve(registrationReturn) : undefined;
+const registrationBack = computed(() => fromRegistration && {
+  path: fromRegistration.path, query: fromRegistration.query, state: entry.value,
+});
 const noticePath = window.history.state?.noticeReturn;
 const noticeReturn = typeof noticePath === 'string' && /^\/notices\/[a-f0-9-]+(?:\?|$)/i.test(noticePath)
   ? noticePath : undefined;
 const backLabel = noticeReturn ? '返回通知详情'
-  : registrationReturn ? (registrationReturn.startsWith('/registrations/') ? '返回报名详情' : '返回我的报名')
+  : registrationReturn ? (registrationReturn.startsWith('/registrations/') ? '返回报名详情' : '返回我的参与')
   : scheduleReturn ? '返回日程' : '返回活动列表';
 const contact = ref<HTMLDialogElement>();
-const { data: pendingNotices } = usePageRead(
-  () => props.showRegistrations && props.activity.id,
-  async (signal) => props.showRegistrations
-    ? (await listMyNotices({
-        query: { activity_id: props.activity.id, unacknowledged_only: true, page_size: 1 },
-        signal, throwOnError: true,
-      })).data.data.total
-    : 0,
-);
 const serviceTimes = computed(() => {
   const schedule = props.activity.schedule;
   if (schedule?.schedule_type === 'continuous') return [registrationItemLabel(schedule)];
   if (schedule?.schedule_type === 'custom') return schedule.slots.map(registrationItemLabel);
-  if (schedule?.schedule_type === 'weekly') return schedule.weekly_slots.map(slot =>
-    '每周' + '一二三四五六日'[slot.weekday - 1] + ' ' + slot.start_time + '–' +
-    (slot.end_day_offset ? '次日 ' : '') + slot.end_time);
+  if (schedule?.schedule_type === 'weekly') return schedule.weekly_slots.map(weeklySlotText);
   return [];
 });
 const conditions: [keyof Activity, string, IconName][] = [
@@ -64,31 +64,36 @@ const conditions: [keyof Activity, string, IconName][] = [
   <article class="activity-detail">
     <div class="detail-top">
       <RouterLink class="button compact"
-        :to="noticeReturn || registrationReturn || scheduleReturn || { path: '/', query: $route.query }"
+        :to="noticeReturn || registrationBack || scheduleReturn || { path: '/', query: $route.query }"
         ><UiIcon name="ArrowLeft" />{{ backLabel }}</RouterLink
-      ><RouterLink class="button compact" v-if="showRegistrations" to="/registrations">我的报名</RouterLink>
+      ><RouterLink class="button compact" v-if="showRegistrations && fromRegistration?.path !== '/registrations'"
+        :to="{ path: '/registrations', query: { activity_id: activity.id } }">我的参与</RouterLink>
     </div>
-    <p v-if="pendingNotices" class="notice-callout">
-      <UiIcon name="Bell" />
-      本活动有 {{ pendingNotices }} 条通知待确认，
-      <RouterLink class="button compact" :to="{ path: '/notices', query: { pending: '1', activity_id: activity.id } }">去查看并确认</RouterLink>
-    </p>
+    <header class="title">
+      <h1>{{ activity.title }}</h1>
+      <span v-if="activity.registration_phase && (!outcomes.length || activity.status !== 'published')" class="phase">{{ activityPrimaryStatus(activity) }}</span>
+    </header>
+    <section v-if="outcomes.length" ref="results" class="outcomes" tabindex="-1" aria-label="我的报名结果">
+      <h2>我的报名结果</h2>
+      <ul>
+        <li v-for="row in outcomes" :key="row.id">
+          <strong v-if="row.item_label">{{ row.item_label }}</strong>
+          <span class="state-chip">{{ decisionLabel(row.status, activity.status, true) }}</span>
+          <span v-if="activity.status === 'published'" class="hint">{{ registrationStep(row) }}</span>
+        </li>
+      </ul>
+      <p v-if="activity.status !== 'published'">可在“我的参与”查看历史记录。</p>
+    </section>
+    <PendingNotices v-if="showRegistrations" :key="student?.id" :activity-id="activity.id" />
     <div v-if="activity.schedule" class="detail-columns">
       <div class="detail-intro">
-        <div class="page-actions">
-          <span v-if="activity.registration_phase" class="phase">{{
-            activityPrimaryStatus(activity)
-          }}</span>
-        </div>
-        <h1>{{ activity.title }}</h1>
-        <dl class="location">
-          <dt class="sr-only">活动地点</dt>
-          <dd>{{ [activity.campus, activity.location].filter(Boolean).join(' · ') }}</dd>
-        </dl>
         <dl class="facts">
+          <dt><UiIcon name="Location" />活动地点</dt>
+          <dd>{{ [activity.campus, activity.location].filter(Boolean).join(' · ') }}</dd>
           <dt><UiIcon name="Calendar" />活动日期</dt>
-          <dd>{{ serviceDateText(activity.schedule) }}</dd>
-          <template v-if="serviceTimes.length">
+          <dd>{{ serviceTimes.length === 1 && activity.schedule.schedule_type !== 'weekly'
+            ? serviceTimes[0] + '（北京时间）' : serviceDateText(activity.schedule) }}</dd>
+          <template v-if="serviceTimes.length > 1 || activity.schedule.schedule_type === 'weekly'">
             <dt>服务时段</dt>
             <dd>
               <template v-if="serviceTimes.length === 1">{{ serviceTimes[0] }}（北京时间）</template>
@@ -99,21 +104,26 @@ const conditions: [keyof Activity, string, IconName][] = [
               </details>
             </dd>
           </template>
-          <dt><UiIcon name="User" />录取名额</dt>
-          <dd>{{ activity.capacity }} {{ capacityUnit(activity) }}</dd>
-          <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} {{ capacityUnit(activity) }}</dd>
-          <template v-if="activity.registration_phase === 'open' && activity.registration_mode !== 'batch' && activity.item_availability?.[0]">
-            <dt>剩余可报</dt><dd>{{ activity.item_availability[0].remaining }} 人<span v-if="activity.waitlist_capacity">（含候补）</span></dd>
-          </template>
-          <template v-if="showSignupDates && activity.registration_opens_at">
-            <dt><UiIcon name="Calendar" />报名开放</dt>
-            <dd><time :datetime="activity.registration_opens_at">{{ date(activity.registration_opens_at) }}</time></dd>
-          </template>
-          <template v-if="showSignupDates && activity.registration_closes_at">
-            <dt><UiIcon name="Calendar" />报名截止</dt>
-            <dd><mark><time :datetime="activity.registration_closes_at">{{ date(activity.registration_closes_at) }}</time></mark></dd>
-          </template>
         </dl>
+        <component :is="showCapacity ? 'div' : 'details'" class="enrollment">
+          <summary v-if="!showCapacity">报名安排 · {{ activityPrimaryStatus(activity) }}</summary>
+          <dl class="facts">
+            <template v-if="showSignupDates && activity.registration_opens_at">
+              <dt><UiIcon name="Calendar" />报名开放</dt>
+              <dd><time :datetime="activity.registration_opens_at">{{ date(activity.registration_opens_at) }}</time></dd>
+            </template>
+            <template v-if="showSignupDates && activity.registration_closes_at">
+              <dt><UiIcon name="Calendar" />报名截止</dt>
+              <dd><mark><time :datetime="activity.registration_closes_at">{{ date(activity.registration_closes_at) }}</time></mark></dd>
+            </template>
+            <dt><UiIcon name="User" />录取名额</dt>
+            <dd>{{ activity.capacity }} {{ capacityUnit(activity) }}</dd>
+            <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} {{ capacityUnit(activity) }}</dd>
+            <template v-if="activity.registration_phase === 'open' && !choices.batch && choices.wholeRemaining !== undefined">
+              <dt>剩余可报</dt><dd>{{ choices.wholeRemaining }} 人<span v-if="activity.waitlist_capacity">（含候补）</span></dd>
+            </template>
+          </dl>
+        </component>
         <section v-if="activity.hours_import_date || activity.hours_rule_text" class="service-hours">
           <h2>服务时长</h2>
           <dl>
@@ -129,6 +139,18 @@ const conditions: [keyof Activity, string, IconName][] = [
         </section>
       </div>
       <div class="detail-body">
+        <section v-if="activity.group_qr_id || conditions.some(([key]) => activity[key])">
+          <h2>集合与参与条件</h2>
+          <dl class="conditions">
+            <template v-if="activity.group_qr_id"><dt>入群二维码</dt><dd><img width="180" style="max-width:100%" :src="activityImage(activity.group_qr_id)" alt="活动群二维码" /></dd></template>
+            <template v-for="[key, label, icon] in conditions" :key="key">
+              <template v-if="activity[key]"
+                ><dt><UiIcon :name="icon" />{{ label }}</dt>
+                <dd>{{ activity[key] }}</dd></template
+              >
+            </template>
+          </dl>
+        </section>
         <section v-if="activity.description || activity.beneficiaries">
           <h2>服务内容</h2>
           <p v-if="activity.description">{{ activity.description }}</p>
@@ -143,22 +165,10 @@ const conditions: [keyof Activity, string, IconName][] = [
         </section>
         <section v-if="activity.precautions"><h2>注意事项</h2><p class="description">{{ activity.precautions }}</p></section>
         <section v-if="activity.related_notes"><h2>相关说明</h2><p class="description">{{ activity.related_notes }}</p></section>
-        <section v-if="activity.group_qr_id || conditions.some(([key]) => activity[key])">
-          <h2>集合与参与条件</h2>
-          <dl class="conditions">
-            <template v-if="activity.group_qr_id"><dt>入群二维码</dt><dd><img width="180" style="max-width:100%" :src="'/api/v1/activity-group-images/' + activity.group_qr_id" alt="活动群二维码" /></dd></template>
-            <template v-for="[key, label, icon] in conditions" :key="key">
-              <template v-if="activity[key]"
-                ><dt><UiIcon :name="icon" />{{ label }}</dt>
-                <dd>{{ activity[key] }}</dd></template
-              >
-            </template>
-          </dl>
-        </section>
       </div>
     </div>
     <p v-if="preview" role="status">正在读取报名信息…</p>
-    <ActivitySignup v-else :activity="activity" :student="showRegistrations ? student : undefined" :refreshing="refreshing" @applied="emit('applied', $event)" @refresh="emit('refresh')">
+    <ActivitySignup v-else :activity="activity" :signup="choices" @results="results?.focus()" :student="showRegistrations ? student : undefined" :refreshing="refreshing" @applied="emit('applied', $event)" @refresh="emit('refresh')">
       <button v-if="activity.contacts?.length" type="button" class="contact-btn" @click="contact?.showModal()"><UiIcon name="Message" />联系负责人</button>
     </ActivitySignup>
     <dialog ref="contact" aria-labelledby="contact-title">
@@ -171,6 +181,18 @@ const conditions: [keyof Activity, string, IconName][] = [
 
 <style scoped>
 .service-slot { display: block; }
+.outcomes { margin-top: 12px; padding: 12px 16px; background: var(--surface); border-radius: var(--radius); }
+.outcomes h2 { margin: 0 0 4px; font-size: 15px; }
+.outcomes ul { padding: 0; margin: 0; list-style: none; max-height: 34dvh; overflow: auto; }
+.outcomes li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding-block: 5px; font-size: 14px; }
+.outcomes li + li { border-top: 1px solid var(--line); }
+.outcomes strong { margin-right: auto; overflow-wrap: anywhere; }
+.outcomes .hint { color: var(--muted); }
+.enrollment { margin-top: 8px; }
+.enrollment summary { padding-block: 10px; color: var(--brand); font-size: 14px; }
+@media (max-width: 700px) {
+  .outcomes strong { flex-basis: 100%; }
+}
 .detail-top {
   display: flex;
   align-items: center;
@@ -194,8 +216,12 @@ const conditions: [keyof Activity, string, IconName][] = [
   gap: clamp(20px, 4vw, 64px);
   padding-block: 24px;
 }
-.detail-intro .page-actions {
-  justify-content: space-between;
+.title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 16px;
 }
 .phase {
   padding: 2px 8px;
@@ -206,7 +232,8 @@ const conditions: [keyof Activity, string, IconName][] = [
   font-size: 13px;
 }
 h1 {
-  margin: 12px 0 3px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 h2 {
   font-size: 17px;
@@ -218,12 +245,7 @@ dl {
   gap: 8px 12px;
   font-size: 14px;
 }
-.location {
-  display: block;
-  color: var(--muted);
-}
 .facts {
-  margin-top: 18px;
   grid-template-columns: 6.5em minmax(0, 1fr);
 }
 .facts dt { white-space: nowrap; }
@@ -239,6 +261,7 @@ dl .ui-icon {
   height: 16px;
 }
 .facts dd {
+  overflow-wrap: anywhere;
   font-weight: 550;
   font-variant-numeric: tabular-nums;
 }
@@ -312,18 +335,5 @@ dialog button {
     min-height: 44px;
   }
 
-}
-.notice-callout {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  margin: 0 0 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-.notice-callout a {
-  background-color: var(--brand-tint);
 }
 </style>

@@ -1,13 +1,12 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import type { ExitRequestInput, ReviewDecision, VersionAction } from '@hongyan/contracts/types';
-import { pagination, workspaceScope } from '../activities/read.js';
+import { workspaceScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { checkCapacity, checkReactivation } from './enrollment.js';
-import { checkVersion, wrongState, BusinessError, envelope, invalid, isUuid, invisible } from '../http.js';
+import { checkVersion, wrongState, BusinessError, envelope, invalid, isUuid, invisible, pagination } from '../http.js';
 import { studentId, type SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
-import { Database } from '../database.js';
+import { Database, readSnapshot } from '../database.js';
 import type { ExitRequest, Registration } from '../generated/prisma/client.js';
 import {
   approvedContent,
@@ -58,7 +57,7 @@ export class RecruitmentRequests {
     return this.workflow.run(req, { registrationId: id }, 'self', async (tx, activity, actor) => {
       const previous = await tx.registration.findFirst({ where: { id, student_id: studentId(actor) } });
       if (!previous) invisible();
-      checkVersion(previous.version, validate<VersionAction>('version_action', body).expected_version);
+      checkVersion(previous.version, validate('version_action', body).expected_version);
       if (!canWithdraw(activity!.status, previous.status)) wrongState();
       const current = await tx.registration.update({
         where: { id },
@@ -70,7 +69,7 @@ export class RecruitmentRequests {
   }
 
   private create(req: SessionRequest, kind: Kind, body: unknown) {
-    const input = validate<ExitRequestInput>(kind + '_request_input', body);
+    const input = validate(`${kind}_request_input`, body);
     if (!input.reason.trim()) invalid('reason', '请填写申请原因');
     return this.workflow.run(
       req,
@@ -142,7 +141,7 @@ export class RecruitmentRequests {
         });
         return envelope({ page, page_size, total, items: rows.map(row => view(row, row.registration)) });
       },
-      { isolationLevel: 'RepeatableRead' },
+      readSnapshot,
     );
   }
 
@@ -163,11 +162,11 @@ export class RecruitmentRequests {
         if (!q || (withdraw && q.registration.student_id !== studentId(actor))) invisible();
         const input = withdraw
           ? {
-              ...validate<VersionAction>('version_action', body),
+              ...validate('version_action', body),
               decision: 'withdrawn' as const,
               reason: undefined,
             }
-          : validate<ReviewDecision>('review_decision', body);
+          : validate('review_decision', body);
         checkVersion(q.version, input.expected_version);
         if (q.status !== 'pending' || activity!.status !== 'published') wrongState();
         const r = q.registration;
@@ -179,7 +178,7 @@ export class RecruitmentRequests {
             await reauthorize();
             const check = createRequestCheck(activity!.status, approved);
             if (!enabled.size || !check('restoration', r.status, r.item_id)) wrongState();
-            await checkCapacity(tx,r.activity_id,approved!,[{item_id:r.item_id,id:r.id,status:'accepted',previous:'exited'}]);
+            await checkCapacity(tx, r.activity_id, approved!, [r], 'accepted');
             await checkReactivation(tx,r.activity_id,approved!,[r]);
           }
           const current = await tx.registration.update({

@@ -1,5 +1,5 @@
+import { maxLength } from '@hongyan/contracts/fields';
 import { Body, Controller, Get, Header, Post, Query, Req } from '@nestjs/common';
-import type { HistoricalActivityInput } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import { Database } from '../database.js';
@@ -7,8 +7,8 @@ import { denied, envelope, invalid } from '../http.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
 import { createActivity } from './lifecycle.js';
-import { eligibleOrganizer, staff } from './read.js';
 import { validateSchedule } from './schedule.js';
+import { staff, eligibleOrganizer, validLoginName } from '../auth/account-access.js';
 
 @Controller('admin/historical-activities')
 export class HistoricalActivityController {
@@ -18,8 +18,8 @@ export class HistoricalActivityController {
   @Header('Cache-Control', 'no-store')
   async candidates(@Req() req: SessionRequest, @Query('username') username: string) {
     if (!staff(req.actor)) denied();
-    if (typeof username !== 'string' || !username.trim() || username.length > 64)
-      invalid('username', '请输入完整登录账号，最多 64 字');
+    if (!validLoginName(username))
+      invalid('username', '请输入完整登录账号，最多 ' + maxLength.login_request.username + ' 字');
     const account = await this.db.account.findFirst({
       where: { username: username.trim(), ...eligibleOrganizer(new Date()) },
       select: { id: true, display_name: true, student: { select: { student_no: true } } },
@@ -31,7 +31,7 @@ export class HistoricalActivityController {
 
   @Post() create(@Req() req: SessionRequest, @Body() body: unknown) {
     return this.workflow.run(req, null, 'review', async (tx, _row, actor, reauthorize) => {
-      const input = validate<HistoricalActivityInput>('historical_activity_input', body);
+      const input = validate('historical_activity_input', body);
       const title = input.title.trim(), location = input.location.trim(), description = input.source_description.trim();
       if (!title) invalid('title', '请填写活动名称');
       if (!location) invalid('location', '请填写服务地点');

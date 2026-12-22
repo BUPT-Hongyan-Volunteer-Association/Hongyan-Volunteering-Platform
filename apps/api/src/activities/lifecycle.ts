@@ -1,5 +1,6 @@
+import { timeZone } from '@hongyan/contracts/calendar';
 import { lastServiceEnd } from '@hongyan/contracts/activity';
-import type { ActivityInput, ReasonAction, VersionAction } from '@hongyan/contracts/types';
+import type { ActivityInput, ReasonAction } from '@hongyan/contracts/types';
 import { audit } from '../audit.js';
 import { json, type Tx } from '../database.js';
 import { BusinessError, checkVersion, invalid, wrongState } from '../http.js';
@@ -11,7 +12,7 @@ export async function createActivity(tx: Tx, content: ActivityInput, actorId: st
   status: 'draft' | 'archived', image?: ReturnType<typeof parseGroupImage>) {
   const now = new Date();
   const [seq] = await tx.$queryRaw<{ n: bigint }[]>`SELECT nextval('activity_code_seq') AS n`;
-  const year = now.toLocaleDateString('en', { year: 'numeric', timeZone: 'Asia/Shanghai' });
+  const year = now.toLocaleDateString('en', { year: 'numeric', timeZone });
   const archived = status === 'archived';
   const row = await tx.activity.create({
     data: {
@@ -32,7 +33,7 @@ export async function createActivity(tx: Tx, content: ActivityInput, actorId: st
 export async function closeActivity(tx: Tx, row: LoadedActivity, actorId: string,
   status: 'cancelled' | 'completed', body: unknown) {
   const cancel = status === 'cancelled';
-  const action = cancel ? validate<ReasonAction>('reason_action', body) : validate<VersionAction>('version_action', body);
+  const action = cancel ? validate('reason_action', body) : validate('version_action', body);
   checkVersion(row.version, action.expected_version);
   const reason = 'reason' in action ? (action as ReasonAction).reason.trim() : '活动已结束';
   if (!reason) invalid('reason', '请填写取消原因');

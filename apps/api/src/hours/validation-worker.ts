@@ -2,9 +2,9 @@ import { Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@
 import type { FieldError } from '@hongyan/contracts/types';
 import { managedScope } from '../activities/read.js';
 import { validRoleAt } from '../auth/account-access.js';
-import { Database, json, type Tx } from '../database.js';
+import { Database, json, type Tx, readSnapshot } from '../database.js';
 import { BusinessError, denied } from '../http.js';
-import { ImportValidationQueue, type ImportClaim } from '../jobs/import-queue.js';
+import { ImportValidationQueue, type ImportClaim } from '../jobs/queue.js';
 import { WorkbookCpu } from '../jobs/workbook-cpu.js';
 import { previewActivityHours } from './preview-context.js';
 import { emptySummary, type SourceInfo } from './batch-data.js';
@@ -46,7 +46,7 @@ export class HourValidationWorker implements OnApplicationBootstrap, OnModuleDes
         return previewActivityHours(tx, actor, batch.activity_id, { book }, {
           mode: batch.mode === 'new' ? 'new' : 'correction', now: new Date(), schedule_revision: info.schedule_revision,
         });
-      }, { isolationLevel: 'RepeatableRead', timeout: 60000 });
+      }, { ...readSnapshot, timeout: 60_000 });
       const { rows: evaluated, ...fields } = preview;
       rows = evaluated;
       errors = rows.flatMap(row => row.errors);

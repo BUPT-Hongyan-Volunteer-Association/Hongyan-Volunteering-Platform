@@ -1,52 +1,63 @@
 <script setup lang="ts">
-import type { PeopleSelection } from './people-handoff';
-import { computed, ref, watch } from 'vue';
+import type { Participant, PeopleSelection } from './people-handoff';
+import { computed, ref } from 'vue';
 import { listActivityParticipants } from '@hongyan/contracts';
-import { usePageRead } from '@hongyan/ui/usePageRead';
+import { listSize, usePageRead } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 
 const props = defineProps<{ activityId: string; carried?: PeopleSelection; purpose: 'notice' | 'incident' }>();
 
-const emit = defineEmits<{ denied: []; people: [rows: { student_id: string; student_name: string; student_no: string }[]] }>();
-const studentIds = defineModel<string[]>({ required: true });
-const selected = computed(() => new Set(studentIds.value));
+const emit = defineEmits<{ denied: [] }>();
+const people = defineModel<Participant[]>({ required: true });
+const original = computed(() => props.carried?.people === people.value ? props.carried : undefined);
+const selected = computed(() => new Set(people.value.map(p => p.student_id)));
 const search = ref('');
 const query = ref({ q: '', page: 1 });
 const selectionNotice = ref('');
 const { data: result, error, refresh } = usePageRead(query, async (signal) =>
   (await listActivityParticipants({
     path: { id: props.activityId },
-    query: { page: query.value.page, page_size: 8, q: query.value.q || undefined, purpose: props.purpose === 'incident' ? 'incident' : undefined },
+    query: { page: query.value.page, page_size: listSize.picker, q: query.value.q || undefined, purpose: props.purpose === 'incident' ? 'incident' : undefined },
     signal, cache: 'no-store', throwOnError: true,
   })).data.data, () => emit('denied'));
 defineExpose({ refresh });
 const items = computed(() => result.value?.items ?? []);
-watch(items, rows => emit('people', rows));
-const canSelect = (row: { has_active_registration: boolean }) => props.purpose !== 'notice' || row.has_active_registration;
-const pageIds = computed(() => items.value.filter(canSelect).map(row => row.student_id));
-const checkedCount = computed(() => pageIds.value.filter(id => selected.value.has(id)).length);
+const canSelect = (row: Participant) => props.purpose === 'incident' || row.has_active_registration;
+const selectable = computed(() => items.value.filter(canSelect));
+const checkedCount = computed(() => selectable.value.filter(row => selected.value.has(row.student_id)).length);
 
 function showPage(page: number, q = query.value.q) {
   const newSearch = q !== query.value.q;
   if (!newSearch && page === query.value.page) return void refresh();
-  if (studentIds.value.length && newSearch && props.purpose === 'incident') {
-    studentIds.value = [];
+  if (people.value.length && newSearch && props.purpose === 'incident') {
+    people.value = [];
     selectionNotice.value = '搜索条件已变更，已清空选择';
   }
   query.value = { q, page };
 }
-function choose(ids: string[], event: Event) {
+function remove(rows: Participant[]) {
+  const ids = new Set(rows.map(row => row.student_id));
+  people.value = people.value.filter(row => !ids.has(row.student_id));
+}
+function choose(rows: Participant[], event: Event) {
   selectionNotice.value = '';
-  if ((event.target as HTMLInputElement).checked) studentIds.value = [...new Set([...studentIds.value, ...ids])];
-  else studentIds.value = studentIds.value.filter(id => !ids.includes(id));
+  if ((event.target as HTMLInputElement).checked)
+    people.value = people.value.concat(rows.filter(row => !selected.value.has(row.student_id)));
+  else remove(rows);
 }
 </script>
 
 <template>
-  <details v-if="carried" class="carried-people" open>
-    <summary>{{ carried.from === 'notice' ? '核对本次指定接收人' : '核对从报名名单带入的学生' }}</summary>
-    <ul><li v-for="p in carried.people.filter(p => selected.has(p.student_id))" :key="p.student_id">{{ p.student_name }} · {{ p.student_no }}</li></ul>
-    <p v-if="carried.removed">已排除 {{ carried.removed }} 位不符合本次办理条件的学生。</p>
+  <details v-if="people.length" class="carried-people" :open="!!original">
+    <summary>{{ original?.from === 'notice' ? '核对本次指定接收人' : original ? '核对从报名名单带入的学生' : '核对已选人员' }}</summary>
+    <ul>
+      <li v-for="person in people" :key="person.student_id">
+        {{ person.student_name }} · {{ person.student_no }}
+        <button type="button" class="compact quiet" :aria-label="'移除 ' + person.student_no"
+          @click="remove([person])">移除</button>
+      </li>
+    </ul>
+    <p v-if="original?.removed">已排除 {{ original.removed }} 位不符合本次办理条件的学生</p>
   </details>
   <div class="page-actions roster-search">
     <input
@@ -59,8 +70,8 @@ function choose(ids: string[], event: Event) {
     <button type="button" @click="showPage(1, search.trim())">搜索</button>
   </div>
   <div class="page-actions">
-    <span role="status" class="state-chip neutral">已选 {{ studentIds.length }} 人</span>
-    <button v-if="studentIds.length" class="quiet" type="button" @click="studentIds = []">清空选择</button>
+    <span role="status" class="state-chip neutral">已选 {{ people.length }} 人</span>
+    <button v-if="people.length" class="quiet" type="button" @click="people = []">清空选择</button>
   </div>
   <p v-if="selectionNotice" role="status">{{ selectionNotice }}</p>
   <p v-if="error" role="alert">{{ error }} <button type="button" @click="refresh()">重读名单</button></p>
@@ -70,17 +81,17 @@ function choose(ids: string[], event: Event) {
     <label class="select-page">
       <input
         type="checkbox"
-        :checked="pageIds.length > 0 && checkedCount === pageIds.length"
-        :disabled="!pageIds.length"
-        :indeterminate="checkedCount > 0 && checkedCount < pageIds.length"
-        @change="choose(pageIds, $event)"
+        :checked="selectable.length > 0 && checkedCount === selectable.length"
+        :disabled="!selectable.length"
+        :indeterminate="checkedCount > 0 && checkedCount < selectable.length"
+        @change="choose(selectable, $event)"
       />
       选择本页
     </label>
     <label v-for="row in items" :key="row.student_id">
       <input type="checkbox"
         :checked="selected.has(row.student_id)" :disabled="!canSelect(row) && !selected.has(row.student_id)"
-        @change="choose([row.student_id], $event)" />
+        @change="choose([row], $event)" />
       <span>{{ row.student_name }} <small>{{ row.student_no }}</small></span>
     </label>
   </div>
@@ -89,6 +100,9 @@ function choose(ids: string[], event: Event) {
 </template>
 
 <style scoped>
+.carried-people { margin-bottom: 12px; }
+.carried-people ul { padding: 0; max-height: 14rem; overflow: auto; }
+.carried-people li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .roster-search {
   margin-bottom: 8px;
 }

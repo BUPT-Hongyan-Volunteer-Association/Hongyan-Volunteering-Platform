@@ -1,28 +1,32 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { searchLength } from '@hongyan/contracts/fields';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listManagedActivities } from '@hongyan/contracts';
 import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
-import { onListReturn } from '@hongyan/ui/onPageReturn';
+import { onListReturn, onPageReturn } from '@hongyan/ui/onPageReturn';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
-const query = ref('');
 const route = useRoute(), router = useRouter();
+const query = ref('');
+const filter = computed(() => typeof route.query.q === 'string' ? route.query.q : '');
+watch(() => route.fullPath, () => { query.value = filter.value; }, { immediate: true });
 const pendingOnly = computed(() => route.query.owner_unavailable === 'true');
+const owner = computed(() => typeof route.query.owner_account_id === 'string' ? route.query.owner_account_id : undefined);
 const { data: result, error, refresh: load } = usePageRead(() => route.fullPath, async signal => {
-  const filter = typeof route.query.q === 'string' ? route.query.q : '';
-  query.value = filter;
   const { data } = await listManagedActivities({ query: {
-    scope: 'all', q: filter, owner_unavailable: pendingOnly.value || undefined,
-    page: pageNumber(route.query.page), page_size: 20,
+    scope: 'all', projection: 'compact', q: filter.value, owner_account_id: owner.value, owner_unavailable: pendingOnly.value || undefined,
+    page: pageNumber(route.query.page),
   }, signal, throwOnError: true });
   return data.data;
 });
 onPageOverflow(result, changePage);
 onListReturn(result);
-function search(pending = pendingOnly.value) {
-  const target = { path: route.path, query: { q: query.value.trim() || undefined, owner_unavailable: pending ? 'true' : undefined } };
+onPageReturn(() => { if (pendingOnly.value) void load(false); });
+function search(pending = pendingOnly.value, clearOwner = false) {
+  const target = { path: route.path, query: { q: query.value.trim() || undefined,
+    owner_account_id: clearOwner ? undefined : owner.value, owner_unavailable: pending ? 'true' : undefined } };
   if (router.resolve(target).fullPath === route.fullPath) void load();
   else void router.replace(target);
 }
@@ -37,10 +41,14 @@ function changePage(page: number) {
     <RouterLink class="button" :to="{ path: '/manage/teams/historical', query: route.query }">历史活动建档</RouterLink>
   </header>
   <form class="search" @submit.prevent="search()">
-    <label>活动名称或编号<input v-model="query" type="search" /></label>
+    <label>活动名称或编号<input v-model="query" type="search" :maxlength="searchLength" /></label>
     <button>查询活动</button>
     <label class="pending"><input type="checkbox" :checked="pendingOnly" @change="search(!pendingOnly)" />仅看待接管活动</label>
   </form>
+  <div v-if="owner" class="page-actions">
+    <span>仅看指定主负责人 · {{ result?.items[0]?.owner_display_name ?? owner.slice(0, 8) }}</span>
+    <button type="button" @click="search(pendingOnly, true)">清除负责人筛选</button>
+  </div>
   <p v-if="error" role="alert">{{ error }} <button @click="load()">重试</button></p>
   <p v-else-if="!result" role="status">正在读取活动…</p>
   <template v-else>

@@ -1,7 +1,7 @@
+import { localDate, parseCalendarDate } from '@hongyan/contracts/calendar';
 import { recordedParticipation } from './incident-data.js';
 import type { Appeal, AppealDecision, AppealInput, HourRekeyItem } from '@hongyan/contracts/types';
-import { publicActivityStatuses } from '../activities/filters.js';
-import { parseCalendarDate } from '../activities/schedule.js';
+import { publicActivityStatuses } from '@hongyan/contracts/activity';
 import { checkVersion, wrongState, BusinessError, invalid, invisible } from '../http.js';
 import { type Tx } from '../database.js';
 import { studentId, type Actor } from '../auth/session.guard.js';
@@ -12,7 +12,6 @@ import { bindEvidence, evidenceFileView, withEvidenceFiles } from './evidence.js
 import { approvedOrigin, approvedTitles } from './read-ledger.js';
 import type { SourceInfo } from './batch-data.js';
 import { dateText } from './ledger-data.js';
-import { beijingDay } from './values.js';
 
 export const openAppealStates = ['pending', 'in_review'];
 export const appealInclude = {
@@ -80,7 +79,7 @@ export async function createAppeal(tx: Tx, input: AppealInput, actor: Actor, now
   let resource: { activity_id: string; service_date: Date };
   if (missing) {
     const day = parseCalendarDate(input.service_date);
-    if (!day || input.service_date! > beijingDay(now)) invalid('service_date', '请选择有效且非未来的服务日期');
+    if (!day || input.service_date! > localDate(now)) invalid('service_date', '请选择有效且非未来的服务日期');
     const published = await tx.activity.findFirst({
       where: { id: input.activity_id, ...appealActivityScope(student_id) },
       select: { id: true },

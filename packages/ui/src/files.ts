@@ -1,8 +1,21 @@
-import type { FileResource } from '@hongyan/contracts';
+import { fileLimit, maxFileBytes, maxImportRows } from '@hongyan/contracts/fields';
+import { ApiError, type FileResource } from '@hongyan/contracts';
 
-export async function fileHash(file: File) {
+export const workbookHint = '.xlsx，最多 ' + fileLimit + '、' + maxImportRows.toLocaleString('en-US') + ' 条非空记录';
+export function workbookError(file: File, label = '工作簿') {
+  return /\.xlsx$/i.test(file.name) && file.size <= maxFileBytes
+    ? '' : '请选择不超过 ' + fileLimit + ' 的 .xlsx ' + label;
+}
+
+export const canRetryUpload = (error: unknown) =>
+  !(error instanceof ApiError) || !error.status || error.status >= 500 || error.status === 429;
+
+// 用内容和文件名标识文件，首次提交和网络中断后的重试走同一条幂等路径。
+export async function uploadSignature<T extends { file: File }>(body: T) {
+  const { file } = body;
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  const hash = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return { ...body, file: [file.name, hash] };
 }
 
 export function downloadFilename(headers: Headers, fallback: string) {

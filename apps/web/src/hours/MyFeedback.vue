@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { localDate } from '@hongyan/contracts/activity';
+import { localDate } from '@hongyan/contracts/calendar';
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
 import { ApiError, createAppeal, createCommand, isCsrfMismatch, listMyAppealActivities, listMyHours, listMyIncidents, type AppealInput } from '@hongyan/contracts';
@@ -9,34 +10,47 @@ import FormLeaveGuard from '../FormLeaveGuard.vue';
 import HourAppeals from '@hongyan/ui/HourAppeals.vue';
 import HourIncidents from '@hongyan/ui/HourIncidents.vue';
 import { useFormSession } from '@hongyan/ui/formSession';
-import { message, noAccess } from '@hongyan/ui/usePageRead';
+import { message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(), router = useRouter();
+const activityFilter = computed(() => route.query.activity_id === undefined ? undefined : String(route.query.activity_id));
+const activityQuery = computed(() => ({ activity_id: activityFilter.value }));
 const linked = computed(() => typeof route.query.target === 'string' ? route.query.target : undefined);
 const incidentNotice = computed(() => !!(route.query.incident_id || route.query.source_batch_id));
 const type = computed(() => linked.value && route.query.kind === 'incident' ? 'incident' : linked.value ? 'hours' : 'missing_hours');
 const denied = ref(false);
 const editing = computed(() => !denied.value && !route.params.item && (!!linked.value || route.query.new === '1'));
-const description = ref(''), activity = ref(''), day = ref(''), hours = ref(''), error = ref(''), busy = ref(false), saved = ref(false);
+const { data: service, error: serviceError, refresh: reloadService } = usePageRead(
+  () => editing.value && !linked.value ? activityFilter.value : undefined,
+  async signal => {
+    if (!editing.value || linked.value || activityFilter.value === undefined) return;
+    const { data } = await listMyAppealActivities({ query: activityQuery.value, signal, throwOnError: true });
+    if (!data.data.items[0]) throw new Error('本活动当前无法提交漏记反馈');
+    return data.data.items[0];
+  }, () => accessLost(),
+);
+const chosen = ref('');
+const activity = computed(() => activityFilter.value === undefined ? chosen.value : service.value?.id ?? '');
+const description = ref(''), day = ref(''), hours = ref(''), error = ref(''), busy = ref(false), saved = ref(false);
 const evidence = ref<string[]>([]), evidencePending = ref(false);
-const dirty = computed(() => !!(description.value || activity.value || day.value || hours.value ||
+const dirty = computed(() => !!(description.value || chosen.value || day.value || hours.value ||
   evidence.value.length || evidencePending.value));
 const today = localDate(Date.now());
 const command = createCommand();
 const appeals = ref<InstanceType<typeof HourAppeals>>();
 function changesForm(to: RouteLocationNormalized, from: RouteLocationNormalized) {
-  return to.path !== from.path || to.query.new !== from.query.new ||
+  return to.path !== from.path || to.query.new !== from.query.new || to.query.activity_id !== from.query.activity_id ||
     to.query.target !== from.query.target || to.query.kind !== from.query.kind;
 }
 const { recover } = useFormSession();
 const sessionNeedsCheck = ref(false);
 let formVersion = 0;
 onScopeDispose(() => { formVersion++; });
-watch([type, linked, editing], () => {
+watch([type, linked, editing, activityFilter], () => {
   sessionNeedsCheck.value = false;
   if (editing.value) saved.value = false;
   formVersion++; busy.value = false; evidence.value = []; evidencePending.value = false;
-  description.value = ''; activity.value = ''; day.value = ''; hours.value = ''; error.value = ''; command.confirmed();
+  description.value = ''; chosen.value = ''; day.value = ''; hours.value = ''; error.value = ''; command.confirmed();
 });
 async function accessLost(text = '当前身份或记录已变化，请重新核对可办理的反馈。') {
   denied.value = true;
@@ -93,7 +107,7 @@ async function submit() {
     if (version !== formVersion) return;
     command.confirmed();
     saved.value = true;
-    await router.push('/mine/feedback/' + data.data.id);
+    await router.push({ path: '/mine/feedback/' + data.data.id, query: activityQuery.value });
     await appeals.value?.refresh(false);
   } catch (reason) {
     if (version !== formVersion) return;
@@ -110,21 +124,24 @@ async function submit() {
     <h1>本人记录与反馈</h1>
     <p v-if="error && !editing" role="alert">{{ error }}</p>
     <p v-if="saved" role="status">反馈已提交</p>
-    <RouterLink v-if="incidentNotice" to="/mine/feedback">查看全部本人记录与反馈</RouterLink>
+    <RouterLink v-if="!editing && (incidentNotice || activityFilter !== undefined)" to="/mine/feedback">查看全部本人记录与反馈</RouterLink>
     <div class="page-actions" v-if="!route.params.item && !editing && !incidentNotice">
-      <RouterLink class="button primary" :to="{ path: '/mine/feedback', query: { new: '1' } }">提交漏记反馈</RouterLink>
-      <RouterLink class="button compact" to="/mine/hours">查看我的时长</RouterLink>
+      <RouterLink class="button primary" :to="{ path: '/mine/feedback', query: { new: '1', ...activityQuery } }">提交漏记反馈</RouterLink>
+      <RouterLink class="button compact" :to="{ path: '/mine/hours', query: activityQuery }">查看我的时长</RouterLink>
     </div>
     <form v-if="editing" class="feedback-form" @submit.prevent="submit">
       <h2>{{ type === 'missing_hours' ? '漏记反馈' : type === 'hours' ? '反馈这笔时长' : '异常申诉' }}</h2>
-      <fieldset :disabled="busy">
+      <p v-if="serviceError" role="alert">{{ serviceError }} <button type="button" @click="reloadService()">重读活动</button></p>
+      <p v-else-if="!linked && activityFilter !== undefined && !service" role="status">正在核对服务活动…</p>
+      <fieldset v-else :disabled="busy">
         <template v-if="type === 'missing_hours'">
-          <ActivityChoice v-model="activity" label="服务活动" scope="appeal" @denied="accessLost()" />
+          <p v-if="service">{{ service.title }} · {{ service.activity_code }}</p>
+          <ActivityChoice v-else v-model="chosen" label="服务活动" scope="appeal" @denied="accessLost()" />
           <label>服务日期<input type="date" v-model="day" :max="today" required /></label>
           <label>申报时长（小时，选填）<input type="text" inputmode="decimal" v-model="hours" pattern="(0\.[1-9]|[1-9][0-9]{0,2}(\.[0-9])?)" /></label>
         </template>
         <label>情况说明
-          <textarea v-model="description" rows="4" maxlength="6000" required
+          <textarea v-model="description" rows="4" :maxlength="maxLength.appeal_input.description" required
             :placeholder="type === 'missing_hours' ? '请说明实际服务内容。未报名者请注明参加方式与当日情况' : '请说明需要老师核实的情况'" />
         </label>
         <EvidenceUpload v-model="evidence" purpose="appeal_evidence" label="反馈材料（选填）"
@@ -133,14 +150,14 @@ async function submit() {
       </fieldset>
       <div class="page-actions">
         <button type="submit" class="primary" :disabled="busy || evidencePending || !description.trim() || (!linked && (!activity || !day))">提交反馈</button>
-        <button type="button" @click="router.push('/mine/feedback')">{{ busy ? '返回反馈列表' : '取消' }}</button>
+        <button type="button" @click="router.push({ path: '/mine/feedback', query: activityQuery })">{{ busy ? '返回反馈列表' : '取消' }}</button>
       </div>
       <FormLeaveGuard :dirty="!saved && dirty" :submitting="busy && !saved" :changes-form="changesForm" />
       <p v-if="error" role="alert">{{ error }}</p>
     </form>
     <template v-if="!route.params.item && !editing">
-      <HourIncidents mode="self" history />
-      <HourIncidents v-if="!incidentNotice" mode="self" />
+      <HourIncidents mode="self" history :activity-id="activityFilter" />
+      <HourIncidents v-if="!incidentNotice && activityFilter === undefined" mode="self" />
     </template>
     <HourAppeals v-if="!editing && !incidentNotice" ref="appeals" mode="self" />
   </section>

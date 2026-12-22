@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, createCommand, requestHourVoid, type HourRecord } from '@hongyan/contracts';
@@ -58,7 +59,7 @@ async function submit() {
     confirm-label="提交撤销申请" :busy="sending" :disabled="writesPaused || !reason.trim()" :discard-changes="Boolean(reason)" :error="error"
     @close="record = undefined" @confirm="submit">
     <p>{{ record.student_name ?? record.student_no }} · {{ record.activity_title ?? record.activity_code }} · {{ record.service_date }} · {{ record.credited_hours }} 小时</p>
-    <label class="void-reason">撤销原因<textarea v-model="reason" rows="2" maxlength="2000" required :disabled="writesPaused || sending" /></label>
+    <label class="void-reason">撤销原因<textarea v-model="reason" rows="2" :maxlength="maxLength.reason_action.reason" required :disabled="writesPaused || sending" /></label>
   </ConfirmAction>
 </template>
 <style scoped>
