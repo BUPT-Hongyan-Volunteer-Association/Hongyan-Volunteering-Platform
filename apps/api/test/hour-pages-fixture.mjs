@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { loseUploadResponse } from './page-environment.mjs';
+import { fits, loseUploadResponse, pickOption } from './page-environment.mjs';
 import { prepareHourPreviewFixture } from './hour-preview-fixture.mjs';
 
-export async function checkHourPages(page, web, db, sampleId, { pickOption, fits }) {
-  const sample = await db.activity.findUniqueOrThrow({
-    where: { id: sampleId }, include: { revisions: { orderBy: { revision: 'asc' } } },
-  });
-  const fixture = await prepareHourPreviewFixture(db, sample);
+export async function checkHourPages({ owner: page, web, db, first }) {
+  const fixture = await prepareHourPreviewFixture(db, first);
   const bytes = await fixture.paginatedWorkbook();
   const evidence = process.env.HOUR_EVIDENCE_DIR;
   if (evidence) {

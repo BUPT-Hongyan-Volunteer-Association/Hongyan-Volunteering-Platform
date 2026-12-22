@@ -3,10 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createApp } from '../dist/app.js';
-import { prepareTestDatabase } from './prepare-test-database.mjs';
-import { Database } from '../dist/database.js';
-
 import { browser } from './api-client.mjs';
 
 // Hold the target account until both HTTP writes are queued, in the requested order.
@@ -38,25 +34,10 @@ async function queuedAccountWrites(db, accountId, writes) {
 }
 
 test('收回负责人资格与添加协作者、交接主负责人并发', async t => {
-  const password = randomUUID();
-  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: password });
-  const app = await createApp();
-  try {
-    await app.listen(0, '127.0.0.1');
-    const base = (await app.getUrl()) + '/api/v1';
-    const db = app.get(Database);
-    const [teacher, owner, target] = Array.from({ length: 3 }, () => browser(base));
-    await Promise.all([
-      teacher.signIn('demo.teacher', password),
-      owner.signIn('0000000002', '000002', 't1' + randomUUID()),
-      target.signIn('0000000003', '000003', 't1' + randomUUID()),
-    ]);
+  await withFlowAccounts(t, async ({ db, teacher, owner, other: target, sample }) => {
     const targetId = (await target.request('/me')).data.account_id;
     const ownerId = (await owner.request('/me')).data.account_id;
     const roles = '/admin/accounts/' + targetId + '/roles';
-    const sample = await db.activity.findUniqueOrThrow({
-      where: { activity_code: 'P2026-0001' }, include: { revisions: true },
-    });
     await t.test('后台审计可按操作者和对象读回限期授权与协作者变更', async () => {
       const reason = '临时协助活动';
       const expires_at = new Date(Date.now() + 86400000).toISOString();
@@ -171,22 +152,15 @@ test('收回负责人资格与添加协作者、交接主负责人并发', async
       assert.equal(events[0].after.credential_pending, false);
       assert.ok(!JSON.stringify([issued, events]).includes(input.temporary_password));
     });
-  } finally {
-    await app.close();
-  }
+  }, ['teacher', 'owner', 'other']);
 });
 
 test('没有长期技术管理员时，老师仍可办理学生账号，限期管理员可维护后台账号', async (t) => {
-  const password = randomUUID();
-  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: password });
-  const app = await createApp();
-  try {
-    await app.listen(0, '127.0.0.1');
-    const base = (await app.getUrl()) + '/api/v1';
+  await withFlowAccounts(t, async ({ db, base, staffPassword }) => {
     // Simulate an installation created before a permanent administrator was required.
-    await app.get(Database).account.update({ where: { username: 'demo.admin' }, data: { active: false } });
+    await db.account.update({ where: { username: 'demo.admin' }, data: { active: false } });
     const teacher = browser(base), tech = browser(base);
-    await teacher.signIn('demo.teacher', password);
+    await teacher.signIn('demo.teacher', staffPassword);
     const student = (await teacher.request('/admin/accounts?q=0000000001')).data.items[0];
     const path = '/admin/students/' + student.student_id;
     const off = await teacher.write('PATCH', path, {
@@ -203,11 +177,10 @@ test('没有长期技术管理员时，老师仍可办理学生账号，限期�
       expected_version: account.version, reason: '已核验学生本人',
     })).status, 200);
 
-    const db = app.get(Database);
     const dual = await db.account.findUniqueOrThrow({ where: { username: 'demo.dual' } });
     const expires_at = new Date(Date.now() + 86400000);
     await db.roleGrant.create({ data: { account_id: dual.id, role: 'tech_admin', expires_at } });
-    await tech.signIn('demo.dual', password);
+    await tech.signIn('demo.dual', staffPassword);
     const staffPath = '/admin/accounts/' + (await teacher.request('/me')).data.account_id;
     const roles = (await tech.request(staffPath + '/roles')).data;
     const granted = await tech.write('PUT', staffPath + '/roles', {
@@ -224,9 +197,7 @@ test('没有长期技术管理员时，老师仍可办理学生账号，限期�
     assert.equal((await tech.write('PUT', staffPath + '/roles', {
       expected_version: granted.data.version, roles: roles.roles, reason: '临时轮值结束',
     })).status, 200);
-  } finally {
-    await app.close();
-  }
+  }, []);
 });
 
 test('添加、交接、移除活动成员与后台接管', t => withFlowAccounts(t, async ({

@@ -28,23 +28,28 @@ const firstRevision = (db, activity_code) => db.activityRevision.findFirstOrThro
 });
 
 // 预先分配活动 ID，按表批量写入，确保负责人和版本指向同一项活动。
-export async function publishSchedules(db, ownerUsername, entries) {
-  const { content } = await firstRevision(db, demoActivities.open.code);
-  const owner = await db.account.findUniqueOrThrow({ where: { username: ownerUsername }, select: { id: true } });
-  const rows = entries.map(({ code, title, schedule, ownerId = owner.id }) =>
-    ({ id: randomUUID(), code, title, schedule, ownerId }));
+export async function seedActivities(db, entries) {
+  const rows = entries.map(entry => ({ id: randomUUID(), ...entry }));
   await db.$transaction([
-    db.activity.createMany({ data: rows.map(({ id, code }) => ({
-      id, activity_code: code, status: 'published', working_revision: 1, published_revision: 1,
+    db.activity.createMany({ data: rows.map(({ id, code, status }) => ({
+      id, activity_code: code, status, working_revision: 1, published_revision: status === 'published' ? 1 : null,
     })) }),
-    db.activityRevision.createMany({ data: rows.map(({ id, ownerId, title, schedule }) => ({
-      activity_id: id, revision: 1, revision_state: 'approved', approved_at: new Date(),
-      created_by: ownerId, content: { ...content, title, schedule },
+    db.activityRevision.createMany({ data: rows.map(({ id, ownerId, content, status, approvedAt }) => ({
+      activity_id: id, revision: 1, revision_state: status === 'published' ? 'approved' : status,
+      approved_at: approvedAt, created_by: ownerId, content,
     })) }),
     db.activityMember.createMany({ data: rows.map(({ id, ownerId }) => ({
       activity_id: id, account_id: ownerId, member_role: 'owner',
     })) }),
   ]);
+  return rows;
+}
+
+export async function publishSchedules(db, ownerUsername, entries) {
+  const { content } = await firstRevision(db, demoActivities.open.code);
+  const owner = await db.account.findUniqueOrThrow({ where: { username: ownerUsername }, select: { id: true } });
+  await seedActivities(db, entries.map(({ code, title, schedule, ownerId = owner.id }) =>
+    ({ code, ownerId, status: 'published', approvedAt: new Date(), content: { ...content, title, schedule } })));
 }
 
 function numberedEntries(codePrefix, titlePrefix, date, count) {
@@ -89,7 +94,6 @@ export async function presetRegistration(db, { activityCode, studentNo, status }
  * 日期按运行时刻推导，页面回归直接从返回值取窗口，不再依赖写死的示例日期。
  */
 export async function createScheduleDemo(db) {
-  // 由另一位负责人管理，避免改变首位负责人的管理列表分页预期。
   const owner = await db.account.findUniqueOrThrow({ where: { username: '0000000003' }, select: { id: true, display_name: true } });
   const beijing = new Date(Date.now() + 8 * 3600_000);
   const dateAt = (offset) =>
@@ -147,35 +151,23 @@ export async function createWeeklyRevisionPair(db, { activityCode, title, date, 
     excluded_dates: [date],
     additional_slots: [{ starts_at: atTime(date, '16:15'), ends_at: atTime(date, '17:15') }],
   };
-  const activity = await db.activity.create({
-    data: {
-      activity_code: activityCode,
-      status: 'published',
-      working_revision: 2,
-      published_revision: 1,
-      members: { create: { account_id: owner.id, member_role: 'owner' } },
-      revisions: {
-        create: [
-          {
-            revision: 1,
-            revision_state: 'approved',
-            approved_at: new Date(),
-            created_by: owner.id,
-            content: { ...content, schedule: approved },
-          },
-          {
-            revision: 2,
-            revision_state: 'pending_review',
-            created_by: owner.id,
-            content: { ...content, schedule: pending },
-          },
-        ],
-      },
-    },
-  });
-  await db.activityReview.create({
-    data: { activity_id: activity.id, revision: 2, previous_revision: 1, submitted_by: owner.id },
-  });
+  const activity = await createRevisionPair(db, { activityCode, owner, content, approved, pending, previousRevision: 1 });
   return { activity, pending, owner };
 }
 
+export async function createRevisionPair(db, { activityCode, owner, content, approved, pending, previousRevision }) {
+  const activity = await db.activity.create({ data: {
+    activity_code: activityCode, status: 'published', working_revision: 2, published_revision: 1,
+    members: { create: { account_id: owner.id, member_role: 'owner' } },
+    revisions: { create: [
+      { revision: 1, revision_state: 'approved', approved_at: new Date(), created_by: owner.id,
+        content: { ...content, schedule: approved } },
+      { revision: 2, revision_state: 'pending_review', created_by: owner.id,
+        content: { ...content, schedule: pending } },
+    ] },
+  } });
+  await db.activityReview.create({
+    data: { activity_id: activity.id, revision: 2, previous_revision: previousRevision, submitted_by: owner.id },
+  });
+  return activity;
+}

@@ -5,12 +5,11 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Logger } from '@nestjs/common';
 import { createApp } from '../dist/app.js';
-import { Database } from '../dist/database.js';
 import { audit } from '../dist/audit.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { readXlsxSheet } from '../dist/ooxml.js';
-import { browser } from './api-client.mjs';
-import { prepareTestDatabase } from './prepare-test-database.mjs';
+import { withFlowAccounts } from './flow-accounts-fixture.mjs';
+import { seedStudents } from './prepare-test-database.mjs';
 import { ledgerActivity, ledgerDay, ledgerWorkbook, seedApprovedHours } from './hour-ledger-fixture.mjs';
 
 function result(response, expected) {
@@ -44,33 +43,12 @@ async function rowsWithoutHeader(buffer, name) {
   return (await sheetRows(buffer, name)).slice(1);
 }
 
-test('业务导出、受控下载与审计查询', { timeout: 120000 }, async (t) => {
+test('业务导出、受控下载与审计查询', { timeout: 120000 }, async t => {
   Logger.overrideLogger(['error']);
-  const staffPassword = 'E1' + randomUUID(), adminPassword = 'E2' + randomUUID(), password = 'E3' + randomUUID();
-  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: staffPassword, DEMO_ADMIN_PASSWORD: adminPassword });
-  const db = new Database();
-  let app;
-  try {
-    app = await createApp();
-    await checkExports(t, db, app, { staffPassword, adminPassword, password });
-  } finally {
-    try { await app?.close(); } finally { await db.$disconnect(); }
-  }
+  await withFlowAccounts(t, checkExports, ['student', 'owner', 'other', 'helper', 'teacher', 'admin']);
 });
 
-async function checkExports(t, db, app, { staffPassword, adminPassword, password }) {
-  await app.listen(0, '127.0.0.1');
-  const origin = (await app.getUrl()) + '/api/v1';
-  const owner = browser(origin), other = browser(origin), teacher = browser(origin),
-    admin = browser(origin), alice = browser(origin), bob = browser(origin);
-  await Promise.all([
-    owner.signIn('0000000002', '000002', password),
-    other.signIn('0000000003', '000003', password),
-    teacher.signIn('demo.teacher', staffPassword),
-    admin.signIn('demo.admin', adminPassword),
-    alice.signIn('0000000001', '000001', password),
-    bob.signIn('0000000004', '000004', password),
-  ]);
+async function checkExports({ t, db, app, owner, other, teacher, admin, student: alice, helper: bob }) {
   const ownerAccount = await db.account.findUniqueOrThrow({ where: { username: '0000000002' } });
   const aliceStudent = await db.student.findUniqueOrThrow({ where: { student_no: '0000000001' } });
   const teacherAccount = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
@@ -98,34 +76,16 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     }
   });
 
-  const synthetic = [];
-  for (let index = 0; index < 25; index++) {
-    const username = '00000031' + String(index).padStart(2, '0');
-    synthetic.push(await db.account.create({
-      data: {
-        username,
-        display_name: '合成学生' + String(index).padStart(2, '0'),
-        password_hash: 'fixture',
-        must_change_password: false,
-        roles: { create: { role: 'student' } },
-        student: { create: { student_no: username } },
-      },
-      include: { student: true },
-    }));
-  }
-
+  const synthetic = await seedStudents(db, Array.from({ length: 25 }, (_, index) => ({
+    username: '00000031' + String(index).padStart(2, '0'),
+    display_name: '合成学生' + String(index).padStart(2, '0'), password_hash: 'fixture', must_change_password: false,
+  })), { grantRole: true });
   const rosterActivity = await ledgerActivity(db, ownerAccount.id, '名单导出活动');
-  const roster = [];
-  for (const [index, account] of synthetic.entries()) {
-    roster.push(await db.registration.create({
-      data: {
-        activity_id: rosterActivity.id,
-        student_id: account.student.id,
-        status: index < 23 ? 'accepted' : 'rejected',
-        submitted_at: new Date(Date.now() - (25 - index) * 1000),
-      },
-    }));
-  }
+  const now = Date.now();
+  await db.registration.createMany({ data: synthetic.map(({ id }, index) => ({
+    activity_id: rosterActivity.id, student_id: id, status: index < 23 ? 'accepted' : 'rejected',
+    submitted_at: new Date(now - (25 - index) * 1000),
+  })) });
   const acceptedExpected = [];
   for (let page = 1; page <= 2; page++) {
     const pageData = result(await owner.request('/organizer/activities/' + rosterActivity.id +
@@ -149,7 +109,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
 
   await t.test('多岗按人选取，导出与名单使用相同的岗位和答卷筛选', async () => {
     const activity = await ledgerActivity(db, ownerAccount.id, '双岗答卷');
-    const student = synthetic[0].student;
+    const student = synthetic[0];
     const question = { id: randomUUID(), type: 'text', title: '服务经验', required: true };
     const first = randomUUID(), second = randomUUID();
     const response = await db.questionnaireResponse.create({ data: {
@@ -192,7 +152,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
   let rosterExportId;
   await t.test('后续数据块首次出现的答卷列进入同一个工作簿', async () => {
     const activity = await ledgerActivity(db, ownerAccount.id, '跨块问卷导出');
-    const student = synthetic[0].student;
+    const student = synthetic[0];
     const question = { id: randomUUID(), type: 'text', title: '后续数据块的题目', required: true };
     const response = await db.questionnaireResponse.create({ data: {
       activity_id: activity.id, student_id: student.id, questions: [question], questionnaire_version: 'late',
@@ -257,9 +217,9 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     assert.deepEqual(currentRows[0], ['学号', '姓名', '年级', '班级', '学院', '账号状态']);
     assert.equal(currentRows[1][0], aliceStudent.student_no);
 
-    for (const [index, account] of synthetic.slice(0, 2).entries()) {
-      result(await teacher.write('PATCH', '/admin/students/' + account.student.id, {
-        expected_version: account.student.version, reason: '核对本期名单',
+    for (const [index, student] of synthetic.slice(0, 2).entries()) {
+      result(await teacher.write('PATCH', '/admin/students/' + student.id, {
+        expected_version: student.version, reason: '核对本期名单',
         grade: '2026', class_name: '0000009' + String(index).padStart(3, '0'), college: '信息与通信工程学院',
       }), 200);
     }
@@ -293,7 +253,7 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     const activity = await ledgerActivity(db, ownerAccount.id, '回执导出活动', {
       schedule: { schedule_type: 'date_range', duration_start_date: serviceDay, duration_end_date: serviceDay },
     });
-    const unreadStudent = synthetic[0].student;
+    const unreadStudent = synthetic[0];
     const withdrawnStudent = await db.student.findUniqueOrThrow({ where: { student_no: '0000000003' } });
     const recipients = await db.registration.createManyAndReturn({
       data: [unreadStudent, bobStudent, withdrawnStudent].map(student => ({
@@ -474,11 +434,11 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
   await t.test('活动时长可跨页选择学生导出汇总，每人一行且只计 current', async t => {
     const extra = synthetic[0];
     const record = await seedApprovedHours(db, {
-      student_id: extra.student.id, activity_id: hoursActivity.id, service_date: new Date(ledgerDay(3)),
+      student_id: extra.id, activity_id: hoursActivity.id, service_date: new Date(ledgerDay(3)),
       hours: '1.5', version: 1, status: 'current', origin_schedule_revision: 1,
       misconduct_reported: 'none', misconduct_version: 0,
     }, ownerAccount.id);
-    const selected = [aliceStudent.id, extra.student.id];
+    const selected = [aliceStudent.id, extra.id];
     const job = await createExport(owner, {
       type: 'activity_hours', activity_id: hoursActivity.id,
       from_date: ledgerDay(3), to_date: ledgerDay(3), student_ids: selected,
@@ -495,11 +455,11 @@ async function checkExports(t, db, app, { staffPassword, adminPassword, password
     const byNo = new Map(rows.slice(1).map((row) => [row[1], row]));
     assert.deepEqual(byNo.get('0000000001').slice(0, 2), ['体验学生', '0000000001']);
     assert.equal(byNo.get('0000000001')[2], '3');
-    assert.equal(byNo.get(extra.student.student_no)[2], '1.5');
-    assert.equal(rows.slice(1).some((row) => row[1] === synthetic[1].student.student_no), false);
+    assert.equal(byNo.get(extra.student_no)[2], '1.5');
+    assert.equal(rows.slice(1).some((row) => row[1] === synthetic[1].student_no), false);
 
     const outside = await owner.write('POST', '/exports', {
-      type: 'activity_hours', activity_id: hoursActivity.id, student_ids: [synthetic[1].student.id],
+      type: 'activity_hours', activity_id: hoursActivity.id, student_ids: [synthetic[1].id],
     }, randomUUID());
     assert.equal(outside.status, 422);
     // 所选两人都有时长记录，但其中一人的记录来源未获批准。

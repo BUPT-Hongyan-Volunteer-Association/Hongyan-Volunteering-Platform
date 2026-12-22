@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { chooseDate } from './page-environment.mjs';
-import { ledgerActivity, ledgerDay, ledgerWorkbook, seedApprovedHours } from './hour-ledger-fixture.mjs';
+import { NoticeWorker } from '../dist/notices/notice.worker.js';
+import { button, capture, chooseDate, fits, focusPage, holdResponse, link, pickOption, settleRender, visible as shown } from './page-environment.mjs';
+import { approvedBatch, ledgerActivity, ledgerDay, ledgerWorkbook, seedApprovedHours } from './hour-ledger-fixture.mjs';
 
-const button = (page, name) => page.getByRole('button', { name, exact: true });
-const link = (page, name) => page.getByRole('link', { name, exact: typeof name === 'string' });
-const shown = (element) => element.first().waitFor();
 const text = (page, value) => page.getByText(value, { exact: typeof value === 'string' });
 
 async function tab(page, name) {
@@ -81,7 +79,8 @@ async function checkExportButton(page, expected, workbook, labels = { create: '�
   }
 }
 
-export async function checkLedgerPages({ db, web, admin, owner, teacher, student, secondStudent, worker, fits, pickOption, capture, holdResponse, settleRender }) {
+export async function checkLedgerPages({ db, web, admin, owner, teacher, student, helper: secondStudent, api }, students) {
+  const worker = api.get(NoticeWorker);
   const [a, manager, , b] = await db.student.findMany({ include: { account: true }, orderBy: { student_no: 'asc' }, take: 4 });
   const title = '时长账务验收活动', activity = await ledgerActivity(db, manager.account_id, title);
   const day = ledgerDay(3), file = '查账演示.xlsx';
@@ -123,7 +122,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await tab(owner, '时长台账');
   await shown(text(owner, '筛选范围内累计 2.0 小时'));
 
-  await student.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await focusPage(student);
   await shown(text(student, '筛选范围内累计 2.0 小时'));
   const row = student.getByRole('row').filter({ hasText: title });
   await row.getByText('获批安排 v1').click();
@@ -230,7 +229,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   try {
     const profileRead = teacher.waitForResponse(r => r.url().endsWith('/api/v1/me'));
     await Promise.all([checking.received, profileRead, ledgerRead(),
-      teacher.evaluate(() => window.dispatchEvent(new Event('focus')))]);
+      focusPage(teacher)]);
     await settleRender(teacher);
     assert.ok(await button(teacher, '导出筛选结果').isDisabled(), '学生档案复核中须暂停导出');
   } finally { await checking.release(); }
@@ -250,23 +249,12 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   ]);
 
   // 跨两页勾选学生，导出所选学生汇总
-  for (let index = 0; index < 22; index++) {
-    const username = '0000008' + String(index).padStart(3, '0');
-    const account = await db.account.create({
-      data: {
-        username, display_name: '勾选学生' + String(index).padStart(2, '0'),
-        password_hash: 'fixture', must_change_password: false,
-        roles: { create: { role: 'student' } },
-        student: { create: { student_no: username } },
-      },
-      include: { student: true },
-    });
-    await seedApprovedHours(db, {
-      student_id: account.student.id, activity_id: activity.id, service_date: new Date(day),
-      hours: '1.0', version: 1, status: 'current', origin_schedule_revision: 1,
-      misconduct_reported: 'none', misconduct_version: 0,
-    }, manager.account_id);
-  }
+  const batch = await approvedBatch(db, activity.id, manager.account_id);
+  await db.hourRecord.createMany({ data: students.map(({ id }) => ({
+    student_id: id, batch_id: batch.id, activity_id: activity.id, service_date: new Date(day),
+    hours: '1.0', version: 1, status: 'current', origin_schedule_revision: 1,
+    misconduct_reported: 'none', misconduct_version: 0,
+  })) });
   await owner.reload();
   await shown(text(owner, /筛选范围内累计/));
   await owner.getByLabel(/^选择学生 /).first().check();
@@ -308,7 +296,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   await teacher.goto(admin + '/manage/appeals/' + feedbackPath);
   await teacher.getByLabel('处理意见').fill('撤权后清除的审核意见');
   const detailRefresh = await holdResponse(teacher, '**/api/v1/admin/appeals?appeal_id=' + feedbackPath);
-  await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await focusPage(teacher);
   await detailRefresh.received;
   assert.ok(await button(teacher, '确认结案').isDisabled());
   assert.equal(await teacher.getByLabel('处理意见').inputValue(), '撤权后清除的审核意见');

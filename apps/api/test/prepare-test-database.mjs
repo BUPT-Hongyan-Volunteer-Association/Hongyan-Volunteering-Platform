@@ -34,6 +34,21 @@ export async function prepareTestDatabase(t, seedEnvironment, { fullDemo = false
   });
 }
 
+// 预分配主键，返回顺序与输入名单一致，不依赖数据库返回顺序。
+export async function seedStudents(db, rows, { grantRole = false } = {}) {
+  const accounts = rows.map(row => ({ id: randomUUID(), ...row }));
+  const students = accounts.map(({ id, username }) =>
+    ({ id: randomUUID(), account_id: id, student_no: username, version: 1 }));
+  await db.$transaction(async tx => {
+    await tx.account.createMany({ data: accounts });
+    await tx.student.createMany({ data: students });
+    if (grantRole) await tx.roleGrant.createMany({
+      data: accounts.map(({ id }) => ({ account_id: id, role: 'student' })),
+    });
+  });
+  return students;
+}
+
 // 当前事务持锁。确认请求进入等待队列后再变更数据，提交时一并放行。
 export async function changeWhileBlocked(db, lock, request, change, expected = 1) {
   let pending;
