@@ -17,6 +17,8 @@ const inbox = ref<InstanceType<typeof TaskInbox>>();
 const pageProps = computed(() => {
   if (route.meta.profile) return { profile: props.profile };
   if (entry.value === navigation.incidents) return { onReviewed: () => inbox.value?.refresh(false) };
+  // RouterView 切换页面时会比较前后两组属性，无额外参数的页面也要传对象。
+  return {};
 });
 const queue = computed(() => {
   const item = entry.value;
