@@ -2736,6 +2736,50 @@ paths:
                       misconduct_review_required_count: 1
                       review_only_count: 0
                     request_id: 00000000-0000-4000-8000-000000000912
+  /organizer/activities/{id}/hour-imports/{batch_id}/reconciliation:
+    get:
+      operationId: get_hour_reconciliation
+      summary: 负责人按北京时间服务日核对时长导入名单
+      description: 仅本活动当前负责人可读。按学生合并与获批服务时段相交的录取记录，日期可不在工作簿内。统计覆盖当日全部名单，明细按所选状态分页。依据不足单列，不认定缺席或改变审批。
+      tags: [时长]
+      x-requirement: FR04
+      x-acceptance: [AC06]
+      x-roles: [organizer]
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: batch_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: service_date, in: query, required: true, schema: {type: string, format: date}}
+      - name: status
+        in: query
+        schema: {$ref: '#/components/schemas/hour_reconciliation_status'}
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/page_size'
+      responses:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: 当日核对结果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, request_id]
+                properties:
+                  data: {$ref: '#/components/schemas/hour_reconciliation'}
+                  request_id: {type: string, format: uuid}
   /hour-imports/{id}/rows:
     get:
       operationId: get_hour_batch_rows
@@ -10139,6 +10183,47 @@ components:
       - page
       - page_size
       - total
+    hour_reconciliation_status:
+      type: string
+      enum: [needs_check, listed, credited, pending, uncertain]
+      default: needs_check
+    hour_reconciliation:
+      type: object
+      additionalProperties: false
+      required: [service_date, read_at, basis, status, counts, items, page, page_size, total]
+      properties:
+        service_date: {type: string, format: date}
+        read_at: {type: string, format: date-time}
+        basis: {type: string, description: 未逐人绑定版本时采用的获批安排及适用范围}
+        status: {$ref: '#/components/schemas/hour_reconciliation_status'}
+        counts:
+          type: object
+          additionalProperties: false
+          required: [needs_check, listed, credited, pending, uncertain]
+          properties:
+            needs_check: *pageTotal
+            listed: *pageTotal
+            credited: *pageTotal
+            pending: *pageTotal
+            uncertain: *pageTotal
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [student_id, student_no, student_name, assignments]
+            properties:
+              student_id: {type: string, format: uuid}
+              student_no: {type: string}
+              student_name: {type: string}
+              assignments:
+                type: array
+                items: {type: string}
+              schedule_revision: {type: integer, minimum: 1}
+              note: {type: string}
+        page: *pageNumber
+        page_size: *pageSize
+        total: *pageTotal
     hour_row_page:
       type: object
       properties:

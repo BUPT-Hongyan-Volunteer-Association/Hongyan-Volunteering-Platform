@@ -1,3 +1,4 @@
+import { reconcileHours } from './reconciliation.js';
 import { approvedOrigin } from './read-ledger.js';
 import { Body, CallHandler, CanActivate, Controller, ExecutionContext, Get, HttpCode, Injectable, Param, ParseUUIDPipe, PayloadTooLargeException,
   Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
@@ -154,6 +155,13 @@ export class HourBatchesController {
     const batch = await this.db.hourImportBatch.findFirst({ where: { id, activity: managedScope(req.actor) },
       include: withEvidenceFiles });
     return envelope(batchView(batch ?? invisible()));
+  }
+
+  @Get('organizer/activities/:id/hour-imports/:batch_id/reconciliation')
+  async reconciliation(@Param('id', ParseUUIDPipe) id: string, @Param('batch_id', ParseUUIDPipe) batchId: string,
+    @Req() req: SessionRequest, @Query() query: QueryValues) {
+    return this.db.$transaction(async tx => envelope(await reconcileHours(tx, req, id, batchId, query)),
+      { isolationLevel: 'RepeatableRead' });
   }
 
   @Get('hour-imports/:id/rows')

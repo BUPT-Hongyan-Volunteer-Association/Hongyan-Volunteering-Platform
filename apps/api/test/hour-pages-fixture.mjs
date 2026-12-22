@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { loseUploadResponse } from './page-environment.mjs';
+import { chooseDate, holdResponse, loseUploadResponse, settleRender } from './page-environment.mjs';
 import { prepareHourPreviewFixture } from './hour-preview-fixture.mjs';
 
 export async function checkHourPages(page, web, db, sampleId, { pickOption, fits }) {
@@ -135,15 +135,60 @@ export async function checkHourPages(page, web, db, sampleId, { pickOption, fits
   await text('全批预计差额：+3.2 小时').waitFor();
   await text('当前条件共 2 行').waitFor();
   assert.equal(await page.getByRole('cell', { name: '未提供', exact: true }).count(), 2);
-  const removedMember = await db.activityMember.delete({ where: { activity_id_account_id: {
-    activity_id: fixture.activityId, account_id: fixture.ownerId,
-  } } });
-  try {
-    await page.getByLabel('只看违纪待核实行').check();
-    await page.locator('.hour-detail').waitFor({ state: 'detached' });
-    await page.getByRole('alert').first().waitFor();
-    assert.equal(await button('下载原工作簿').count(), 0);
-  } finally {
-    await db.activityMember.create({ data: removedMember });
+  const day = '2020-11-18', submitted_at = new Date(day + 'T07:00:00+08:00');
+  const [, listed, missing] = await db.student.findMany({ orderBy: { student_no: 'asc' }, take: 3 });
+  for (const student of [listed, missing]) {
+    await db.registration.create({ data: { activity_id: fixture.activityId, student_id: student.id, status: 'accepted', submitted_at,
+      history: { create: { version: 1, status: 'accepted', submitted_at, changed_at: submitted_at } },
+    } });
   }
+  await button('核对名单').click();
+  const panel = page.getByRole('region', { name: '时长差异清单' });
+  const endpoint = '**/hour-imports/*/reconciliation?*';
+  const chooseDay = date => chooseDate(page, '核对服务日期', date);
+  await page.route(endpoint, route => route.abort('failed'), { times: 1 });
+  await chooseDay(day);
+  await button('重试核对').waitFor();
+  assert.equal(await panel.getByText(/仍需核对|没有匹配/).count(), 0);
+  assert.ok(await button('提交审核').isEnabled());
+  await button('重试核对').click();
+  await button('仍需核对 1').waitFor();
+  assert.match(await panel.locator('li').innerText(), new RegExp(missing.student_no));
+  await fits(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await button('本批已列 1').click();
+  await panel.locator('li').filter({ hasText: listed.student_no }).waitFor();
+  assert.match(await panel.locator('li').innerText(), /获批版本 1[\s\S]*第 3 行/);
+  await fits(page);
+  await button('依据不足 1').click();
+  await panel.getByText(/录取或退出历史不完整/).waitFor();
+  const slow = await holdResponse(page, endpoint);
+  await button('刷新名单').click();
+  await slow.received;
+  await chooseDay('2020-11-19');
+  await text('当日没有匹配的录取记录').waitFor();
+  await slow.release();
+  await settleRender(page);
+  assert.equal(await panel.locator('li').count(), 0);
+  await chooseDay(day);
+  await button('仍需核对 1').waitFor();
+  async function checkRevocation(read) {
+    const member = await db.activityMember.delete({ where: { activity_id_account_id: {
+      activity_id: fixture.activityId, account_id: fixture.ownerId,
+    } } });
+    try {
+      await read();
+      await page.locator('.hour-detail').waitFor({ state: 'detached' });
+      await page.getByRole('alert').first().waitFor();
+      assert.equal(await panel.count(), 0);
+      assert.equal(await button('下载原工作簿').count(), 0);
+    } finally {
+      await db.activityMember.create({ data: member });
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkRevocation(() => button('刷新名单').click());
+  await page.reload();
+  await text('当前条件共 2 行').waitFor();
+  await checkRevocation(() => page.getByLabel('只看违纪待核实行').check());
 }

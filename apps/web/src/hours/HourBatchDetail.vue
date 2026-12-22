@@ -6,23 +6,30 @@ import { computed, onScopeDispose, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError, createCommand, downloadEvidence, getHourBatch, getHourImportErrorReport, retryHourBatchValidation, submitHourBatch } from '@hongyan/contracts';
 import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
+import HourReconciliation from './HourReconciliation.vue';
 import HourRows from './HourRows.vue';
 import HourUpload from './HourUpload.vue';
 import { beijing, message, modes, noAccess, signed, statuses } from '@hongyan/ui/hourDisplay';
 
 const props = defineProps<{ writesPaused:boolean }>();
 const emit = defineEmits<{ denied:[] }>();
+const reconciling = ref(false);
 const rows = ref<InstanceType<typeof HourRows>>();
 const route = useRoute(), activityId = String(route.params.id), id = String(route.params.item);
 const retryCommand = createCommand(), busy = ref(false), feedback = ref(''), problem = ref(''), replacing = ref(false);
 const submitCommand = createCommand();
 let alive = true;
 onScopeDispose(() => { alive = false; });
-const {data:batch,error,loading,refresh} = usePageRead(() => id, async (signal) => {
+const {data:batch,error,loading,refresh,clear} = usePageRead(() => id, async (signal) => {
   const result = (await getHourBatch({path:{id},signal,throwOnError:true})).data.data;
   if (result.activity_id !== activityId) throw new Error('该批次不属于当前活动');
   return result;
 }, () => emit('denied'));
+function denied() {
+  clear();
+  error.value = '已失去批次访问权限';
+  emit('denied');
+}
 const canReplace = computed(() => batch.value?.mode !== 'void' &&
   ['invalid', 'rejected', 'ready'].includes(batch.value?.status ?? ''));
 const pollNow = useJobPoll(() => batch.value?.status === 'validating' ? batch.value.id : undefined, 1000,
@@ -49,12 +56,12 @@ async function submit() {
     const { data } = await submitHourBatch({ path: { id }, body,
       headers: submitCommand.headers('submit_hour_batch', id, body), throwOnError: true });
     submitCommand.confirmed();
-    if (alive) {
+    if (alive && batch.value === current) {
       batch.value = data.data;
       feedback.value = '批次已提交审核';
     }
   } catch (reason) {
-    if (!alive) return;
+    if (!alive || batch.value !== current) return;
     problem.value = message(reason);
     if (noAccess(reason) || reason instanceof ApiError && reason.status === 409) {
       submitCommand.confirmed();
@@ -82,7 +89,7 @@ async function download(report: boolean) {
       : { id:current.source_file_id, name:current.source_file_name };
     if (!file.id) throw new Error('没有可下载的文件');
     const {data} = await downloadEvidence({path:{id:file.id},throwOnError:true,parseAs:'blob'});
-    if (!alive) return;
+    if (!alive || batch.value !== current) return;
     downloadBlob(data, file.name ?? '时长工作簿.xlsx');
   } catch (reason) { if (alive) { problem.value = message(reason); if (noAccess(reason)) await refresh(); } }
   finally { if (alive) busy.value = false; }
@@ -133,7 +140,11 @@ async function download(report: boolean) {
         <span>时长警告 {{ batch.warnings.length }} 条 · 违纪待核实 {{ batch.misconduct_review_required_count ?? 0 }} 行</span>
         <small v-if="batch.status === 'pending_review'">待审核，批准后生效</small>
       </div>
-      <HourRows v-if="batch.row_count" ref="rows" :batch-id="id" @denied="refresh()" />
+      <template v-if="batch.mode !== 'void' && batch.status !== 'validating' && batch.status !== 'failed'">
+        <button :aria-expanded="reconciling" @click="reconciling = !reconciling">{{ reconciling ? '收起核对名单' : '核对名单' }}</button>
+        <HourReconciliation v-if="reconciling" :batch="batch" @denied="denied" />
+      </template>
+      <HourRows v-if="batch.row_count" ref="rows" :batch-id="id" @denied="denied" />
     </template>
   </section>
 </template>

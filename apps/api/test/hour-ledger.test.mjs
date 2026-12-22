@@ -17,6 +17,7 @@ import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database
 import { ledgerActivity, ledgerDay, ledgerWorkbook } from './hour-ledger-fixture.mjs';
 
 const collection = (activity) => '/organizer/activities/' + activity.id + '/hour-imports';
+const reconciliation = (activity, batch) => collection(activity) + '/' + batch.id + '/reconciliation?service_date=';
 const detail = (batch) => '/hour-imports/' + batch.id;
 const groupPath = '/organizer/hour-correction-groups';
 const groupDecision = (group) => '/admin/hour-correction-groups/' + group.id + '/decision';
@@ -595,7 +596,17 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
           } },
         } } },
       });
+      const submitted_at = new Date(ledgerDay(21));
+      const accepted = { activity_id: archived.id, status: 'accepted', submitted_at };
+      await db.registration.create({ data: { ...accepted, student_id: a.id,
+        history: { create: { version: 1, status: 'accepted', submitted_at, changed_at: submitted_at } },
+      } });
+      await db.registration.create({ data: { ...accepted, student_id: b.id } });
       const batch = await preview(owner, archived, [{ student: a, day }], 'new', 1);
+      const read = async (target, status) => result(await owner.request(reconciliation(archived, target) + day + '&status=' + status), 200);
+      const unknown = await read(batch, 'uncertain');
+      assert.deepEqual(unknown.items.map(person => person.student_id), [b.id]);
+      assert.match(unknown.items[0].assignments[0], /历史不完整/);
       assert.deepEqual([batch.activity_title, batch.schedule_revision], ['更新后的安排', 1]);
       const pending = await submit(owner, batch);
       const key = randomUUID();
@@ -618,11 +629,15 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       const mixed = await preview(owner, archived, [{ student: a, day }, { student: a, day: ledgerDay(2) }]);
       const rows = result(await owner.request(detail(mixed) + '/rows'), 200).items;
       assert.deepEqual(rows.map(row => [row.action, row.bound_schedule_revision]), [['skip_identical', 1], ['add', 2]]);
+      const historical = await read(mixed, 'listed');
+      assert.equal(historical.items[0].schedule_revision, 1);
+      assert.match(historical.items[0].note, /仅有日期/);
       const request = result(await owner.write('POST', '/organizer/hour-records/' + record.id + '/void-requests',
         { expected_version: record.version, reason: '核对旧版' }), 201);
       assert.equal(request.activity_title, '原安排');
       result(await teacher.write('POST', decision(request), approved(request)), 200);
       assert.ok(!(await myDay(alice, day)).items.some(row => row.id === record.id));
+      assert.deepEqual((await read(mixed, 'needs_check')).items.map(person => person.student_id), [a.id]);
     });
 
     await t.test('无来源旧账保留原值，不参与查账、导出、当日警告和同键正式入账', async () => {
@@ -648,6 +663,89 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.equal(visible.total_hours, '2.0');
       assert.equal(visible.items[0].batch_id, pending.id);
       assert.deepEqual(await db.hourRecord.findUniqueOrThrow({ where: { id: legacy.id } }), legacy);
+    });
+
+    await t.test('按北京时间核对整日录取交集，跨岗去重，分批、改记和撤销后重读', async () => {
+      const day = ledgerDay(5), previous = ledgerDay(6), off = ledgerDay(4);
+      const at = (hour, date = day) => date + 'T' + hour + ':00:00+08:00';
+      const night = { id: randomUUID(), role: '夜班', starts_at: at('22', previous), ends_at: at('02') };
+      const guide = { id: randomUUID(), role: '引导', starts_at: at('09'), ends_at: at('11') };
+      const closed = { id: randomUUID(), role: '前夜', starts_at: at('22', previous), ends_at: at('00') };
+      const gap = { id: randomUUID(), role: '场间', starts_at: at('05'), ends_at: at('08') };
+      const schedule = { schedule_type: 'weekly', duration_start_date: previous, duration_end_date: off,
+        weekly_slots: [{ weekday: new Date(off).getUTCDay() || 7, start_time: '09:00', end_time: '11:00', end_day_offset: 0 }],
+        excluded_dates: [off], additional_slots: [night, guide].map(({ starts_at, ends_at }) => ({ starts_at, ends_at })) };
+      const target = await ledgerActivity(db, o.account_id, '核对调期与跨日', { schedule });
+      const activity_id = target.id;
+      const original = await db.activityRevision.findFirstOrThrow({ where: { activity_id } });
+      const content = { ...original.content, registration_mode: 'batch', allow_multiple_roles: true, allow_multiple_slots: true,
+        registration_items: [night, guide, closed, gap].map(item => ({ ...item, capacity: 30, waitlist_capacity: 2 })) };
+      await db.activityRevision.update({ where: { activity_id_revision: { activity_id, revision: 1 } }, data: { content } });
+      const accounts = Array.from({ length: 27 }, (_, i) => ({ id: randomUUID(), username: String(8300000000 + i), display_name: '核对' + i }));
+      await db.account.createMany({ data: accounts });
+      const students = accounts.map(account => ({ id: randomUUID(), student_no: account.username, account_id: account.id, account }));
+      await db.student.createMany({ data: students.map(({ account, ...student }) => student) });
+      const submitted_at = new Date(at('08', previous)), accepted = ['accepted', at('12', previous)];
+      const register = (i, item, ...states) => db.registration.create({ data: {
+        student_id: students[i].id, activity_id, item_id: item.id, item_label: item.role, submitted_at,
+        status: states.at(-1)[0], version: states.length,
+        history: { create: states.map(([status, time], n) => ({ status, version: n + 1, submitted_at, changed_at: new Date(time) })) },
+      } });
+      await db.$transaction([
+        ...students.slice(0, 20).map((_, i) => register(i, night, accepted)),
+        register(19, guide, accepted, ['exited', at('08')], ['accepted', at('10')], ['exited', at('11')]),
+        register(20, guide, ['submitted', submitted_at]), register(21, guide, ['waitlisted', submitted_at]),
+        register(22, guide, accepted, ['exited', at('09')]), register(23, guide, ['accepted', at('11')]),
+        register(24, closed, accepted), register(25, gap, accepted), register(26, night, ['accepted', at('02')]),
+      ]);
+      const prior = await submit(owner, await preview(owner, target, [{ student: students[18], day }]));
+      const batch = await preview(owner, target, students.slice(0, 18).map(student => ({ student, day })));
+      const path = reconciliation(target, batch);
+      const read = async (date = day, params = '') => validate('hour_reconciliation', result(await owner.request(path + date + params), 200));
+      assert.equal((await alice.request(path + day)).status, 403);
+      assert.equal((await teacher.request(path + day)).status, 403);
+      assert.equal((await bob.request(path + day)).status, 404);
+      assert.equal((await owner.request(path.replace(activity_id, other.id) + day)).status, 404);
+      assert.equal((await owner.request(path + '2026-02-30')).status, 422);
+      assert.equal((await read()).counts.pending, 1);
+      result(await teacher.write('POST', decision(prior), approved(prior)), 200);
+      await worker.drain();
+      const snapshot = () => Promise.all([db.hourRecord.findMany({ where: { activity_id } }),
+        db.hourImportBatch.findMany({ where: { activity_id }, orderBy: { id: 'asc' } }),
+        db.incident.count(), db.notificationEvent.count(), db.notice.count(), db.auditEvent.count(), db.exportJob.count()]);
+      const before = await snapshot();
+      const [check, listed, omitted, excluded] = await Promise.all([
+        read(), read(day, '&status=listed&page_size=1&page=2'), read(previous), read(off),
+      ]);
+      assert.deepEqual(check.counts, { listed: 18, credited: 1, pending: 0, needs_check: 1, uncertain: 0 });
+      assert.deepEqual(check.items.map(row => row.student_id), [students[19].id]);
+      assert.deepEqual(check.items[0].assignments.map(label => label.split(' ')[0]).sort(), ['夜班', '引导']);
+      assert.deepEqual([listed.total, listed.items[0].student_id], [18, students[1].id]);
+      assert.equal(omitted.total, 21);
+      assert.equal(excluded.total, 0);
+      assert.match(excluded.basis, /无服务时段/);
+      assert.deepEqual(await snapshot(), before);
+      const source = result(await owner.request('/organizer/activities/' + activity_id + '/hours'), 200).items[0];
+      const group = result(await owner.write('POST', groupPath, { reason: '核对错记',
+        items: [pair(source, students[19], target, day)] }), 201);
+      assert.equal((await read(day, '&status=pending')).items[0].student_id, students[19].id);
+      const [racing, approval] = await Promise.all([read(), teacher.write('POST', groupDecision(group), approved(group))]);
+      result(approval, 200);
+      assert.equal(racing.counts.credited, 1);
+      assert.equal(racing.counts.pending + racing.counts.needs_check, 1);
+      assert.deepEqual((await read()).items.map(row => row.student_id), [students[18].id]);
+      const credited = await read(day, '&status=credited');
+      assert.match(credited.items[0].note, /修复组已入账/);
+      assert.equal(credited.total, 1);
+      const correction = await submit(owner, await preview(owner, target, [{ student: students[19], day, hours: '1.0' }], 'correction'));
+      result(await teacher.write('POST', decision(correction), approved(correction)), 200);
+      const corrected = result(await owner.request('/organizer/activities/' + activity_id + '/hours'), 200).items[0];
+      const revoke = result(await owner.write('POST', '/organizer/hour-records/' + corrected.id + '/void-requests',
+        { expected_version: corrected.version, reason: '核实原始表格' }), 201);
+      assert.equal((await read()).counts.credited, 1);
+      result(await teacher.write('POST', decision(revoke), approved(revoke)), 200);
+      assert.deepEqual((await read()).items.map(row => row.student_id), [students[18].id, students[19].id]);
+      assert.equal((await submit(owner, batch)).status, 'pending_review');
     });
 
     await t.test('审批在等待账务锁期间失去审核角色时拒绝入账', async () => {
