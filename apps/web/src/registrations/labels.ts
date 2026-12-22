@@ -23,11 +23,16 @@ export function nextStep(row: Participation, filter: string) {
     if (request) return request;
   }
   if (!registrations.length) return row.appeal_count ? '查看反馈进度' : row.incident_count ? '核对活动记录' : '核对时长';
-  const first = registrations.find(r => r.status === filter) ?? registrations.find(r => r.status === 'accepted') ?? registrations[0];
-  return {
+  const selected = registrations.find(r => r.status === filter);
+  if (!selected && registrations.some(r => r.status !== registrations[0].status)) return '按报名项查看进度';
+  return registrationStep(selected ?? registrations[0]);
+}
+
+export function registrationStep(row: Registration) {
+  return pendingRequest(row) || {
     accepted: '核对服务安排', submitted: '等待审核结果', waitlisted: '等待补位通知',
-    withdrawn: first.reapplication_used ? '查看报名记录' : '查看重报条件', rejected: '查看处理结果', exited: '查看退出记录',
-  }[first.status];
+    withdrawn: row.reapplication_used ? '查看报名记录' : '查看重报条件', rejected: '查看处理结果', exited: '查看退出记录',
+  }[row.status];
 }
 
 export function decisionLabel(status: Registration['status'], activity: Participation['activity_status']) {

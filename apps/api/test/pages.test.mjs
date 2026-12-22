@@ -197,7 +197,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           }
         }
         await link(owner, demoActivities.open.title).click();
-        const workspace = owner.getByRole('navigation', { name: '活动工作区' });
+        const workspace = owner.locator('nav[aria-label="活动工作区"]');
         await visible(link(workspace, '团队与交接'));
         assert.deepEqual(await workspace.getByRole('link').allTextContents(),
           ['活动设置', '报名管理', '通知与现场', '时长管理', '团队与交接', '编辑与送审']);

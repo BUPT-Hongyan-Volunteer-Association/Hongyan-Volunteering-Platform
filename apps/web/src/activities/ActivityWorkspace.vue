@@ -268,7 +268,8 @@ onUnmounted(() => { generation++; });
 .groups a[aria-current] { color: white; background: var(--brand); }
 .section-nav { margin: 0 0 16px; gap: 0 24px; }
 @media (max-width: 700px) {
-  .groups a { flex-basis: 50%; }
+  .groups a { flex: 1 1 max-content; padding-inline: 5px; font-size: 14px; }
+  .activity-meta, .section-nav { margin-bottom: var(--space-8); }
   .section-nav { gap: 0; }
   .section-nav a {
     flex: 1;

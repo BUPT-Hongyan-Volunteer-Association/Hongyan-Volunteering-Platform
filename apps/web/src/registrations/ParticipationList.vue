@@ -155,8 +155,13 @@ onInboxEvents(reload, () => {
 <style scoped>
 .filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; --select-width: 10rem; }
 .filters input { flex: 1 1 14rem; min-width: 0; }
-.participation { padding: 16px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.participation { container-type: inline-size; padding: 16px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .page-title { justify-content: space-between; margin-bottom: 8px; }
+@container (max-width: 31rem) {
+  .participation > .page-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .next-step { grid-column: 1; justify-self: start; }
+  .participation > .page-title button { grid-column: 2; grid-row: 1 / 3; }
+}
 .page-title :is(h2, h3) { margin: 0; flex: 1; }
 .next-step { color: var(--brand); font-size: 14px; font-weight: 600; }
 .urgent, .matched { background: var(--yellow-tint); color: var(--ink); padding: 2px 6px; border-radius: 4px; }

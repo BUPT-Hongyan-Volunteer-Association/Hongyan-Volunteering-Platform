@@ -6,6 +6,8 @@ import { useRouter } from 'vue-router';
 import { useListEntry } from '@hongyan/ui/onPageReturn';
 import UiIcon, { type IconName } from '@hongyan/ui/UiIcon.vue';
 import ActivitySignup from './ActivitySignup.vue';
+import { signupChoices } from './signup';
+import { decisionLabel, registrationStep } from '../registrations/labels';
 import { activityPrimaryStatus, capacityUnit } from '@hongyan/ui/activityDisplay';
 import type { Activity, Student, Registration } from '@hongyan/contracts';
 import PendingNotices from '../notices/PendingNotices.vue';
@@ -17,7 +19,11 @@ const props = defineProps<{
   student?: Student;
 }>();
 const emit = defineEmits<{ applied: [registrations: Registration[]]; refresh: [] }>();
+const choices = computed(() => signupChoices(props.activity, props.showRegistrations && !!props.student));
+const outcomes = computed(() => choices.value.mine);
+const results = ref<HTMLElement>();
 const showSignupDates = computed(() => props.showRegistrations && props.activity.status === 'published');
+const showCapacity = computed(() => !outcomes.value.length || choices.value.canApply);
 const origin = window.history.state?.scheduleReturn;
 const scheduleReturn =
   typeof origin === 'string' && /^\/(?:mine\/)?schedule(?:\?|$)/.test(origin) ? origin : undefined;
@@ -66,8 +72,19 @@ const conditions: [keyof Activity, string, IconName][] = [
     </div>
     <header class="title">
       <h1>{{ activity.title }}</h1>
-      <span v-if="activity.registration_phase" class="phase">{{ activityPrimaryStatus(activity) }}</span>
+      <span v-if="activity.registration_phase && (!outcomes.length || activity.status !== 'published')" class="phase">{{ activityPrimaryStatus(activity) }}</span>
     </header>
+    <section v-if="outcomes.length" ref="results" class="outcomes" tabindex="-1" aria-label="我的报名结果">
+      <h2>我的报名结果</h2>
+      <ul>
+        <li v-for="row in outcomes" :key="row.id">
+          <strong v-if="row.item_label">{{ row.item_label }}</strong>
+          <span class="state-chip">{{ decisionLabel(row.status, activity.status) }}</span>
+          <span v-if="activity.status === 'published'" class="hint">{{ registrationStep(row) }}</span>
+        </li>
+      </ul>
+      <p v-if="activity.status !== 'published'">可在“我的参与”查看历史记录。</p>
+    </section>
     <PendingNotices v-if="showRegistrations" :key="student?.id" :activity-id="activity.id" />
     <div v-if="activity.schedule" class="detail-columns">
       <div class="detail-intro">
@@ -88,21 +105,26 @@ const conditions: [keyof Activity, string, IconName][] = [
               </details>
             </dd>
           </template>
-          <template v-if="showSignupDates && activity.registration_opens_at">
-            <dt><UiIcon name="Calendar" />报名开放</dt>
-            <dd><time :datetime="activity.registration_opens_at">{{ date(activity.registration_opens_at) }}</time></dd>
-          </template>
-          <template v-if="showSignupDates && activity.registration_closes_at">
-            <dt><UiIcon name="Calendar" />报名截止</dt>
-            <dd><mark><time :datetime="activity.registration_closes_at">{{ date(activity.registration_closes_at) }}</time></mark></dd>
-          </template>
-          <dt><UiIcon name="User" />录取名额</dt>
-          <dd>{{ activity.capacity }} {{ capacityUnit(activity) }}</dd>
-          <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} {{ capacityUnit(activity) }}</dd>
-          <template v-if="activity.registration_phase === 'open' && activity.registration_mode !== 'batch' && activity.item_availability?.[0]">
-            <dt>剩余可报</dt><dd>{{ activity.item_availability[0].remaining }} 人<span v-if="activity.waitlist_capacity">（含候补）</span></dd>
-          </template>
         </dl>
+        <component :is="showCapacity ? 'div' : 'details'" class="enrollment">
+          <summary v-if="!showCapacity">报名安排 · {{ activityPrimaryStatus(activity) }}</summary>
+          <dl class="facts">
+            <template v-if="showSignupDates && activity.registration_opens_at">
+              <dt><UiIcon name="Calendar" />报名开放</dt>
+              <dd><time :datetime="activity.registration_opens_at">{{ date(activity.registration_opens_at) }}</time></dd>
+            </template>
+            <template v-if="showSignupDates && activity.registration_closes_at">
+              <dt><UiIcon name="Calendar" />报名截止</dt>
+              <dd><mark><time :datetime="activity.registration_closes_at">{{ date(activity.registration_closes_at) }}</time></mark></dd>
+            </template>
+            <dt><UiIcon name="User" />录取名额</dt>
+            <dd>{{ activity.capacity }} {{ capacityUnit(activity) }}</dd>
+            <dt><UiIcon name="User" />候补名额</dt><dd>{{ activity.waitlist_capacity ?? 0 }} {{ capacityUnit(activity) }}</dd>
+            <template v-if="activity.registration_phase === 'open' && !choices.batch && choices.wholeRemaining !== undefined">
+              <dt>剩余可报</dt><dd>{{ choices.wholeRemaining }} 人<span v-if="activity.waitlist_capacity">（含候补）</span></dd>
+            </template>
+          </dl>
+        </component>
         <section v-if="activity.hours_import_date || activity.hours_rule_text" class="service-hours">
           <h2>服务时长</h2>
           <dl>
@@ -118,6 +140,18 @@ const conditions: [keyof Activity, string, IconName][] = [
         </section>
       </div>
       <div class="detail-body">
+        <section v-if="activity.group_qr_id || conditions.some(([key]) => activity[key])">
+          <h2>集合与参与条件</h2>
+          <dl class="conditions">
+            <template v-if="activity.group_qr_id"><dt>入群二维码</dt><dd><img width="180" style="max-width:100%" :src="'/api/v1/activity-group-images/' + activity.group_qr_id" alt="活动群二维码" /></dd></template>
+            <template v-for="[key, label, icon] in conditions" :key="key">
+              <template v-if="activity[key]"
+                ><dt><UiIcon :name="icon" />{{ label }}</dt>
+                <dd>{{ activity[key] }}</dd></template
+              >
+            </template>
+          </dl>
+        </section>
         <section v-if="activity.description || activity.beneficiaries">
           <h2>服务内容</h2>
           <p v-if="activity.description">{{ activity.description }}</p>
@@ -132,22 +166,10 @@ const conditions: [keyof Activity, string, IconName][] = [
         </section>
         <section v-if="activity.precautions"><h2>注意事项</h2><p class="description">{{ activity.precautions }}</p></section>
         <section v-if="activity.related_notes"><h2>相关说明</h2><p class="description">{{ activity.related_notes }}</p></section>
-        <section v-if="activity.group_qr_id || conditions.some(([key]) => activity[key])">
-          <h2>集合与参与条件</h2>
-          <dl class="conditions">
-            <template v-if="activity.group_qr_id"><dt>入群二维码</dt><dd><img width="180" style="max-width:100%" :src="'/api/v1/activity-group-images/' + activity.group_qr_id" alt="活动群二维码" /></dd></template>
-            <template v-for="[key, label, icon] in conditions" :key="key">
-              <template v-if="activity[key]"
-                ><dt><UiIcon :name="icon" />{{ label }}</dt>
-                <dd>{{ activity[key] }}</dd></template
-              >
-            </template>
-          </dl>
-        </section>
       </div>
     </div>
     <p v-if="preview" role="status">正在读取报名信息…</p>
-    <ActivitySignup v-else :activity="activity" :student="showRegistrations ? student : undefined" :refreshing="refreshing" @applied="emit('applied', $event)" @refresh="emit('refresh')">
+    <ActivitySignup v-else :activity="activity" :signup="choices" @results="results?.focus()" :student="showRegistrations ? student : undefined" :refreshing="refreshing" @applied="emit('applied', $event)" @refresh="emit('refresh')">
       <button v-if="activity.contacts?.length" type="button" class="contact-btn" @click="contact?.showModal()"><UiIcon name="Message" />联系负责人</button>
     </ActivitySignup>
     <dialog ref="contact" aria-labelledby="contact-title">
@@ -160,6 +182,18 @@ const conditions: [keyof Activity, string, IconName][] = [
 
 <style scoped>
 .service-slot { display: block; }
+.outcomes { margin-top: 12px; padding: 12px 16px; background: var(--surface); border-radius: var(--radius); }
+.outcomes h2 { margin: 0 0 4px; font-size: 15px; }
+.outcomes ul { padding: 0; margin: 0; list-style: none; max-height: 34dvh; overflow: auto; }
+.outcomes li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding-block: 5px; font-size: 14px; }
+.outcomes li + li { border-top: 1px solid var(--line); }
+.outcomes strong { margin-right: auto; overflow-wrap: anywhere; }
+.outcomes .hint { color: var(--muted); }
+.enrollment { margin-top: 8px; }
+.enrollment summary { padding-block: 10px; color: var(--brand); font-size: 14px; }
+@media (max-width: 700px) {
+  .outcomes strong { flex-basis: 100%; }
+}
 .detail-top {
   display: flex;
   align-items: center;

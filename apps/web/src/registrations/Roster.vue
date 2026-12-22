@@ -50,7 +50,8 @@ const time = new Intl.DateTimeFormat('zh-CN', {
   hourCycle: 'h23',
 });
 const filters = ['submitted', 'accepted', 'waitlisted', ''] as const;
-const lessCommon = ['rejected', 'withdrawn', 'exited'] as const;
+const lessCommon = (Object.keys(registrationLabels) as Registration['status'][]).filter(status =>
+  !filters.some(key => key === status));
 const labels = { ...registrationLabels, submitted: '待处理', waitlisted: '候补' };
 const result = shallowRef<ActivityRosterPage>();
 const { selected, pageChecked, pageIndeterminate, togglePage } = useIdSelection(
@@ -358,10 +359,9 @@ onUnmounted(() => {
       :options="otherStates"
       @update:model-value="state = $event as Registration['status']"
     />
+    <UiSelect v-if="hasItems" label="报名项目" class="item-filter" wrap-label v-model="itemId"
+      :options="[{ value:'', label:'全部岗位和时段' }, ...pools.map(p => ({value:p.item_id!,label:p.item_label}))]" />
   </div>
-  <label v-if="hasItems" class="item-filter">报名项目
-    <UiSelect label="报名项目" v-model="itemId" :options="[{ value:'', label:'全部岗位和时段' }, ...pools.map(p => ({value:p.item_id!,label:p.item_label}))]" />
-  </label>
   <AnswerFilters :initial="restored?.answers" :versions="result?.question_versions ?? []" @change="answerFilters = $event" />
   <div class="page-actions roster-tools">
     <label class="search-field"
@@ -436,7 +436,7 @@ onUnmounted(() => {
                   :indeterminate="pageIndeterminate"
                   :checked="pageChecked"
                   @change="togglePage(($event.target as HTMLInputElement).checked)"
-              /></label>
+              /><span class="check-page" aria-hidden="true">选择本页</span></label>
             </th>
             <th>姓名</th>
             <th>学号</th>
@@ -457,10 +457,10 @@ onUnmounted(() => {
                   v-model="selected"
               /></label>
             </td>
-            <td>{{ r.student_name }}</td>
-            <td>{{ r.student_no }}</td>
-            <td v-if="hasItems">{{ r.item_label }}</td>
-            <td>{{ time.format(new Date(r.submitted_at)) }}</td>
+            <td class="person">{{ r.student_name }}</td>
+            <td class="number">{{ r.student_no }}</td>
+            <td v-if="hasItems" class="item">{{ r.item_label }}</td>
+            <td class="submitted"><span aria-hidden="true" class="time-label">申请于 </span>{{ time.format(new Date(r.submitted_at)) }}</td>
             <td>
               <span class="icon-label"><UiIcon name="Document" />{{ labels[r.status] }}</span>
             </td>
@@ -525,7 +525,7 @@ onUnmounted(() => {
   </section>
 </template>
 <style scoped>
-.item-filter { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; --select-width: min(30rem, 100%); }
+.status-filters :deep(.item-filter) { flex: 1 1 14rem; max-width: 30rem; }
 .record dd { white-space: pre-wrap; }
 .single-note { display: grid; gap: 6px; max-width: 36rem; margin-block: 12px; }
 .roster-heading {
@@ -603,7 +603,8 @@ onUnmounted(() => {
 }
 .roster-tools :deep(.page-actions) { min-width: 0; }
 @media (max-width: 700px) {
-  .status-filters { gap: 8px; }
+  .status-filters { gap: 8px; padding-bottom: 0; border-bottom: none; }
+  .status-filters :deep(.item-filter) { flex-basis: 9rem; }
   .status-filters :deep(.status-filter) { width: 100%; }
   .status-filters :deep(.status-options) { width: 100%; }
   .status-filters :deep(.status-options button) { padding-inline: 6px; }
@@ -611,7 +612,7 @@ onUnmounted(() => {
 }
 .roster-batch { padding: 12px; background: var(--surface); border-radius: var(--radius); margin-bottom: 16px; }
 .roster-tools {
-  margin: 16px 0;
+  margin: var(--space-8) 0;
 }
 .roster-tools input {
   margin-right: auto;
@@ -648,26 +649,44 @@ input[type='checkbox'] {
     min-height: 44px;
   }
 }
-.data-grid tr > :first-child {
-  min-width: 44px;
-  width: 44px;
-  padding: 0;
-  text-align: center;
+.check-page, .time-label { display: none; }
+@media (min-width: 701px) {
+  .data-grid tr > :first-child { width: 44px; padding: 0; text-align: center; }
+  .data-grid { scroll-padding-left: 9rem; }
+  .data-grid tr > :nth-child(2) {
+    position: sticky;
+    left: 44px;
+    background: white;
+    min-width: 5rem;
+    max-width: 8rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .data-grid thead tr > :nth-child(2) { background: var(--surface); }
+  .data-grid tr.selected > :nth-child(2) { background: #eaf2ff; }
 }
-.data-grid { scroll-padding-left: 9rem; }
-.data-grid tr > :nth-child(2) {
-  position: sticky;
-  left: 44px;
-  background: white;
-  min-width: 5rem;
-  max-width: 8rem;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.data-grid thead tr > :nth-child(2) {
-  background: var(--surface);
-}
-.data-grid tr.selected > :nth-child(2) {
-  background: #eaf2ff;
+@media (max-width: 700px) {
+  .data-grid { border-inline: 0; border-radius: 0; }
+  .data-grid :is(thead, tbody) { display: block; }
+  .data-grid thead tr { display: flex; background: var(--surface); }
+  .data-grid thead th:first-child { padding: 0; border: 0; }
+  .data-grid th:not(:first-child) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; padding: 0; }
+  .data-grid th .check-cell { display: flex; gap: 14px; padding-inline: 14px; }
+  .check-page, .time-label { display: inline; }
+  .data-grid tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    column-gap: 6px;
+    padding-block: 6px;
+    border-top: 1px solid var(--line);
+  }
+  .data-grid tbody td { position: static; white-space: normal; overflow-wrap: anywhere; padding: 0; border: 0; }
+  .data-grid tbody td:first-child { grid-row: 1 / 3; align-self: stretch; display: grid; }
+  .person { font-weight: 600; }
+  .number, .submitted { font-size: 13px; color: var(--muted); }
+  .number { grid-row: 2; grid-column: 2; }
+  .submitted { grid-row: 2; grid-column: 3 / -1; text-align: right; }
+  .data-grid tbody td.item { grid-row: 3; grid-column: 2 / -1; padding-top: 4px; }
 }
 </style>

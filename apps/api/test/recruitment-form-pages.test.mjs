@@ -100,7 +100,8 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       const capacity = await owner.locator('.capacity').boundingBox();
       assert.ok(capacity.x >= heading.x && capacity.x < heading.x + heading.width + 40);
       const segments = await owner.locator('.status-options').boundingBox();
-      const select = await owner.locator('.status-filters .el-select__wrapper').boundingBox();
+      const otherStatus = owner.getByRole('combobox', { name: '其他报名状态' });
+      const select = await owner.locator('.el-select__wrapper').filter({ has: otherStatus }).boundingBox();
       assert.ok(Math.abs(segments.y + segments.height - select.y - select.height) < 2);
       // A published form without submissions disappears from the version selector after revision.
       await button(owner,'按答卷筛选').click();
@@ -149,6 +150,9 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await fits(student);
       await button(student,'申请报名').click();
       await visible(student.getByText('已提交 2 项报名',{exact:true}));
+      const submitted = student.getByRole('region', {name:'我的报名结果'});
+      assert.equal(await submitted.getByText('等待审核结果', { exact:true }).count(), 2);
+      await visible(student.locator('.facts mark')); // 还能补报布展岗
       await visible(owner.getByText('共 2 人次、1 人',{exact:false}));
       await signup.getByRole('checkbox',{name:/布展岗/}).check();
       await visible(student.getByText('已提交本版问卷，补报时共用这份答卷'));
@@ -425,6 +429,10 @@ test('报名问卷、活动送审、重报与退出记录', { timeout: 10 * 60_0
       await visible(student.getByText('报名已提交，详情刷新失败，无需重复报名'));
       await visible(button(student, '已提交，待审核'));
       assert.ok(await button(student, '已提交，待审核').isDisabled());
+      await visible(student.getByRole('region', {name:'我的报名结果'}).getByText('等待审核结果'));
+      assert.ok(await student.locator('.facts mark').isHidden());
+      await student.locator('summary').filter({ hasText: '报名安排' }).click();
+      await visible(student.locator('.facts mark'));
       const read = student.waitForResponse(r => r.url().endsWith(path));
       await button(student, '重新读取详情').click();
       assert.equal((await read).status(), 200);

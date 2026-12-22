@@ -1,11 +1,11 @@
 import { maxItems } from '@hongyan/contracts/fields';
 import type { Participation } from '@hongyan/contracts/types';
-import { parseActivityFilters, publicActivityStatuses } from '../activities/filters.js';
+import { publicActivityStatuses } from '../activities/filters.js';
 import { activityViews } from '../activities/list.js';
 import type { Tx } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { approvedOrigin } from '../hours/read-ledger.js';
-import { invalid, isUuid } from '../http.js';
+import { checkSearch, invalid, isUuid } from '../http.js';
 import { studentFollowUp } from '../notices/receipts.js';
 import { registrationView } from './registration.js';
 
@@ -19,7 +19,7 @@ export function pendingRequestId([pending]: { id: string; kind: string }[]) {
 export async function participationPage(tx: Tx, student_id: string, query: Record<string, string>) {
   const { activity_id, status, q } = query;
   if (activity_id !== undefined && !isUuid(activity_id)) invalid('activity_id', '活动编号无效');
-  parseActivityFilters({ q }, false);
+  checkSearch(q);
   const own = { student_id };
   const ledger = { ...own, ...approvedOrigin };
   // 从活动表取页。状态只筛选活动，命中后仍展示本人的所有报名项。
