@@ -1,13 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { browser } from './api-client.mjs';
 import { withFlowAccounts } from './flow-accounts-fixture.mjs';
 
 test('现场异常批量登记、撤销、版本与活动权限', t =>
-  withFlowAccounts(t, async ({ db, base, student, owner, other: outsider, teacher, sample }) => {
-    const helper = browser(base);
-    await helper.signIn('0000000004', '000004', 'T1' + randomUUID());
+  withFlowAccounts(t, async ({ db, student, owner, other: outsider, teacher, sample, helper }) => {
     const [approved] = sample.revisions;
     const activity_id = approved.activity_id;
     const day = '2026-11-09';
@@ -77,5 +74,5 @@ test('现场异常批量登记、撤销、版本与活动权限', t =>
     assert.equal((await owner.write('POST', path, {...unregistered, people: [{...stranger, student_name:'错名'}]})).status, 422);
     assert.equal((await owner.write('POST', path, unregistered)).status, 201);
     assert.equal((await outsider.request('/me/incidents?view=activity')).data.total, 1);
-  }),
+  }, ['student', 'owner', 'other', 'helper', 'teacher']),
 );

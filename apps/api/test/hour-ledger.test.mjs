@@ -7,13 +7,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Logger } from '@nestjs/common';
-import { createApp } from '../dist/app.js';
 import { validate } from '../dist/validation.js';
-import { Database } from '../dist/database.js';
 import { authorizeHourLedger, readHourLedger } from '../dist/hours/read-ledger.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { browser } from './api-client.mjs';
-import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
+import { revokeWhileBlocked } from './prepare-test-database.mjs';
 import { ledgerActivity, ledgerDay, ledgerWorkbook } from './hour-ledger-fixture.mjs';
 
 const collection = (activity) => '/organizer/activities/' + activity.id + '/hour-imports';
@@ -82,19 +80,7 @@ async function compareExportRows(db, client, path, scope, filters) {
 
 test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeout: 90000 }, async (t) => {
   Logger.overrideLogger(['error']);
-  const staffPassword = 'H1' + randomUUID(), adminPassword = 'H2' + randomUUID(), password = 'H3' + randomUUID();
-  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: staffPassword, DEMO_ADMIN_PASSWORD: adminPassword });
-  const db = new Database(), app = await createApp();
-  try {
-    await app.listen(0, '127.0.0.1');
-    const origin = await app.getUrl() + '/api/v1';
-    const owner = browser(origin), teacher = browser(origin), admin = browser(origin), alice = browser(origin), bob = browser(origin);
-    await Promise.all([
-      owner.signIn('0000000002', '000002', password),
-      alice.signIn('0000000001', '000001', password),
-      bob.signIn('0000000003', '000003', password),
-      teacher.signIn('demo.teacher', staffPassword), admin.signIn('demo.admin', adminPassword),
-    ]);
+  await withFlowAccounts(t, async ({ db, app, base, owner, teacher, admin, student: alice, other: bob, staffPassword }) => {
     const [a, o, b] = await db.student.findMany({ orderBy: { student_no: 'asc' }, take: 3, include: { account: true } });
     const archive = {
       title: '本活动时长', owner_account_id: o.account_id, location: '档案室', source_description: '经核对的现场签到表',
@@ -554,7 +540,7 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.equal(restored.projected_delta_hours, '2.0');
       result(await teacher.write('POST', decision(restored), approved(restored)), 200);
       assert.equal((await myDay(alice, days[0])).items[0].supersedes_record_id, target.id);
-      const dual = browser(origin);
+      const dual = browser(base);
       await dual.signIn('demo.dual', staffPassword);
       const ownBatch = await submit(dual, await preview(dual, activity, [{ student: b, day: ledgerDay(13) }]));
       assert.equal((await dual.write('POST', decision(ownBatch), approved(ownBatch))).status, 403);
@@ -662,30 +648,22 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       assert.equal((await db.hourImportBatch.findUniqueOrThrow({ where: { id: batch.id } })).status, 'pending_review');
     });
 
-  } finally {
-    await app.close();
-    await db.$disconnect();
-  }
+  }, ['student', 'owner', 'other', 'teacher', 'admin']);
 });
 
-test('负责人工作簿验证、权限与重试', t => withFlowAccounts(t, async ({
-  db, base, owner, other, student, teacher, sample,
-}) => {
+test('负责人工作簿验证、权限与重试', t => withFlowAccounts(t, async accounts => {
+  const { db, sample } = accounts;
   const fixture = await prepareHourPreviewFixture(db, sample);
   await t.test('混合工作簿重复预览保持逐行结果和正式时长一致', () => checkHourPreview(db, fixture));
   await t.test('独立库混合工作簿：HTTP 上传、报告、权限回收和失败重试均不入账', () =>
-    checkHourHttp(db, fixture, { owner, other, student, teacher }));
-  await t.test('受控证据绑定、逐角色读回、撤回与失权', () =>
-    checkEvidence({ db, base, owner, other, student, teacher, sample }));
-}));
-
-test('漏记反馈与证据上传共用归档参与和曾公开范围', t => withFlowAccounts(t, checkAppealEvidenceScope));
+    checkHourHttp(db, fixture, accounts));
+  await t.test('受控证据绑定、逐角色读回、撤回与失权', () => checkEvidence(accounts));
+  await t.test('漏记反馈与证据上传共用归档参与和曾公开范围', () => checkAppealEvidenceScope(accounts));
+}, ['student', 'owner', 'other', 'helper', 'teacher']));
 
 test('独立上报、核实申诉和关闭态资格', t => withFlowAccounts(t, async ({
-  db, base, owner, other, student, teacher, sample, adminPassword,
+  db, base, owner, other, student, teacher, sample, admin,
 }) => {
-  const admin = browser(base);
-  await admin.signIn('demo.admin', adminPassword);
   const [person, organizer, collaborator] = await Promise.all([student, owner, other].map(async client =>
     result(await client.request('/me'), 200)));
   const activity = await ledgerActivity(db, organizer.account_id, '现场异常上报');
@@ -835,4 +813,4 @@ test('独立上报、核实申诉和关闭态资格', t => withFlowAccounts(t, a
     assert.equal(result(await student.request('/me/eligibility'), 200).decision, 'not_enforced');
     assert.deepEqual(await myHours(student), baseline);
   });
-}));
+}, ['student', 'owner', 'other', 'teacher', 'admin']));

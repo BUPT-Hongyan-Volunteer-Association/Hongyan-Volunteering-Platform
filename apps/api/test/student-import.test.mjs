@@ -11,7 +11,8 @@ import { Database } from '../dist/database.js';
 import { StudentImportService } from '../dist/students/import.service.js';
 import { WorkbookCpu } from '../dist/jobs/workbook-cpu.js';
 import { validate } from '../dist/validation.js';
-import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
+import { withFlowAccounts } from './flow-accounts-fixture.mjs';
+import { prepareTestDatabase, revokeWhileBlocked, seedStudents } from './prepare-test-database.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
 
 const template = readFileSync(
@@ -55,22 +56,7 @@ const commitBody = (batch) => ({
 });
 
 test('学生名单导入校验、预览、确认与首次登录在真实 PostgreSQL 上保持一致', async (t) => {
-  const staffPassword = randomUUID();
-  const adminPassword = randomUUID();
-  await prepareTestDatabase(t, {
-    DEMO_STAFF_PASSWORD: staffPassword,
-    DEMO_ADMIN_PASSWORD: adminPassword,
-  });
-  let app;
-  try {
-    app = await createApp();
-    await app.listen(0, '127.0.0.1');
-    const db = app.get(Database);
-    const base = (await app.getUrl()) + '/api/v1';
-    const teacher = browser(base);
-    const student = browser(base);
-    await teacher.signIn('demo.teacher', staffPassword);
-    await student.signIn('0000000001', '000001', 'student-new-pass1');
+  await withFlowAccounts(t, async ({ db, app, base, teacher, student, studentPassword, adminPassword }) => {
     const upload = (bytes, filename) => teacher.upload('/admin/student-imports', bytes, filename);
 
     await t.test('上传限 5 MB，只接受 v1.5 模板的工作表与必需表头', async () => {
@@ -1072,7 +1058,7 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
 
       // 退出后会话立即失效
       const leaving = browser(base);
-      await leaving.signIn('0000000001', 'student-new-pass1');
+      await leaving.signIn('0000000001', studentPassword);
       assert.equal((await leaving.request('/auth/logout', { method: 'POST' })).status, 200);
       assert.equal((await leaving.request('/admin/students')).status, 401);
     });
@@ -1161,14 +1147,9 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
 
     await t.test('已有 5,000 份档案时，下一批建档的学生能首次登录并报名', async () => {
       const existing = await db.student.count();
-      const fill = Array.from({ length: 5_000 - existing }, (_, index) => ({
-        id: randomUUID(), username: String(8600000000 + index), display_name: '容量样本' + index,
-      }));
-      await db.$transaction(async tx => {
-        await tx.account.createMany({ data: fill });
-        await tx.student.createMany({ data: fill.map(a => ({ account_id: a.id, student_no: a.username })) });
-        await tx.roleGrant.createMany({ data: fill.map(a => ({ account_id: a.id, role: 'student' })) });
-      });
+      await seedStudents(db, Array.from({ length: 5_000 - existing }, (_, index) => ({
+        username: String(8600000000 + index), display_name: '容量样本' + index,
+      })), { grantRole: true });
       assert.equal(await db.student.count(), 5_000);
 
       const studentNo = '8700005001';
@@ -1197,9 +1178,7 @@ test('学生名单导入校验、预览、确认与首次登录在真实 Postgre
       assert.deepEqual(stored.history.map(h => h.status), ['submitted']);
     });
 
-  } finally {
-    await app?.close();
-  }
+  }, ['teacher', 'student']);
 });
 
 test('正常停机等候在途校验保存后才断开数据库', async t => {

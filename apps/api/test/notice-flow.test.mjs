@@ -2,11 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createApp } from '../dist/app.js';
-import { Database } from '../dist/database.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { changeNoticeBody } from '../dist/notices/notice.js';
-import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
-import { browser } from './api-client.mjs';
+import { revokeWhileBlocked } from './prepare-test-database.mjs';
+import { withFlowAccounts } from './flow-accounts-fixture.mjs';
 
 test('活动时间按北京时间显示，入群信息只在正文里提示更新', () => {
   const slot = (day) => ({
@@ -36,32 +35,17 @@ test('时长导入日期和联系方式依当前快照显示', () => {
 });
 
 test('站内通知、确认回执与事件队列', async (t) => {
-  const staffPassword = randomUUID();
-  let app;
-  t.after(() => app?.close());
-  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: staffPassword });
   t.mock.method(NoticeWorker.prototype, 'onModuleInit', () => {});
-  app = await createApp();
-  await app.listen(0, '127.0.0.1');
-  const db = app.get(Database),
-    worker = app.get(NoticeWorker);
-  const base = (await app.getUrl()) + '/api/v1';
-  const [student, other, owner, ownerB, teacher] = Array.from({ length: 5 }, () => browser(base));
-  await Promise.all([
-    student.signIn('0000000001', '000001', 'T1' + randomUUID()),
-    other.signIn('0000000004', '000004', 'T1' + randomUUID()),
-    owner.signIn('0000000002', '000002', 'T1' + randomUUID()),
-    ownerB.signIn('0000000003', '000003', 'T1' + randomUUID()),
-    teacher.signIn('demo.teacher', staffPassword),
-  ]);
-  const sample = await db.activityRevision.findFirstOrThrow({
-    where: { activity: { activity_code: 'P2026-0001' } },
-  });
+  await withFlowAccounts(t, checkNotices, ['student', 'owner', 'other', 'helper', 'teacher']);
+});
+
+async function checkNotices({ t, db, app, student, owner, other: ownerB, helper: other, teacher, sample }) {
+  const worker = app.get(NoticeWorker);
   const studentRow = (student_no) => db.student.findUniqueOrThrow({ where: { student_no } });
 
   async function publish(title, numbers = ['0000000001']) {
     const created = await owner.write('POST', '/organizer/activities', {
-      ...sample.content,
+      ...sample.revisions[0].content,
       title,
       location: '甲',
       meeting_point: '一号门',
@@ -592,5 +576,4 @@ test('站内通知、确认回执与事件队列', async (t) => {
     assert.equal(saved.status, 'delivered');
     assert.equal(saved.attempt_count, 2);
   });
-
-});
+}

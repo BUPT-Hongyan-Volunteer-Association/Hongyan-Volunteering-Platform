@@ -2,23 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { demoActivities } from '../scripts/demo-scenarios.mjs';
+import { createScheduleDataset, seedActivities } from './timeline-fixture.mjs';
+import { seedStudents } from './prepare-test-database.mjs';
 import {
-  withPages, loginFailureMessage, link, button, accountSecurity, visible, chooseDate, pickOption, signIn, fits, holdResponse, settleRender,
+  withPages, login, lostTeamMessage, loginFailureMessage, link, button, accountSecurity, visible, chooseDate, pickOption, signIn, fits, focusPage, holdResponse, requestsMatching, settleRender,
 } from './page-environment.mjs';
 
 test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_000 }, async t => {
-  await withPages(t, async ({ password, web, admin, browser, student, owner, helper, teacher, tech, db }) => {
+  await withPages(t, async ({ password, web, admin, browser, student, owner, joined, helper, teacher, tech, db, first, firstDate }) => {
     const numbers = ['0190000001', '0190000002'];
-    for (const username of numbers) await db.account.create({ data: {
+    await seedStudents(db, numbers.map(username => ({
       username, display_name: '合成同名', password_hash: 'fixture',
-      roles: { create: { role: 'student' } }, student: { create: { student_no: username } },
-    } });
-    await t.test('按学号核对同名账号，核对身份过程中仅发送读取请求', async () => {
-      const writes = [];
-      const collect = (r) => {
-        if (r.url().includes('/api/v1/') && r.method() !== 'GET') writes.push(r.method());
-      };
-      for (const p of [teacher, tech]) p.on('request', collect);
+    })), { grantRole: true });
+
+    await t.test('按学号核对同名账号，核对身份过程中仅发送读取请求', async t => {
+      const writes = [teacher, tech].map(page =>
+        requestsMatching(t, page, r => r.url().includes('/api/v1/') && r.method() !== 'GET'));
       const staff = await db.account.findUniqueOrThrow({ where: { username: 'demo.admin' } });
       await teacher.goto(admin + '/');
       await link(teacher, '账号与角色').click();
@@ -57,7 +56,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await standalone.getByLabel('办理原因').fill('保留这份未提交的办理原因');
       const exact = '/admin/accounts/' + target.account_id;
       const allowed = standalone.waitForResponse(r => r.url().endsWith(exact));
-      await standalone.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await focusPage(standalone);
       assert.equal((await allowed).status(), 200);
       assert.equal(await standalone.getByLabel('办理原因').inputValue(), '保留这份未提交的办理原因');
       await accountSecurity(teacher).click();
@@ -66,7 +65,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await db.roleGrant.create({ data: { account_id: target.account_id, role: 'reviewer' } });
       try {
         const late = await holdResponse(teacher, '**/api/v1/admin/students/' + target.id);
-        await teacher.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await focusPage(teacher);
         await late.received;
         try {
           await visible(teacher.getByText('没有找到可查看的账号'));
@@ -78,7 +77,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await teacher.reload();
         await visible(teacher.getByText('当前身份无法办理该账号。'));
         assert.equal(await link(teacher.getByRole('navigation', { name: '学生详情分区' }), '账号与角色').count(), 0);
-        await standalone.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await focusPage(standalone);
         await visible(standalone.getByText('没有找到可查看的账号', { exact: true }));
         assert.equal(await standalone.getByLabel('办理原因').count(), 0);
         await standalone.goto(admin + '/manage/students?q=' + numbers[1]);
@@ -90,8 +89,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await standalone.close();
         await db.roleGrant.delete({ where: { account_id_role: { account_id: target.account_id, role: 'reviewer' } } });
       }
-      assert.deepEqual(writes, []);
-      for (const p of [teacher, tech]) p.off('request', collect);
+      assert.deepEqual(writes.flat().map(r => r.method()), []);
     });
     await t.test('洛杉矶设备按北京时间筛选和核对审计明细', async () => {
       const actor = await db.account.findUniqueOrThrow({ where: { username: 'demo.teacher' } });
@@ -126,6 +124,303 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await audit.reload();
         await visible(audit.getByRole('row').filter({hasText:'北京上午九点整'}));
       } finally { await context.close(); }
+    });
+
+    // 先交接和恢复主负责人，后面的凭证重置会撤销甲的全部会话。
+    await t.test('交接响应丢失后以原键重试，两个旧窗口分别看到实际接任人', async () => {
+      await owner.setViewportSize({ width: 1440, height: 900 });
+      const stale = await owner.context().newPage();
+      stale.setDefaultTimeout(8000);
+      const endpoint = '/organizer/activities/' + first.id + '/transfer-owner';
+      async function prepare(page, name) {
+        await page.goto(web + '/managed/' + first.id);
+        await page.getByText('交接主负责人', { exact: true }).click();
+        await pickOption(page, '接任协作者', new RegExp(name));
+        await page.getByLabel('交接原因').fill('现场换班');
+      }
+      try {
+        await prepare(stale, '兼任审核员');
+        await prepare(owner, '同学丙');
+        let firstKey;
+        await owner.route('**' + endpoint, async route => {
+          firstKey = await route.request().headerValue('idempotency-key');
+          assert.equal((await route.fetch()).status(), 200);
+          await route.abort('failed');
+        }, { times: 1 });
+        await button(owner, '确认交接').click();
+        await visible(owner.getByRole('alert').filter({ hasText: '交接结果未确认' }));
+        const replay = owner.waitForResponse(response => response.url().endsWith(endpoint));
+        await button(owner, '重试交接').click();
+        const response = await replay;
+        assert.equal(response.status(), 404);
+        assert.ok(firstKey);
+        assert.equal(await response.request().headerValue('idempotency-key'), firstKey);
+        await visible(owner.getByRole('status').filter({ hasText: '主负责人已交接给同学丙' }));
+        assert.equal(await owner.getByLabel('接任协作者').count(), 0);
+
+        await button(stale, '确认交接').click();
+        await visible(stale.getByRole('status').filter({ hasText: '已核对活动成员，当前主负责人是同学丙' }));
+
+        await prepare(helper, '同学甲');
+        await button(helper, '确认交接').click();
+        await visible(helper.getByRole('status').filter({ hasText: '主负责人已交接给同学甲' }));
+        await teacher.goto(admin + '/manage/audit');
+        await teacher.getByLabel('对象 ID').fill(first.id);
+        await button(teacher, '查询').click();
+        const audit = teacher.getByRole('table', { name: '审计记录' });
+        const transfer = audit.getByRole('row').filter({ hasText: 'transfer_activity_owner' }).filter({ hasText: first.id }).first();
+        await transfer.getByText('查看变更').click();
+        await visible(transfer.getByText(first.id));
+      } finally {
+        await stale.close();
+      }
+    });
+
+    await t.test('主负责人添加协作者并交接，移除原负责人后旧会话失去活动权限', async () => {
+      async function addAfterQualificationRestored(page, studentNo, errorMessage) {
+        const reason = page.getByLabel('添加原因');
+        const submit = button(page, '确认添加协作者');
+        const limit = '现场引导'.repeat(125);
+        await reason.fill(limit + '甲');
+        assert.equal(await reason.inputValue(), limit);
+
+        // 核对成功后资格到期，提交时由真实接口返回字段校验错误。
+        const { account_id } = await db.student.findUniqueOrThrow({ where: { student_no: studentNo } });
+        const where = { account_id_role: { account_id, role: 'organizer' } };
+        const { expires_at } = await db.roleGrant.findUniqueOrThrow({ where });
+        await db.roleGrant.update({ where, data: { expires_at: new Date(0) } });
+        try {
+          const failed = page.waitForResponse(response => response.url().endsWith('/members')
+            && response.request().method() !== 'GET');
+          await submit.click();
+          assert.equal((await failed).status(), 422);
+          await visible(page.getByText(errorMessage, { exact: true }));
+          assert.equal(await reason.inputValue(), limit);
+        } finally {
+          await db.roleGrant.update({ where, data: { expires_at } });
+        }
+        await reason.fill('资格复核' + limit.slice(4));
+        await submit.click();
+      }
+
+      // 原负责人被移出时，已打开的名单必须包含可识别的受限记录。
+      const [applicant] = await seedStudents(db, [{ username: '0000001000', display_name: '名单测试1', password_hash: 'fixture' }]);
+      await db.registration.create({ data: { activity_id: first.id, student_id: applicant.id, status: 'submitted' } });
+      await joined.setViewportSize({ width: 390, height: 900 });
+      await joined.goto(web + '/managed/' + first.id);
+      await visible(joined.getByText('当前账号无法访问此活动', { exact: true }));
+      await owner.goto(web + '/managed');
+      await link(owner, demoActivities.open.title).click();
+      await owner.getByText('添加协作者', {exact:true}).click();
+      const number = owner.getByLabel('协作者学号');
+      await number.fill('0000000003');
+      await button(owner, '查找负责人').click();
+      const card = owner.getByRole('region', {name:'候选人核对'});
+      await visible(card.getByText('同学乙 · 0000000003'));
+      await visible(card.getByText(/仅获得本活动的协作权限/));
+      await number.fill('0000000001');
+      assert.equal(await card.count(), 0);
+      await number.fill('0000000003');
+      await button(owner, '查找负责人').click();
+      await addAfterQualificationRestored(owner, '0000000003', '该账号当前没有有效的负责人资格，请重新核对');
+      await visible(owner.getByText('同学乙已加入本活动，身份为协作者'));
+      await number.fill('0000000003');
+      await button(owner, '查找负责人').click();
+      await visible(owner.getByText('已是本活动协作者，无需重复添加'));
+      await joined.reload();
+      await visible(joined.getByText(/你是本活动的协作者/));
+      assert.equal(await joined.getByText('添加协作者', {exact:true}).count(), 0);
+      await fits(joined);
+      await owner.getByText('交接主负责人', { exact: true }).click();
+      await pickOption(owner, '接任协作者', '同学乙 · 0000000003');
+      await visible(owner.getByText(/你将保留协作者身份/));
+      await owner.getByLabel('交接原因').fill('现场换班');
+      await button(owner, '确认交接').click();
+      await visible(owner.getByRole('status').filter({ hasText: '主负责人已交接给同学乙' }));
+      await visible(owner.getByText(/你是本活动的协作者/));
+      await joined.reload();
+      await visible(joined.getByText('交接主负责人', { exact: true }));
+      assert.equal(await owner.getByRole('button', { name: /移除协作者/ }).count(), 0);
+      await link(owner.getByRole('navigation', { name: '活动工作区' }), '报名名单').click();
+      await visible(owner.locator('.status-filters'));
+      await visible(owner.getByRole('table').getByText(/名单测试/));
+      const remove = button(joined, '移除协作者 同学甲');
+      await visible(remove);
+      assert.ok(await remove.evaluate(button => {
+        const table = button.closest('.scroll-table');
+        return table.scrollWidth <= table.clientWidth + 1 && button.getBoundingClientRect().height >= 44;
+      }), '手机上完整显示协作者操作');
+      await remove.click();
+      const dialog = joined.getByRole('dialog', { name: '移除协作者' });
+      await visible(dialog.getByText(new RegExp(demoActivities.open.title + '.*同学甲.*0000000002')));
+      assert.equal(await button(joined, '确认移除').isDisabled(), true);
+      await button(joined, '取消').click();
+      await remove.click();
+      await joined.getByLabel('移除原因').fill('现场工作已交接');
+      await fits(joined);
+      await button(joined, '确认移除').click();
+      await visible(joined.getByText('已从本活动移除同学甲'));
+      assert.equal(await remove.count(), 0);
+      await owner.getByRole('button', { name: /^已录取/ }).click();
+      await visible(owner.getByText(lostTeamMessage, { exact: true }));
+      assert.equal(await owner.locator('.status-filters').count(), 0);
+      assert.equal(await owner.getByRole('table').count(), 0);
+      assert.equal(await owner.getByText('协作者', { exact: true }).count(), 0);
+      await link(owner, '返回我的管理活动').click();
+      await visible(owner.getByRole('heading', { name: '我的管理活动' }));
+      await owner.goto(web + '/managed/' + first.id + '/attendance');
+      await visible(owner.getByText('当前账号无法访问此活动', { exact: true }));
+      await link(owner, '我的').click();
+      await visible(owner.getByRole('heading', { name: '同学甲' }));
+      await link(owner, '我的时长').click();
+      await visible(owner.getByText(/共 \d+ 条记录/));
+      await link(teacher, '账号与角色').click();
+      await teacher.getByLabel('学生学号').fill('0000000003');
+      await button(teacher, '查询账号').click();
+      await button(teacher, '收回负责人资格').click();
+      await teacher.getByLabel('办理原因').fill('负责人离任');
+      await visible(teacher.getByText(/若其担任主负责人，请到「活动团队」筛选待接管活动/));
+      await button(teacher, '确认收回资格').click();
+      await visible(teacher.getByText('已收回负责人资格，学生身份保留'));
+      await link(teacher, '活动团队').click();
+      await teacher.getByLabel('仅看待接管活动').check();
+      await teacher.getByLabel('活动名称或编号').fill(demoActivities.open.code);
+      await button(teacher, '查询活动').click();
+      const teamRow = teacher.getByRole('listitem').filter({ has: link(teacher, demoActivities.open.title) });
+      await visible(teamRow.getByText('待接管', { exact: true }));
+      await visible(teamRow.getByText(/主负责人 同学乙/));
+      await link(teacher, demoActivities.open.title).click();
+      await visible(teacher.getByText('当前没有负责人角色'));
+      await teacher.getByLabel('接任人学号').fill('0000000002');
+      await button(teacher, '核对接任人').click();
+      await visible(teacher.getByText('同学甲 · 0000000002', { exact: true }));
+      await addAfterQualificationRestored(teacher, '0000000002', '新增成员和接任人均须具有有效负责人资格');
+      await visible(teacher.getByText('同学甲已加入活动，请核对交接信息并填写交接原因'));
+      assert.equal(await teacher.getByLabel('交接原因').inputValue(), '');
+      await teacher.getByLabel('交接原因').fill('老师核对后办理');
+      await button(teacher, '确认重新指定').click();
+      await visible(teacher.getByText('同学甲已接任主负责人'));
+      await visible(teacher.getByRole('heading', { name: '当前主负责人：同学甲' }));
+      const team = teacher.getByRole('table', { name: '活动成员' });
+      for (const [name, role] of [['同学甲', '主负责人'], ['同学乙', '协作者']]) {
+        const row = team.getByRole('row').filter({ has: teacher.getByRole('rowheader', { name, exact: true }) });
+        await visible(row.getByText(role, { exact: true }));
+      }
+      await button(teacher, '移除协作者 同学乙').click();
+      await teacher.getByLabel('移除原因').fill('离任交接完成');
+      await button(teacher, '确认移除').click();
+      await visible(teacher.getByText('已从本活动移除同学乙'));
+      await link(teacher, '返回活动团队').click();
+      await visible(teacher.getByText('当前筛选范围内没有待接管活动'));
+      assert.equal(await teacher.getByLabel('活动名称或编号').inputValue(), demoActivities.open.code);
+      await teacher.getByLabel('仅看待接管活动').uncheck();
+      await visible(teamRow.getByText(/主负责人 同学甲/));
+      assert.equal(await teamRow.getByText('待接管', { exact: true }).count(), 0);
+      await owner.goto(web + '/managed/' + first.id);
+      await visible(owner.getByText('交接主负责人', { exact: true }));
+      await joined.goto(web + '/mine');
+      await visible(joined.getByRole('heading', { name: '同学乙' }));
+      assert.equal(await joined.getByRole('link', { name: '活动管理', exact: true }).count(), 0);
+    });
+
+    await t.test('老师从学生档案停用甲、核实后恢复，两个原学生窗口均须重新登录', async () => {
+      const second = await signIn(browser, web + '/mine', '0000000002', password, 390, null);
+      await second.setViewportSize({ width: 390, height: 844 });
+      const teams = await teacher.context().newPage();
+      teams.setDefaultTimeout(8000);
+      try {
+        await teacher.goto(admin + '/manage/students');
+        await teacher.setViewportSize({ width: 390, height: 844 });
+        await teacher.getByLabel('学号或姓名').fill('0000000002');
+        await button(teacher, '查询').click();
+        await link(teacher, '核对同学甲的账号').click();
+        await accountSecurity(teacher).click();
+        await button(teacher, '停用账号').click();
+        await visible(teacher.getByText('停用账号 · 同学甲（0000000002）'));
+        await visible(teacher.getByText(/重新启用后，如负责人资格仍有效/));
+        await teacher.getByLabel('办理原因').fill('学生暂离试点');
+        await fits(teacher);
+        await button(teacher, '确认停用').click();
+        await visible(teacher.getByText('学生账号已停用，所有旧会话已撤销'));
+        await teams.goto(admin + '/manage/teams?q=P2026-0001&owner_unavailable=true');
+        await visible(teams.getByText('待接管', { exact: true }));
+        await link(teams, demoActivities.open.title).click();
+        await visible(teams.getByText('账号已停用', { exact: true }));
+        for (const page of [owner, second]) {
+          await page.goto(web + '/mine');
+          await visible(button(page, '登录'));
+        }
+        await accountSecurity(teacher).click();
+        await button(teacher, '启用账号').click();
+        await teacher.getByLabel('办理原因').fill('已核对本期名单');
+        assert.equal(await button(teacher, '确认启用').isDisabled(), true);
+        await teacher.getByLabel('已核实该学生仍在学院核定试点范围内').check();
+        await button(teacher, '确认启用').click();
+        await visible(teacher.getByText('学生账号已恢复启用，原会话仍然失效'));
+        await link(teams, '返回活动团队').click();
+        await visible(teams.getByText('当前筛选范围内没有待接管活动'));
+        await second.reload();
+        await visible(button(second, '登录'));
+        await login(owner, '0000000002', password);
+        await link(teacher, '返回学生档案').click();
+        await visible(link(teacher, '核对同学甲的账号'));
+        assert.equal(await teacher.getByLabel('学号或姓名').inputValue(), '0000000002');
+      } finally {
+        await teacher.setViewportSize({ width: 1440, height: 900 });
+        await teams.close();
+        await second.context().close();
+      }
+    });
+
+    await t.test('接管末页最后一项后返回有效页码，保留待接管筛选', async () => {
+      const unavailable = await db.account.create({ data: {
+        username: 'team.off.duty', display_name: '待接管负责人', active: false, roles: {create: {role: 'organizer'}},
+      } });
+      await createScheduleDataset(db, { count: 21, codePrefix: 'TEAM-END-', titlePrefix: '交接验收',
+        date: firstDate, ownerUsername: unavailable.username });
+      await teacher.goto(admin + '/manage/teams?owner_unavailable=true&q=TEAM-END-&page=2');
+      await link(teacher, '交接验收 21').click();
+      await teacher.getByLabel('接任人学号').fill('0000000004');
+      await button(teacher, '核对接任人').click();
+      await teacher.getByLabel('添加原因').fill('接任协作');
+      await button(teacher, '确认添加协作者').click();
+      await teacher.getByLabel('交接原因').fill('办理交接');
+      await button(teacher, '确认重新指定').click();
+      await visible(teacher.getByRole('heading', { name: '当前主负责人：同学丙' }));
+      await link(teacher, '返回活动团队').click();
+      await visible(link(teacher, '交接验收 01'));
+      assert.equal(await teacher.getByRole('link', { name: /^交接验收/ }).count(), 20);
+      assert.ok(await teacher.getByLabel('仅看待接管活动').isChecked());
+    });
+
+    await t.test('负责人可放弃取消活动，审核后台核对同一活动后可确认取消', async () => {
+      const { codes } = await createScheduleDataset(db, {
+        count: 1, codePrefix: 'CONFIRM-CANCEL-', titlePrefix: '活动取消演示',
+        date: firstDate, ownerUsername: '0000000002',
+      });
+      const activity = await db.activity.findUniqueOrThrow({ where: { activity_code: codes[0] } });
+      await owner.goto(web + '/managed/' + activity.id);
+      await button(owner, '取消活动').click();
+      const prompt = owner.getByRole('dialog', { name: '取消活动' });
+      await visible(prompt.getByText(/确定取消「活动取消演示 1」/));
+      assert.ok(await button(prompt, '确认取消活动').isDisabled());
+      await prompt.getByLabel('取消原因').fill('暂缓决定');
+      await owner.keyboard.press('Escape');
+      const discard = owner.getByRole('dialog', { name: '放弃未保存的内容？' });
+      await button(discard, '继续编辑').click();
+      assert.equal(await prompt.getByLabel('取消原因').inputValue(), '暂缓决定');
+      await button(prompt, '返回').click();
+      await button(discard, '确认放弃').click();
+      await prompt.waitFor({ state: 'hidden' });
+      assert.equal((await db.activity.findUniqueOrThrow({ where: { id: activity.id } })).status, 'published');
+
+      await teacher.goto(admin + '/manage/teams/' + activity.id);
+      await button(teacher, '取消活动').click();
+      const review = teacher.getByRole('dialog', { name: '取消活动' });
+      await review.getByLabel('取消原因').fill('服务场地关闭');
+      await button(review, '确认取消活动').click();
+      await visible(teacher.getByText('取消原因 · 服务场地关闭'));
+      assert.equal((await db.activity.findUniqueOrThrow({ where: { id: activity.id } })).status, 'cancelled');
     });
 
     await t.test('技术管理员核对后建后台账号，老师保留学生建档入口', async () => {
@@ -328,8 +623,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await student.goto(web + '/managed');
         await visible(student.getByRole('heading', {name:'我的管理活动'}));
         const old = await holdResponse(student, '**/api/v1/me');
-        const focus = () => student.evaluate(() => window.dispatchEvent(new Event('focus')));
-        await focus();
+        await focusPage(student);
         await old.received;
         try {
           await button(teacher, '收回负责人资格').click();
@@ -337,12 +631,12 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
           await teacher.getByLabel('办理原因').fill('合成授权结束');
           await button(teacher, '确认收回资格').click();
           await visible(teacher.getByText('已收回负责人资格，学生身份保留'));
-          await focus();
+          await focusPage(student);
           await visible(student.getByText('当前账号无活动管理权限'));
         } finally { await old.release(); }
         await settleRender(student);
         assert.equal(await student.getByRole('heading', {name:'我的管理活动'}).count(), 0, '较早的身份响应不能恢复被收回的入口');
-        await embedded.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await focusPage(embedded);
         await visible(button(embedded, '授予负责人资格'));
       }
       await student.reload();
@@ -475,8 +769,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
       await draft.goto(web + '/managed/new');
       await draft.getByLabel('活动标题', {exact:true}).fill('轮换凭据后保留标题');
       await appeal.goto(web + '/mine/feedback?new=1');
-      const activity = await db.activity.findUniqueOrThrow({where: {activity_code:'P2026-0001'}});
-      await appeal.getByLabel('服务活动', {exact:true}).selectOption(activity.id);
+      await appeal.getByLabel('服务活动', {exact:true}).selectOption(first.id);
       await appeal.getByLabel('服务日期').fill('2026-01-02');
       await appeal.getByLabel('情况说明').fill('轮换凭据后保留反馈');
       const ledger = await helper.context().newPage();
@@ -530,16 +823,13 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
     await t.test('审核员在第二页办理最后一项后回到仍有 20 项的待审首页', async () => {
       const sample = await db.activityReview.findFirstOrThrow({ where: { status: 'pending' }, include: { reviewed_snapshot: true } });
       const existing = await db.activityReview.count({ where: { status: 'pending' } });
-      for (let i = 0; i < 21 - existing; i++) {
-        const activity = await db.activity.create({ data: {
-          activity_code: 'AUDIT-PAGE-' + i, status: 'pending_review', working_revision: 1,
-          members: { create: { account_id: sample.submitted_by, member_role: 'owner' } },
-          revisions: { create: { revision: 1, revision_state: 'pending_review', created_by: sample.submitted_by,
-            content: { ...sample.reviewed_snapshot.content, title: '审核分页活动' + i } } },
-        } });
-        await db.activityReview.create({ data: { activity_id: activity.id, revision: 1, submitted_by: sample.submitted_by,
-          created_at: new Date(Date.UTC(2000, 0, 1 + i)) } });
-      }
+      const activities = await seedActivities(db, Array.from({ length: 21 - existing }, (_, i) => ({
+        code: 'AUDIT-PAGE-' + i, ownerId: sample.submitted_by, status: 'pending_review',
+        content: { ...sample.reviewed_snapshot.content, title: '审核分页活动' + i },
+      })));
+      await db.activityReview.createMany({ data: activities.map(({ id }, i) => ({
+        activity_id: id, revision: 1, submitted_by: sample.submitted_by, created_at: new Date(Date.UTC(2000, 0, 1 + i)),
+      })) });
       await teacher.goto(admin);
       await link(teacher, '查看活动审核队列').click();
       await button(teacher, '下一页').click();
@@ -634,5 +924,5 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await db.roleGrant.delete({ where: { account_id_role: { account_id: target.id, role: 'reviewer' } } });
       }
     });
-  }, ['student', 'owner', 'helper', 'teacher', 'tech']);
+  }, ['student', 'owner', 'joined', 'helper', 'teacher', 'tech']);
 });

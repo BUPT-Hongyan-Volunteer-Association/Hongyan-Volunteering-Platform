@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { button, fits, link, loseUploadResponse, settleRender } from './page-environment.mjs';
+import { button, fits, holdResponse, link, loseUploadResponse, pickOption, settleRender } from './page-environment.mjs';
 import { buildWorkbook, rosterSheet } from './xlsx-fixture.mjs';
 
 const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -15,7 +15,7 @@ async function chooseRoster(page, file) {
 }
 
 /** 老师从后台真实上传名单、按原表行定位错误、修正后确认，并在学生档案中查到新学生。 */
-export async function checkStudentImportPages(page, admin, { fits, pickOption, db, holdResponse }) {
+export async function checkStudentImportPages({ teacher: page, admin, db }) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const chip = (text) =>
     page.locator('.page-heading .state-chip').filter({ hasText: text }).first();
@@ -289,17 +289,6 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   await button('重试读取').click();
   await page.getByText('没有匹配的学生档案').waitFor();
 
-  for (let index = 0; index < 21; index++) {
-    const username = '0000006' + String(index).padStart(3, '0');
-    await db.account.create({
-      data: {
-        username, display_name: '勾选学生' + String(index).padStart(2, '0'),
-        password_hash: 'fixture', must_change_password: false,
-        roles: { create: { role: 'student' } },
-        student: { create: { student_no: username } },
-      },
-    });
-  }
   await page.goto(admin + '/manage/students');
   await page.getByRole('table').waitFor();
   await page.getByLabel(/^选择学生 /).first().check();
@@ -341,7 +330,7 @@ export async function checkStudentImportPages(page, admin, { fits, pickOption, d
   // 恢复老师页面的桌面视口，避免影响后续共用该页面的回归。
   await page.setViewportSize({ width: 1440, height: 900 });
 }
-export async function checkProfileCorrectionPages(page, admin) {
+export async function checkProfileCorrectionPages({ teacher: page, admin }) {
   const number = '0000001501';
   const original = [number, '建档核对甲', '2026', '0000000301'];
   const corrected = [number, '杨同学', '2025', '0000000401'];

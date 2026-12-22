@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 import jpeg from 'jpeg-js';
 import { strFromU8, strToU8 } from 'fflate';
-import { browser } from './api-client.mjs';
 import { pollUntil } from './poll-until.mjs';
 import { workbook } from './hour-workbook-fixture.mjs';
 import { ledgerActivity, ledgerDay, ledgerWorkbook } from './hour-ledger-fixture.mjs';
@@ -45,10 +44,8 @@ async function bytesMatch(client, id, bytes) {
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from(bytes));
 }
 
-export async function checkEvidence({ db, base, owner, other, student, teacher, sample }) {
+export async function checkEvidence({ db, owner, other, student, teacher, sample, helper: outsider }) {
   const subject = await db.student.findUniqueOrThrow({ where: { student_no: '0000000001' }, include: { account: true } });
-  const outsider = browser(base);
-  await outsider.signIn('0000000004', '000004', 'T1' + randomUUID());
   const ownerId = data(await owner.request('/me'), 200).account_id;
   const collaboratorId = data(await other.request('/me'), 200).account_id;
   const activity = await ledgerActivity(db, ownerId, '附件授权验收');

@@ -2,12 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registrationItemLabel } from '@hongyan/contracts/activity';
 import { randomUUID } from 'node:crypto';
-import { createApp } from '../dist/app.js';
-import { Database } from '../dist/database.js';
 import { canDecide, canRecruit } from '../dist/registrations/registration.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
-import { browser } from './api-client.mjs';
-import { prepareTestDatabase, revokeWhileBlocked } from './prepare-test-database.mjs';
+import { withFlowAccounts } from './flow-accounts-fixture.mjs';
+import { revokeWhileBlocked, seedStudents } from './prepare-test-database.mjs';
 
 test('报名项按北京时间合并同日日期，并区分跨日和全天', () => {
   const role = '读者服务岗';
@@ -49,26 +47,12 @@ test('按日期与精确时段的退出、录取和恢复边界', () => {
 });
 
 test('招募写入、最后一席竞争及通知回执使用独立库', async (t) => {
-  process.env.NOTICE_WORKER = 'off';
-  let app;
-  t.after(() => app?.close());
-  await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: randomUUID() });
-  app = await createApp();
-  await app.listen(0, '127.0.0.1');
-  const db = app.get(Database),
-    worker = app.get(NoticeWorker);
-  const base = (await app.getUrl()) + '/api/v1';
-  const users = Array.from({ length: 4 }, () => browser(base));
-  const [alice, owner, bob, helper] = users;
-  await Promise.all(
-    users.map((u, i) =>
-      u.signIn(String(i + 1).padStart(10, '0'), String(i + 1).padStart(6, '0'), randomUUID()),
-    ),
-  );
-  const activity = await db.activity.findUniqueOrThrow({
-    where: { activity_code: 'P2026-0001' },
-    include: { revisions: true },
-  });
+  t.mock.method(NoticeWorker.prototype, 'onModuleInit', () => {});
+  await withFlowAccounts(t, checkRecruitment, ['student', 'owner', 'other', 'helper']);
+});
+
+async function checkRecruitment({ t, db, app, student: alice, owner, other: bob, helper, sample: activity }) {
+  const worker = app.get(NoticeWorker);
   const id = activity.id,
     content = { ...activity.revisions[0].content, waitlist_capacity: 105 };
   const revision = { activity_id_revision: { activity_id: id, revision: 1 } };
@@ -309,15 +293,9 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     }
   });
   await t.test('百人批量处理在停用一人时整批回滚，启用后只生效一次', async () => {
-    const accounts = Array.from({ length: 100 }, (_, index) => ({
-      id: randomUUID(),
-      username: String(8100000000 + index),
-      display_name: '独立库学生' + index,
-      password_hash: 'fixture',
-    }));
-    await db.account.createMany({ data: accounts });
-    const students = accounts.map((r) => ({ id: randomUUID(), student_no: r.username, account_id: r.id }));
-    await db.student.createMany({ data: students });
+    const students = await seedStudents(db, Array.from({ length: 100 }, (_, index) => ({
+      username: String(8100000000 + index), display_name: '独立库学生' + index, password_hash: 'fixture',
+    })));
     const records = students.map((r) => ({
       id: randomUUID(),
       version: 1,
@@ -331,14 +309,14 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
       registration_id: row.id, version: row.version, status: row.status,
       submitted_at: row.submitted_at, changed_at: row.submitted_at,
     })) });
-    const last = accounts.at(-1);
-    await db.account.update({ where: { id: last.id }, data: { active: false } });
+    const last = students.at(-1).account_id;
+    await db.account.update({ where: { id: last }, data: { active: false } });
     const before = await counts();
     const failure = await bulk(records, 'waitlisted');
     assert.equal(failure.status, 409);
     assert.equal(failure.details[0].resource_id, records.at(-1).id);
     assert.deepEqual(await counts(), before);
-    await db.account.update({ where: { id: last.id }, data: { active: true } });
+    await db.account.update({ where: { id: last }, data: { active: true } });
     const key = randomUUID();
     const result = await bulk(records, 'waitlisted', owner, key);
     assert.equal(success(result).affected_count, 100);
@@ -683,10 +661,9 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
         { id: free, role: '引导', capacity: 1, waitlist_capacity: 0 },
       ],
     });
-    const prepared = Array.from({length:14},(_,i)=>({id:randomUUID(),username:String(8200000000+i),display_name:'名额测试'+i}));
-    await db.account.createMany({data:prepared});
-    const fixtureStudents = prepared.map(a=>({id:randomUUID(),student_no:a.username,account_id:a.id}));
-    await db.student.createMany({data:fixtureStudents});
+    const fixtureStudents = await seedStudents(db, Array.from({ length: 14 }, (_, i) => ({
+      username: String(8200000000 + i), display_name: '名额测试' + i,
+    })));
     await db.registration.createMany({data:fixtureStudents.map(r=>({student_id:r.id,activity_id:next.id,item_id:full,item_label:'讲解',status:'submitted'}))});
     const post = (u, ids) => write(u,'/activities/'+next.id+'/registrations',{published_revision:1,item_ids:ids});
     const results = await Promise.all([post(alice,[full]),post(bob,[full])]);
@@ -735,8 +712,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.equal((await request(alice,'exit',accepted[0])).code,'invalid_state');
     success(await request(alice,'exit',accepted[1]),201);
   });
-
-});
+}
 
 test('精确安排的最后实际结束时刻关闭招募，覆盖跨午夜、周期停办和补场', () => {
   const duration = { duration_start_date: '2026-11-01', duration_end_date: '2026-11-30' };

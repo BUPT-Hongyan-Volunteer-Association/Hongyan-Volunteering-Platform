@@ -46,17 +46,17 @@ jobs:
       - if: matrix.suite == 'database'
         run: pnpm --filter @hongyan/api exec prisma validate
       - run: pnpm db:generate
-      - if: matrix.suite == 'pages'
-        run: pnpm typecheck
-      - if: matrix.suite == 'pages'
-        run: pnpm build
       - if: matrix.suite == 'database'
-        run: pnpm --filter @hongyan/api build
-      - if: matrix.suite == 'database'
-        run: pnpm --filter @hongyan/api test:offline
+        run: |
+          pnpm --filter @hongyan/api build
+          pnpm --filter @hongyan/api test:offline
+          pnpm --filter @hongyan/api test:database
       - if: matrix.suite == 'pages'
-        run: pnpm exec playwright-core install --with-deps chromium
-      - run: pnpm --filter @hongyan/api test:${{ matrix.suite }}
+        run: |
+          # API 的 build 已执行 tsc，页面仍需单独运行 vue-tsc。
+          pnpm -r --filter '@hongyan/*' --filter '!@hongyan/api' --if-present typecheck
+          pnpm exec playwright-core install --with-deps chromium
+          pnpm test:pages
 
   basic:
     name: 基础检查

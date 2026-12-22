@@ -1,12 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { randomUUID } from 'node:crypto';
 import { browser } from './api-client.mjs';
 import { withFlowAccounts } from './flow-accounts-fixture.mjs';
 
 test('活动发布、修订、越权与旧命令在真实 PostgreSQL 上保持一致', t => withFlowAccounts(t, async ({
-  db, base, student, owner, other, teacher, sample, staffPassword, adminPassword,
+  app, db, base, student, owner, other, teacher, sample, staffPassword, adminPassword,
 }) => {
+  await t.test('契约中的每个请求都匹配到对应的方法和路由', () => {
+    const file = new URL('../../../packages/contracts/openapi_v1.2.5.yaml', import.meta.url);
+    const contract = parse(readFileSync(file, 'utf8'));
+    const layers = app.getHttpAdapter().getInstance().router.stack.filter(layer => layer.route);
+    const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];
+    for (const [path, operations] of Object.entries(contract.paths)) {
+      const url = contract.servers[0].url + path;
+      const sample = url.replace(/\{[^}]+\}/g, 'route-param');
+      const expected = url.replace(/\{[^}]+\}/g, '{}');
+      for (const method of methods.filter(key => Object.hasOwn(operations, key))) {
+        const first = layers.find(layer => layer.route.methods[method] && layer.match(sample));
+        // Express and OpenAPI can use different names for the same positional parameter.
+        assert.equal(first?.route.path.replace(/:\w+/g, '{}'), expected, method.toUpperCase() + ' ' + url);
+      }
+    }
+  });
+
   await t.test('两类审核员待办与领域队列一致，学生和普通负责人不可读', async () => {
     for (const client of [student, owner]) assert.equal((await client.request('/admin/task-overview')).status, 403);
     const dual = browser(base);

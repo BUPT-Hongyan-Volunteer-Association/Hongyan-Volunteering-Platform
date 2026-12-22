@@ -7,8 +7,6 @@ import { apiProxy } from '../../../config/vite.shared.ts';
 import { createApp } from '../dist/app.js';
 import { prepareTestDatabase } from './prepare-test-database.mjs';
 import { Database } from '../dist/database.js';
-import { atTime } from './timeline-fixture.mjs';
-
 import { demoActivities } from '../scripts/demo-scenarios.mjs';
 
 export const shiftDay = (date, days) =>
@@ -23,16 +21,14 @@ export const button = (page, name) => page.getByRole('button', { name, exact: tr
 export const accountSecurity = page => page.getByText('账号安全', { exact: true });
 export const visible = (locator) => locator.first().waitFor({ state: 'visible' });
 
-export async function publicSchedulePage(browserPage, date, q, page) {
-  const url = new URL('/api/v1/timeline', browserPage.url());
-  const monday = shiftDay(date, -((new Date(date).getUTCDay() + 6) % 7));
-  url.search = new URLSearchParams({
-    scope: 'public', from: atTime(monday, '00:00'), to: atTime(shiftDay(monday, 7), '00:00'),
-    q, page: String(page), page_size: '20',
-  }).toString();
-  const response = await browserPage.request.get(url.href);
-  assert.equal(response.status(), 200);
-  return (await response.json()).data;
+export const focusPage = page => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+export function requestsMatching(t, page, matches) {
+  const requests = [];
+  const record = request => { if (matches(request)) requests.push(request); };
+  page.on('request', record);
+  t.after(() => page.off('request', record));
+  return requests;
 }
 
 export async function openOptions(page, label) {
@@ -66,6 +62,11 @@ export async function signIn(browser, origin, username, password, width,
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
   await page.goto(origin);
+  await login(page, username, password, initialPassword);
+  return page;
+}
+
+export async function login(page, username, password, initialPassword) {
   await page.getByLabel('账号', { exact: true }).fill(username);
   await page.getByLabel('当前密码').fill(initialPassword ?? password);
   await button(page, '登录').click();
@@ -75,7 +76,6 @@ export async function signIn(browser, origin, username, password, width,
     await button(page, '保存新密码').click();
   }
   await visible(button(page, '退出登录'));
-  return page;
 }
 
 // WebKit 的 route.fetch() 会丢失 multipart 文件内容。让浏览器原样上传，只丢弃首次受理响应。
@@ -154,60 +154,48 @@ export async function withPages(t, run, roles = ['student', 'owner', 'joined', '
   const password = 'T1' + randomUUID();
   const adminPassword = 'A2' + randomUUID();
   await prepareTestDatabase(t, { DEMO_STAFF_PASSWORD: password, DEMO_ADMIN_PASSWORD: adminPassword });
+  await using resources = new AsyncDisposableStack();
+  const api = await createApp();
+  resources.defer(() => api.close());
+  await api.listen(0, '127.0.0.1');
+  const apiOrigin = await api.getUrl();
+  // All engines receive Secure session cookies over HTTPS, including on loopback.
+  process.env.HY_LOCAL_HTTPS = '1';
   const servers = [];
-  let api, browser;
-  try {
-    api = await createApp();
-    await api.listen(0, '127.0.0.1');
-    const apiOrigin = await api.getUrl();
-    // All engines receive Secure session cookies over HTTPS, including on loopback.
-    process.env.HY_LOCAL_HTTPS = '1';
-    for (const app of ['web', 'admin']) {
-      const root = resolve('..', app);
-      const server = await preview({
-        root,
-        configFile: resolve(root, 'vite.config.ts'),
-        preview: {
-          port: 0,
-          strictPort: false,
-          host: '127.0.0.1',
-          proxy: apiProxy(apiOrigin),
-        },
-      });
-      servers.push(server);
-    }
-    const [web, admin] = servers.map((s) => 'https://127.0.0.1:' + s.httpServer.address().port);
-    browser = await launchBrowser({ headless: true });
-    const accounts = {
-      student: [web, '0000000001', password, 390], owner: [web, '0000000002', password, 390],
-      joined: [web, '0000000003', password, 1440], helper: [web, '0000000004', password, 390],
-      teacher: [admin, 'demo.teacher', password, 1440], tech: [admin, 'demo.admin', adminPassword, 1440],
-    };
-    // Each login owns a context. Finish in-flight logins before closing the browser on failure.
-    const pages = {};
-    const logins = await Promise.allSettled(roles.map(async role => {
-      pages[role] = await signIn(browser, ...accounts[role]);
-    }));
-    for (const login of logins) if (login.status === 'rejected') throw login.reason;
-    const db = api.get(Database);
-    const first = await db.activity.findUniqueOrThrow({ where: { activity_code: demoActivities.open.code } });
-    const firstStart = (
-      await db.activityRevision.findFirstOrThrow({
-        where: { activity_id: first.id, revision: first.published_revision ?? 1 },
-      })
-    ).content.schedule.starts_at;
-    const firstDate = new Date(Date.parse(firstStart) + 8 * 3600_000).toISOString().slice(0, 10);
-
-    await run({ password, adminPassword, web, admin, api, browser, ...pages, db, first, firstDate });
-  } finally {
-    try {
-      await browser?.close();
-    } finally {
-      try {
-        await Promise.all(servers.map((server) => server.close()));
-      } finally {
-        await api?.close();
-      }
-    }
+  for (const app of ['web', 'admin']) {
+    const root = resolve('..', app);
+    const server = await preview({
+      root,
+      configFile: resolve(root, 'vite.config.ts'),
+      preview: {
+        port: 0,
+        strictPort: false,
+        host: '127.0.0.1',
+        proxy: apiProxy(apiOrigin),
+      },
+    });
+    resources.defer(() => server.close());
+    servers.push(server);
   }
+  const [web, admin] = servers.map((s) => 'https://127.0.0.1:' + s.httpServer.address().port);
+  const browser = await launchBrowser({ headless: true });
+  resources.defer(() => browser.close());
+  const accounts = {
+    student: [web, '0000000001', password, 390], owner: [web, '0000000002', password, 390],
+    joined: [web, '0000000003', password, 1440], helper: [web, '0000000004', password, 390],
+    teacher: [admin, 'demo.teacher', password, 1440], tech: [admin, 'demo.admin', adminPassword, 1440],
+  };
+  // Each login owns a context. Finish in-flight logins before closing the browser on failure.
+  const pages = {};
+  const logins = await Promise.allSettled(roles.map(async role => {
+    pages[role] = await signIn(browser, ...accounts[role]);
+  }));
+  for (const login of logins) if (login.status === 'rejected') throw login.reason;
+  const db = api.get(Database);
+  const first = await db.activity.findUniqueOrThrow({
+    where: { activity_code: demoActivities.open.code }, include: { revisions: { orderBy: { revision: 'asc' } } },
+  });
+  const firstStart = first.revisions[0].content.schedule.starts_at;
+  const firstDate = new Date(Date.parse(firstStart) + 8 * 3600_000).toISOString().slice(0, 10);
+  await run({ password, adminPassword, web, admin, api, browser, ...pages, db, first, firstDate });
 }
