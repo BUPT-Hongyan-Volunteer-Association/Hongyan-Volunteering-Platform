@@ -4,6 +4,7 @@ import {
   Get,
   Header,
   HttpCode,
+  type OnModuleDestroy,
   Param,
   ParseUUIDPipe,
   Post,
@@ -12,7 +13,7 @@ import {
   Sse,
 } from '@nestjs/common';
 import type { ActivityPublicationContent, RosterStatusCounts } from '@hongyan/contracts/types';
-import { filter, map, takeUntil, timer } from 'rxjs';
+import { filter, map, merge, ReplaySubject, takeUntil, timer } from 'rxjs';
 import { participationPage, pendingRequestId, pendingRequests } from './participation.js';
 import { rosterEvents } from './roster-events.js';
 import { inventoryFromCounts, registrationInventory, questionnaireVersion, wholeItemId } from './enrollment.js';
@@ -38,12 +39,16 @@ function statusFilter(status?: string) {
   return status as keyof RosterStatusCounts | undefined;
 }
 @Controller()
-export class RegistrationController {
+export class RegistrationController implements OnModuleDestroy {
+  private readonly shutdown = new ReplaySubject<void>(1);
   private readonly changes = rosterEvents();
   constructor(
     private db: Database,
     private workflow: Workflow,
   ) {}
+
+  // 停止服务时主动结束名单流，包括已经进来、还在等待鉴权的请求。
+  onModuleDestroy() { this.shutdown.next(); }
 
   @Post('activities/:id/registrations') submit(
     @Req() req: SessionRequest,
@@ -150,7 +155,7 @@ export class RegistrationController {
     return this.changes.pipe(
       filter(changed => changed === '*' || changed === id),
       map(changed => ({data: changed === '*' ? 'connected' : 'changed'})),
-      takeUntil(timer(60_000)),
+      takeUntil(merge(timer(60_000), this.shutdown)),
     );
   }
 

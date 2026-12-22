@@ -12,8 +12,9 @@ export function apiProxy(target: string): Record<string, ProxyOptions> {
       configure(proxy) {
         proxy.on('proxyRes', (upstream, _request, downstream) => {
           if (upstream.headers['content-type']?.startsWith('text/event-stream')) {
-            // An HTTP/2 reset can mark the downstream finished while the SSE producer is still listening.
-            downstream.once('close', () => { if (!upstream.complete) upstream.destroy(); });
+            // HTTP/2 可能在鉴权返回前已关闭，届时不会再有第二次 close。
+            if (downstream.writableFinished) upstream.destroy();
+            else downstream.once('close', () => { if (!upstream.complete) upstream.destroy(); });
           }
         });
       },
