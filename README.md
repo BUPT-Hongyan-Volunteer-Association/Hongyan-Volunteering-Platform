@@ -19,33 +19,49 @@
 
 ## 本地运行
 
-1. 准备 Node.js 24、pnpm 10.32.1 和 PostgreSQL 18.7（18 系列）。启动数据库并创建开发库，将 [环境变量示例](apps/api/.env.example) 复制为 `apps/api/.env`，填写 `DATABASE_URL`。
-2. 在仓库根目录依次运行以下命令。Windows PowerShell 可使用 `pnpm.cmd`。
+准备 Node.js 24、pnpm 10.32.1 和 PostgreSQL 18.7。新建专用数据库，复制 [环境变量示例](apps/api/.env.example) 为 `apps/api/.env`，填写 `DATABASE_URL`。在仓库根目录运行以下命令。Windows PowerShell 可使用 `pnpm.cmd`。独立试用时把最后一步换成 `HY_TRIAL=1 pnpm build`（Bash 或 zsh），两个前端会显示测试标识。
 
-   ```sh
-   pnpm install --frozen-lockfile
-   pnpm contracts:generate
-   pnpm db:generate
-   pnpm db:migrate
-   pnpm build
-   ```
+```sh
+pnpm install --frozen-lockfile
+pnpm contracts:generate
+pnpm db:generate
+pnpm db:migrate
+pnpm build
+```
 
-3. 首次体验时，在终端分别设置 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，两者均至少 12 个字符且互不相同，运行 `pnpm --filter @hongyan/api db:seed` 创建示例账号和活动。学生 `0000000001`、负责人 `0000000002` 首登使用学号后六位，审核员 `demo.teacher` 和长期技术管理员 `demo.admin` 分别使用各自的密码。已有账号沿用原凭证。三项体验活动分别是可报名的「校园读书角整理」、待审的「校园开放日引导」和已入账的「校园无障碍路线巡查」。初始化日期按北京时间计算。已迁入体验账号的本地库可运行 `pnpm --filter @hongyan/api db:seed --existing-accounts` 补齐场景，再次运行沿用原日期和办理进度。
-4. 在三个终端分别启动服务。
+迁移和普通启动均不创建体验账号或模拟活动。按用途选用以下入口，独立试用和本地体验使用不同数据库。
 
-   | 服务 | 命令 | 本机地址 |
-   | --- | --- | --- |
-   | API | `pnpm dev:api` | `127.0.0.1:3000` |
-   | 学生与负责人端 | `pnpm dev:web` | `http://localhost:5173` |
-   | 审核后台 | `pnpm dev:admin` | `http://localhost:5174` |
+### 首位技术管理员
 
-可直接用浏览器访问前端。Safari 手动登录时，启动前为两个前端设置 `HY_LOCAL_HTTPS=1`，通过 HTTPS 访问。多角色体验可运行 `pnpm demo:open` 并打开 `http://127.0.0.1:5180`。身份选择页为各账号打开独立窗口。体验账号自行改密后，直接打开对应前端，使用新密码登录。
+空账号库可通过本机控制台运行一次 `pnpm db:init-admin <登录账号> <姓名>`。用密码管理器生成 24–128 位随机临时凭证，限可见 ASCII 字符，须包含英文字母和数字。凭证只从标准输入读取。以下示例用受保护的单行文件传入，文件放在仓库外，使用后安全移除。
 
-macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，双击 [一键启动.command](一键启动.command)。更新代码后再次双击即可。脚本核对正在运行的本仓库 API 与当前源码、接口契约和数据库迁移，版本一致时复用。需要重启时会重新生成接口和 Prisma 客户端，并向开发库应用待执行的迁移。
+```sh
+pnpm db:init-admin trial.root 测试管理员 < /path/to/private-input
+```
+
+命令在同一事务内创建长期技术管理员并记录审计，重复或并发执行不会再建账号。首次登录后台须改密。已有库从后台「账号与角色」办理新增和凭证签发。
+
+### 独立试用
+
+1. 每轮单独建库，例如 `hy_trial_r01`。由库所有者执行 `COMMENT ON DATABASE hy_trial_r01 IS 'hongyan:trial';`。核对连接指向该库，按上文迁移、构建并初始化首位技术管理员，账号须与下列测试账号错开。
+2. 仅在需要模拟数据时执行 `pnpm trial:load hy_trial_r01`。命令要求库中只有初始化的管理员且尚无活动。它会创建测试学生 `9900000001`、三名有负责人资格的学生 `9900000002` 至 `9900000004`、审核员 `trial.teacher` 和兼任负责人的审核员 `trial.dual`。账号均待发放，由技术管理员逐人签发临时凭证。只用合成资料，一人一号。
+3. 执行 `pnpm trial:start hy_trial_r01`。同一进程运行编译后的 API 和两个 HTTPS 预览入口。前台 `https://127.0.0.1:4173`、后台 `https://127.0.0.1:4174` 均通过同源 `/api/v1` 转发到 `127.0.0.1:3100`，支持深链接刷新、名单实时更新和文件上传。可用 `HY_WEB_PORT`、`HY_ADMIN_PORT`、`PORT` 分别调整。使用自签证书，仅供本机演练。不同身份用独立浏览器配置文件，端口不能隔离 Cookie。
+4. 用读书角活动演练报名和回执，用开放日活动演练审核。巡查活动已入账，可从后台重试一条模拟失败的时长通知并核对学生收件箱。通知只写站内，导出文件名以“【测试】”开头。
+5. **重置会清空本轮全部业务数据，包括管理员、审计、会话、作业、附件和导出文件。** 先保留所需证据和备份，停止服务并断开其他连接，再执行 `pnpm trial:reset hy_trial_r01`。命令核对实际库名、库标记和本轮装载记录，保留迁移并复位活动编号序列。重开时重新初始化、装载并逐人签发新凭证。
+
+### 本地开发与体验
+
+在三个终端分别运行 `pnpm dev:api`（127.0.0.1:3000）、`pnpm dev:web`（localhost:5173）和 `pnpm dev:admin`（localhost:5174）。默认使用 HTTP，Safari 手动登录时为两个前端设置 `HY_LOCAL_HTTPS=1` 并使用 HTTPS。
+
+本机体验库在 `apps/api/.env` 中用 `HY_DEMO_DATABASE` 指定准确库名。首次体验时分别设置 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，两者均至少 12 个字符且互不相同，运行 `pnpm --filter @hongyan/api db:seed`。学生 `0000000001`、负责人 `0000000002` 首登使用学号后六位，审核员 `demo.teacher` 和技术管理员 `demo.admin` 使用各自的密码。已有体验账号可用 `pnpm --filter @hongyan/api db:seed --existing-accounts` 补齐场景，保留原凭证、活动日期和办理进度。
+
+多角色体验可运行 `pnpm demo:open` 并访问 `http://127.0.0.1:5180`。身份选择页为各账号打开独立窗口。体验账号自行改密后，直接打开对应前端，使用新密码登录。
+
+macOS 完成首次配置后，可在 `.local/demo.env` 写入建种时的 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，双击 [一键启动.command](一键启动.command)。脚本核对本仓库进程和启动指纹，复用就绪服务。重启 API 时重新生成接口和 Prisma 客户端，并向开发库应用待执行的迁移。
 
 ### 数据库基线
 
-新库运行 `pnpm db:migrate` 会执行 [初始化迁移](apps/api/prisma/migrations/000000000000_baseline/migration.sql) 及后续增量。示例账号和活动由 `db:seed` 单独创建。
+新库运行 `pnpm db:migrate` 会执行 [初始化迁移](apps/api/prisma/migrations/000000000000_baseline/migration.sql) 及后续增量。本机体验和独立试用分别通过 `db:seed` 和 `trial:load` 装载。
 
 异常登记随[统一登记迁移](apps/api/prisma/migrations/202612020001_unify_incidents/migration.sql)切换。迁移移除旧出勤表，其中的现场登记按本次清理约定删除。已有正式异常沿用原编号、核实结果、申诉和时长关联。前后台与 API 同版更新，旧活动页面链接自动转到「异常登记」。
 

@@ -9,11 +9,11 @@ const require = createRequire(import.meta.url);
 const manifest = require.resolve('prisma/package.json');
 const cli = resolve(dirname(manifest), require(manifest).bin.prisma);
 
-export async function prepareTestDatabase(t, seedEnvironment, { fullDemo = false } = {}) {
+export async function prepareTestDatabase(t, seedEnvironment, { fullDemo = false, trial = false } = {}) {
   const originalUrl = process.env.DATABASE_URL;
   const url = new URL(originalUrl);
   const maintenance = new Database();
-  const name = 'hy_test_' + randomUUID().replaceAll('-', '');
+  const name = (trial ? 'hy_trial_' : 'hy_test_') + randomUUID().replaceAll('-', '');
   let created = false;
   t.after(async () => {
     process.env.DATABASE_URL = originalUrl;
@@ -29,9 +29,10 @@ export async function prepareTestDatabase(t, seedEnvironment, { fullDemo = false
   url.pathname = '/' + name;
   process.env.DATABASE_URL = url.href;
   execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { stdio: 'pipe' });
-  execFileSync(process.execPath, ['scripts/seed.mjs', ...(fullDemo ? [] : ['--core-activities'])], {
-    env: { ...process.env, DEMO_ADMIN_PASSWORD: randomUUID(), ...seedEnvironment },
+  if (!trial) execFileSync(process.execPath, ['scripts/seed.mjs', ...(fullDemo ? [] : ['--core-activities'])], {
+    env: { ...process.env, HY_DEMO_DATABASE: name, DEMO_ADMIN_PASSWORD: randomUUID(), ...seedEnvironment },
   });
+  return name;
 }
 
 // 当前事务持锁。确认请求进入等待队列后再变更数据，提交时一并放行。

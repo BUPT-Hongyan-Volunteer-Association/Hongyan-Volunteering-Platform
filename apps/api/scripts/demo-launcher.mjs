@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { launchBrowser } from './browser.mjs';
-import { readAccounts } from './demo-accounts.mjs';
+import { accountArea, readAccounts } from './demo-accounts.mjs';
 
 const accounts = readAccounts(new URL('../../../.local/', import.meta.url), process.env);
 const port = Number(process.env.DEMO_LAUNCHER_PORT || 5180);
@@ -34,11 +34,6 @@ const groups = [
     icon: '<path d="M8 5H5v16h14V5h-3"/><rect x="8" y="3" width="8" height="4" rx="1"/><path d="m8 14 3 3 5-6"/>',
   },
 ];
-const seededOrganizers = new Set(['0000000002', '0000000003', '0000000004']);
-function accountArea(id, account) {
-  if (account.admin) return 'admin';
-  return account.area === 'organizer' || seededOrganizers.has(id) ? 'organizer' : 'student';
-}
 const lists = groups
   .map((group) => {
     const entries = Object.entries(accounts).filter(([id, account]) => accountArea(id, account) === group.id);
