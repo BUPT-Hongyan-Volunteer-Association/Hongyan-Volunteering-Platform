@@ -192,7 +192,13 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
     await visible(owner.getByText('共 1 人次、1 人',{exact:false}));
     await firstRow.getByRole('button',{name:/查看/}).click();
     await answerValues(owner, firstAnswers);
-    await link(student.locator('.activity-detail'),'我的报名').click();
+    await student.locator('.activity-detail a[href="/registrations"]').click();
+    await visible(student.getByRole('heading', {name:'我的参与'}));
+    await pickOption(student, '报名状态', '已录取');
+    await visible(student.getByText('共 1 个活动', {exact:true}));
+    await button(student, '查看参与').click();
+    await visible(student.getByText('已提交，待审核', {exact:true}).first());
+    await fits(student);
     const registration = student.locator('.summary-list li').filter({hasText:'讲解岗'});
     await visible(registration.getByText('已录取',{exact:true}));
     await link(registration,'办理与进度').click();
@@ -212,6 +218,7 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
     await button(owner,'批准退出').click();
     await visible(owner.getByText('退出申请已批准',{exact:true}));
     await student.goto(web + '/registrations');
+    await button(student, '查看参与').click();
     await visible(student.locator('.summary-list li').filter({hasText:'讲解岗'}).getByText('已退出',{exact:true}));
     await visible(student.locator('.summary-list li').filter({hasText:'签到岗'}).getByText('已提交，待审核',{exact:true}));
 
@@ -228,7 +235,9 @@ test('负责人编辑三类问卷，教师审核，学生分岗作答，按版�
     await visible(student.getByText('已批准',{exact:true}));
     await button(student,'恢复申请记录').click();
     await visible(student.getByText('已撤回',{exact:true}));
-    await link(student,'返回我的报名').click();
+    await link(student,'返回我的参与').click();
+    await visible(button(student, '收起'));
+    assert.equal(new URL(student.url()).searchParams.get('expanded'), activityId);
 
     // Change one option's meaning while another student has the previous form open.
     await helper.goto(web);
@@ -449,6 +458,24 @@ test('报名重报、审核复核与退出记录', async t => {
       await button(helper, '撤回退出申请').click();
       await button(helper.getByRole('dialog', {name: '撤回退出申请'}), '确认撤回').click();
       await visible(helper.locator('article').filter({hasText: '本次退出'}).getByText('已撤回', {exact: true}));
+
+      const personal = { account: { student: { id: row.student_id } }, role: { in: ['student', 'organizer'] } };
+      const grants = await db.roleGrant.findMany({ where: personal });
+      await helper.getByLabel('申请原因').fill('失权前填写');
+      await db.roleGrant.deleteMany({ where: personal });
+      try {
+        const identity = await holdResponse(helper, '**/api/v1/me');
+        const denied = helper.waitForResponse(r => r.url().endsWith('/me/exit-requests'));
+        await button(helper, '申请退出整项活动').click();
+        assert.equal((await denied).status(), 403);
+        await identity.received;
+        try {
+          await visible(button(helper, '重新读取'));
+          assert.equal(await helper.getByLabel('申请原因').count(), 0);
+          assert.equal(await helper.locator('.summary-list, .my-requests').count(), 0);
+          assert.equal(await db.exitRequest.count({ where: { registration_id: row.id, status: 'pending' } }), 0);
+        } finally { await identity.release(); }
+      } finally { await db.roleGrant.createMany({ data: grants }); }
     });
   }, ['student', 'teacher', 'helper']);
 });

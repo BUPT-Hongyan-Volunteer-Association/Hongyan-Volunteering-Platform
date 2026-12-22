@@ -41,7 +41,10 @@ export class HourAppealsController {
 
   @Get('me/appeals')
   mine(@Req() req: SessionRequest, @Query() query: QueryValues) {
-    return this.page(query, { student_id: studentId(req.actor) }, true);
+    const student_id = studentId(req.actor);
+    const { activity_id } = query;
+    if (activity_id !== undefined && !isUuid(activity_id)) invalid('activity_id', '活动编号无效');
+    return this.page(query, { student_id, activity_id }, true);
   }
 
   @Get('organizer/activities/:id/appeals')

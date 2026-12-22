@@ -27,19 +27,21 @@ const status = computed(() => {
   const value = String(route.query.appeal_status ?? 'all');
   return Object.hasOwn(statuses, value) ? value as Appeal['status'] : undefined;
 });
-const listQuery = computed(() => ({ page: route.query.page, appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status }));
+const selfActivity = computed(() => props.mode === 'self' && route.query.activity_id !== undefined
+  ? String(route.query.activity_id) : undefined);
+const listQuery = computed(() => ({ activity_id: selfActivity.value, page: route.query.page, appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status }));
 async function read(signal: AbortSignal, requestedId?: string) {
   const query = requestedId ? { appeal_id: requestedId } : { page: page.value, page_size: 15, status: status.value };
   const options = { signal, query, throwOnError: true as const };
-  if (props.mode === 'self') return (await listMyAppeals(options)).data.data;
+  if (props.mode === 'self') return (await listMyAppeals({ ...options, query: { ...query, activity_id: selfActivity.value } })).data.data;
   if (props.mode === 'admin') return (await listAppeals(options)).data.data;
   return (await listActivityHourAppeals({ ...options, path: { id: activityId.value } })).data.data;
 }
 const { data: items, error: listError, loading, refresh: loadList, clear: clearList } = usePageRead(
-  () => [props.mode, activityId.value, page.value, status.value], (signal) => read(signal), accessChanged,
+  () => [props.mode, activityId.value, selfActivity.value, page.value, status.value], (signal) => read(signal), accessChanged,
 );
 const { data: selected, error: detailError, loading: detailLoading, refresh: loadDetail, clear } = usePageRead(
-  id, async (signal) => {
+  () => [id.value, selfActivity.value], async (signal) => {
     if (!id.value) return;
     const result = await read(signal, id.value);
     if (!result.items[0]) throw new Error('反馈不存在或不可见');
@@ -199,7 +201,7 @@ async function decide(decision: AppealDecision['decision']) {
             query: { new: '1', appeal_id: selected.id, source_record: selected.target_id, source_date: selected.service_date } }">新建关联修复组</RouterLink>
         </div>
         <RouterLink class="button compact" v-for="(record, index) in mode === 'self' ? selected.result_hour_record_ids : []" :key="record" :to="{ path: '/mine/hours', query: {
-          include_history: 'true', record, appeal_id: selected.id, ...listQuery,
+          include_history: 'true', record, appeal_id: selected.id, ...listQuery, activity_id: undefined, appeal_activity_id: selfActivity,
         } }">查看本人时长记录{{ (selected.result_hour_record_ids?.length ?? 0) > 1 ? ' ' + (index + 1) : '' }}</RouterLink>
         <p v-if="result" role="status">{{ result }}</p>
         <p v-if="problem" role="alert">{{ problem }}</p>

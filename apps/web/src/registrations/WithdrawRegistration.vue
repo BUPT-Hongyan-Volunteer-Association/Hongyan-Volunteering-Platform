@@ -5,7 +5,7 @@ import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import { message, noAccess } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ registration: Registration; paused: boolean }>();
-const emit = defineEmits<{ changed: [message: string] }>();
+const emit = defineEmits<{ denied: []; changed: [message: string] }>();
 const dialog = ref<InstanceType<typeof ConfirmAction>>();
 const busy = ref(false), error = ref('');
 const command = createCommand();
@@ -30,7 +30,8 @@ async function confirm() {
     dialog.value?.close();
     emit('changed', '已撤回报名');
   } catch (cause) {
-    if (noAccess(cause) || cause instanceof ApiError && cause.status === 409) {
+    if (noAccess(cause)) return emit('denied');
+    if (cause instanceof ApiError && cause.status === 409) {
       dialog.value?.close();
       emit('changed', message(cause));
     } else error.value = message(cause);

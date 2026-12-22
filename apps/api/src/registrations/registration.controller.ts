@@ -19,6 +19,7 @@ import type {
   RosterStatusCounts,
 } from '@hongyan/contracts/types';
 import { filter, map, takeUntil, timer } from 'rxjs';
+import { participationPage, pendingRequestId, pendingRequests } from './participation.js';
 import { rosterEvents } from './roster-events.js';
 import { inventoryFromCounts, registrationInventory, questionnaireVersion, wholeItemId } from './enrollment.js';
 import { pagination, workspaceScope } from '../activities/read.js';
@@ -67,6 +68,17 @@ export class RegistrationController {
     );
   }
 
+  @Get('me/participations')
+  @Header('Cache-Control', 'private, no-store')
+  participations(@Req() req: SessionRequest, @Query() q: Record<string, string>) {
+    const student_id = studentId(req.actor);
+    if (q.status !== 'unregistered') statusFilter(q.status);
+    return this.db.$transaction(
+      async tx => envelope(await participationPage(tx, student_id, q)),
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
   @Get('me/registrations')
   @Header('Cache-Control', 'private, no-store')
   mine(@Req() req: SessionRequest, @Query() q: Record<string, string>) {
@@ -91,7 +103,7 @@ export class RegistrationController {
                 include: {
                   ...(q.id && includeResponse),
                   activity: { select: { published_revision: true, status: true } },
-                  exit_requests: { where: { status: 'pending' }, select: { id: true, kind: true } },
+                  exit_requests: pendingRequests,
                   _count: { select: { exit_requests: { where: { kind: 'restoration' } } } },
                 },
               })
@@ -119,8 +131,7 @@ export class RegistrationController {
           total,
           items: rows.map(r => {
             const approved = approvals.get(r.activity_id);
-            const pending = r.exit_requests[0];
-            const check = pending ? undefined : approved?.check;
+            const check = r.exit_requests.length ? undefined : approved?.check;
             const restorationUsed = r._count.exit_requests > 0;
             return { ...registrationView(r), activity_title: approved?.content.title, activity_status: r.activity.status,
               can_withdraw: canWithdraw(r.activity.status, r.status),
@@ -128,7 +139,7 @@ export class RegistrationController {
               can_request_exit: check?.('exit', r.status, r.item_id) ?? false,
               can_request_restoration: !restorationUsed && !!check?.('restoration', r.status, r.item_id),
               restoration_request_used: restorationUsed,
-              ...(pending && { [pending.kind === 'exit' ? 'pending_exit_request_id' : 'pending_restoration_request_id']: pending.id }),
+              ...pendingRequestId(r.exit_requests),
             };
           }),
         });

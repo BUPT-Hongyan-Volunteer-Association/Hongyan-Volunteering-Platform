@@ -159,9 +159,10 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       for (const width of [390, 1440]) {
         for (const p of [student, owner, teacher]) await p.setViewportSize({ width, height: 900 });
         await student.goto(web);
-        for (const name of ['我的报名', '通知', '我的']) {
+        for (const name of ['我的参与', '通知', '我的']) {
           await link(student, name).click();
           await visible(student.getByRole('heading', { name, exact: true }));
+          if (name === '我的参与') await visible(student.getByText('暂无参与记录'));
           await fits(student);
         }
         await link(student, '我的时长').click();
@@ -1947,7 +1948,9 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await button(student, '申请报名').click();
       await visible(button(student, '已提交，待审核'));
 
-      await link(student.locator('.activity-detail'), '我的报名').click();
+      await student.locator('.activity-detail a[href="/registrations"]').click();
+      await visible(student.getByRole('heading', { name: '我的参与' }));
+      await button(student.getByRole('article').filter({ hasText: demoActivities.open.title }), '查看参与').click();
       const record = await holdResponse(student, url => url.pathname.endsWith('/me/registrations') && url.searchParams.has('id'));
       await link(student, '办理与进度').click();
       try {
@@ -1996,12 +1999,14 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await visible(owner.getByText('已录取体验学生', { exact: true }));
 
       await student.goto(web);
-      await link(student, '我的报名').click();
-      await visible(student.locator('.summary-list li').filter({ hasText: demoActivities.open.title }));
+      await link(student, '我的参与').click();
+      const participation = student.getByRole('article').filter({ hasText: demoActivities.open.title });
+      await button(participation, '查看参与').click();
       await visible(student.getByText('已录取', { exact: true }));
       await link(student, '查看活动详情').click();
       await visible(student.getByText(instructions, { exact: true }));
-      await link(student, '返回我的报名').click();
+      await student.locator('.activity-detail a[href^="/registrations?expanded="]').click();
+      await visible(student.getByRole('heading', { name: '我的参与' }));
       await visible(student.locator('.summary-list').getByText('已录取'));
       const row = await db.registration.findFirstOrThrow({
         where: { activity_id: first.id, student: { student_no: '0000000001' } },

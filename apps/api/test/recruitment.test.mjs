@@ -581,7 +581,7 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     assert.deepEqual(myDetail.answers,updated.answers);
     assert.deepEqual(myDetail.answer_history,updated.answer_history);
     assert.deepEqual(await roster('item_id='+role.toUpperCase()), await roster('item_id='+role));
-    for (const [actor, url] of [[alice,'/activities'],[alice,path],[alice,'/me/registrations?id='+reapplyId],[owner,'/organizer'+path+'/registrations?scope=managed']]) {
+    for (const [actor, url] of [[alice,'/activities'],[alice,path],[alice,'/me/participations'],[alice,'/me/registrations?id='+reapplyId],[owner,'/organizer'+path+'/registrations?scope=managed']]) {
       const result = await actor.raw(url);
       assert.equal(result.headers.get('cache-control'), 'private, no-store');
       await result.body.cancel();
@@ -591,6 +591,23 @@ test('招募写入、最后一席竞争及通知回执使用独立库', async (t
     const acceptedRows = success(await write(owner,'/organizer'+path+'/registration-decisions',{
       decision:'accepted',items:picked.map(r=>({registration_id:r.id,expected_version:r.version})),
     })).items;
+    const participation = async query => success(await alice.request('/me/participations?' + query));
+    const grouped = await participation('q=RECRUIT-SURVEY&status=accepted&page_size=1');
+    assert.equal(grouped.total, 1);
+    assert.equal(grouped.items[0].activity_id, batch.id);
+    const mine = grouped.items[0].registrations;
+    assert.deepEqual(mine.map(r => r.status).sort(), ['accepted', 'accepted', 'submitted']);
+    assert.ok(mine.every(r => r.student_id === updated.student_id && !r.answers && !r.answer_history));
+    assert.equal(grouped.items[0].group_join_instructions, undefined);
+    assert.deepEqual((await participation('q=RECRUIT-SURVEY&status=submitted')).items, grouped.items);
+    const ids = await db.registration.findMany({ where: { student_id: updated.student_id }, distinct: ['activity_id'],
+      select: { activity_id: true }, orderBy: { activity: { activity_code: 'asc' } } });
+    assert.ok(ids.length > 1);
+    const pages = await Promise.all(ids.map((_, i) => participation('page_size=1&page=' + (i + 1))));
+    assert.ok(pages.every(p => p.total === ids.length));
+    assert.deepEqual(pages.flatMap(p => p.items.map(a => a.activity_id)), ids.map(r => r.activity_id));
+    assert.equal((await participation('page_size=1&page=' + (ids.length + 1))).items.length, 0);
+    assert.equal((await alice.request('/me/participations?status=invalid')).status, 422);
     const batchSource = success(await write(owner, '/organizer' + path + '/notices', gathering), 201);
     assert.equal(batchSource.recipient_count, 1);
     const pendingGathering = async () => success(await alice.request('/me/notices?activity_id=' + batch.id +
