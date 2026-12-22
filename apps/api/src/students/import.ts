@@ -85,7 +85,7 @@ function gradeFromStudentNo(student_no: string) {
   return /^((?:19|20)\d{2})/.exec(student_no)?.[1];
 }
 
-const text = (cell: SheetCell, field: ImportField, errors: FieldIssue[], max: number = maxLength.student.name) => {
+const text = (cell: SheetCell, field: ImportField, errors: FieldIssue[]) => {
   if (cell.type === 'formula') {
     errors.push({ field, code: 'formula_not_allowed', message: fieldLabels[field] + '不能使用公式' });
     return undefined;
@@ -102,7 +102,8 @@ const text = (cell: SheetCell, field: ImportField, errors: FieldIssue[], max: nu
     return undefined;
   }
   const value = cell.text.trim();
-  if (value.length > max) {
+  const max = maxLength.student[field];
+  if (field !== 'student_no' && field !== 'class_name' && value.length > max) {
     errors.push({ field, code: 'too_long', message: fieldLabels[field] + '超过长度限制' });
     return undefined;
   }
@@ -137,7 +138,6 @@ function parseRow(row: SheetRow, columns: Map<ImportField, number>): ParsedRow {
     const cell = column === undefined ? undefined : cells.get(column);
     // 保留列存在但单元格留空的情况，便于和省略学院列的旧模板区分。
     if (column !== undefined) raw_values[field] = cell?.text ?? '';
-    const max = field === 'class_name' ? maxLength.student.name : maxLength.student[field];
     if (field === 'student_no') {
       if (!cell) {
         errors.push({ field, code: 'required', message: '请填写学号' });
@@ -163,7 +163,7 @@ function parseRow(row: SheetRow, columns: Map<ImportField, number>): ParsedRow {
       continue;
     }
     if (!cell) continue;
-    const value = text(cell, field, errors, max);
+    const value = text(cell, field, errors);
     if (value === undefined) continue;
     if (field === 'grade') {
       const grade = /^(\d{4})(?:级)?$/.exec(value)?.[1];

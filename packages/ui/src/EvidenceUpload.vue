@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { maxFileBytes } from '@hongyan/contracts/fields';
+import { fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
 import { onScopeDispose, ref, watch } from 'vue';
 import { createCommand, uploadEvidence, type FileResource, type UploadEvidenceData } from '@hongyan/contracts';
 import ConfirmAction from './ConfirmAction.vue';
 import EvidenceFiles from './EvidenceFiles.vue';
-import { canRetryUpload, fileLimit, uploadSignature } from './files';
+import { canRetryUpload, uploadSignature } from './files';
 import { message, noAccess } from './usePageRead';
 
 const ids = defineModel<string[]>({ required: true });

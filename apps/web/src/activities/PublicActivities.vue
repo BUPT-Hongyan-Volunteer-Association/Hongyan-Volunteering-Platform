@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { searchLength } from '@hongyan/contracts/fields';
 import { occurrences, serviceDates, serviceDateText, serviceSlotText } from '@hongyan/contracts/activity';
 import { hasStudentAccess } from '../identity';
 const UiSelect = defineAsyncComponent(() => import('@hongyan/ui/UiSelect.vue'));
@@ -203,7 +204,7 @@ const inputValue = (e: Event) => (e.target as HTMLInputElement).value;
             <label class="search-field"
               ><UiIcon name="Search" /><span class="sr-only">查找活动</span>
               <input
-                type="search"
+                type="search" :maxlength="searchLength"
                 placeholder="搜索活动名称或编号"
                 v-model="search"
                 @search="!search && filter({ q: undefined })"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { searchLength } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listManagedActivities } from '@hongyan/contracts';
@@ -40,7 +41,7 @@ function changePage(page: number) {
     <RouterLink class="button" :to="{ path: '/manage/teams/historical', query: route.query }">历史活动建档</RouterLink>
   </header>
   <form class="search" @submit.prevent="search()">
-    <label>活动名称或编号<input v-model="query" type="search" /></label>
+    <label>活动名称或编号<input v-model="query" type="search" :maxlength="searchLength" /></label>
     <button>查询活动</button>
     <label class="pending"><input type="checkbox" :checked="pendingOnly" @change="search(!pendingOnly)" />仅看待接管活动</label>
   </form>

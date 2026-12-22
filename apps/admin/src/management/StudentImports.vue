@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { pageSize } from '@hongyan/contracts/fields';
-import { workbookTemplate, canRetryUpload, uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
+import studentTemplate from '@hongyan/contracts/studentTemplate';
+import { canRetryUpload, uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
 import { useJobPoll } from '@hongyan/ui/useJobPoll';
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { message, noAccess, pageNumber } from '@hongyan/ui/usePageRead';
@@ -314,7 +315,7 @@ watch(
         neutral: batch.status === 'validating',
       }">{{ statusText }}</span>
     </div>
-    <a class="button" v-bind="workbookTemplate('students')">下载空白模板</a>
+    <a class="button" v-bind="studentTemplate">下载空白模板</a>
   </div>
   <input
     ref="picker"

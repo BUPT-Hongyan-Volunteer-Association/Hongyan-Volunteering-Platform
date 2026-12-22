@@ -1,4 +1,4 @@
-import { maxFileBytes } from '@hongyan/contracts/fields';
+import { fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
@@ -58,7 +58,7 @@ class HttpErrorFilter implements ExceptionFilter {
     const request_id = randomUUID();
     if (status === 413) {
       // 契约将上传超限归为字段错误。
-      const message = '文件不得超过 ' + maxFileBytes / 1024 / 1024 + ' MB（' + maxFileBytes.toLocaleString('en-US') + ' 字节）';
+      const message = '文件不得超过 ' + fileLimit + '（' + maxFileBytes.toLocaleString('en-US') + ' 字节）';
       response.status(422).set('Cache-Control', 'no-store').json({
         code: 'validation_error', message, details: [{ field: 'file', code: 'validation_error', message }], request_id,
       });

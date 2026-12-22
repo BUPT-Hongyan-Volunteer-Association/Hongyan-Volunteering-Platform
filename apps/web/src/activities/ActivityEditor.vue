@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { maxFileBytes } from '@hongyan/contracts/fields';
+import { fileLimit, maxFileBytes, maxLength, maximum } from '@hongyan/contracts/fields';
 import FormLeaveGuard from '../FormLeaveGuard.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
@@ -49,7 +49,7 @@ async function changeContactRows(remove?: number) {
   const index = Math.min(remove ?? contactRows.value.length - 1, contactRows.value.length - 1);
   document.getElementById('activity-contact-' + index)?.focus();
 }
-const quotaField = (key: string) => key === 'capacity' || key === 'waitlist_capacity';
+const inputLength: Partial<Record<string, number>> = maxLength.activity_input;
 const reason = ref(''),
   message = ref(''),
   confirmation = ref<{ id: string; text: string }>(),
@@ -111,11 +111,6 @@ const options = [
   { value: '', label: '请选择校区' },
   ...campuses.map((value) => ({ value, label: value })),
 ];
-function requirement(key: string) {
-  if (['group_join_instructions', 'group_qr_id'].includes(key)) return '至少一项';
-  if (['precautions', 'related_notes', 'safety_notes'].includes(key)) return '选填';
-  return '';
-}
 function selectImage(event: Event) {
   const input = event.target as HTMLInputElement,
     file = input.files?.[0];
@@ -124,7 +119,7 @@ function selectImage(event: Event) {
   image.value?.abort();
   delete fieldErrors.value.group_qr_id;
   if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > maxFileBytes) {
-    fieldErrors.value.group_qr_id = '请选择不超过 5 MB 的 PNG 或 JPEG 图片';
+    fieldErrors.value.group_qr_id = '请选择不超过 ' + fileLimit + ' 的 PNG 或 JPEG 图片';
     return;
   }
   const reader = new FileReader();
@@ -387,15 +382,15 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
       <fieldset class="form-section" v-for="group in fieldGroups" :key="group.title" :disabled="formDisabled">
         <legend>
           <UiIcon :name="group.icon" />{{ group.title }}
-          <small v-if="group.icon === 'Calendar'">北京时间</small>
+          <small v-if="group.schedule">北京时间</small>
         </legend>
-        <RecruitmentEditor v-if="group.icon === 'User'" v-model="recruitment" :disabled="formDisabled">
+        <RecruitmentEditor v-if="group.quotas" v-model="recruitment" :disabled="formDisabled">
           <template #whole>
             <div class="field-grid quota-fields">
-              <div v-for="[key,title] in group.fields.filter(([k]) => quotaField(k))" :key="key" class="field" :class="{invalid:fieldErrors[key]}">
+              <div v-for="[key,title] in group.quotas" :key="key" class="field" :class="{invalid:fieldErrors[key]}">
                 <label :for="'activity-' + key">{{ title }}</label>
                 <input :id="'activity-' + key" v-model="form[key]" type="number" :min="key === 'capacity' ? 1 : 0"
-                  step="1" :aria-invalid="!!fieldErrors[key]">
+                  step="1" :max="maximum.registration_item[key]" :aria-invalid="!!fieldErrors[key]">
                 <small v-if="fieldErrors[key]" role="alert">{{ fieldErrors[key] }}</small>
               </div>
             </div>
@@ -403,14 +398,14 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
         </RecruitmentEditor>
         <div class="field-grid">
           <div
-            v-for="[key, title, type] in group.fields.filter(([k]) => !quotaField(k))"
+            v-for="[key, title, type, hint] in group.fields"
             :key="key"
             class="field"
             :class="{ wide: type === 'textarea' || type === 'contacts', invalid: fieldErrors[key] }"
           >
             <label :for="type === 'contacts' ? 'activity-contact-0' : 'activity-' + key"
               ><span>{{ title }}</span
-              ><small v-if="requirement(key)" class="requirement">{{ requirement(key) }}</small></label
+              ><small v-if="hint" class="requirement">{{ hint }}</small></label
             >
             <UiSelect
               v-if="type === 'campus'"
@@ -478,7 +473,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
                   @change="selectImage"
                 />
               </label>
-              <small class="hint">PNG 或 JPEG，最多 5 MB。可与入群文字同时提供</small>
+              <small class="hint">PNG 或 JPEG，最多 {{ fileLimit }}。可与入群文字同时提供</small>
               <button
                 v-if="form[key] && !readonly"
                 type="button"
@@ -492,6 +487,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
               v-else-if="type === 'textarea'"
               :id="'activity-' + key"
               v-model="form[key]"
+              :maxlength="inputLength[key]"
               rows="2"
               :aria-label="title"
               :aria-invalid="!!fieldErrors[key]"
@@ -501,6 +497,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
               v-else
               :id="'activity-' + key"
               v-model="form[key]"
+              :maxlength="inputLength[key]"
               :type="type || 'text'"
               :placeholder="
                 key === 'group_join_instructions' ? '填写群号或入群说明，也可上传二维码' : undefined
@@ -514,7 +511,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
             }}</small>
           </div>
         </div>
-        <WeeklyExceptions v-if="group.icon === 'Calendar' && weekly" :schedule="weekly" :disabled="formDisabled" @change="editExceptions" />
+        <WeeklyExceptions v-if="group.schedule && weekly" :schedule="weekly" :disabled="formDisabled" @change="editExceptions" />
       </fieldset>
     </form>
     <div class="editor-actions">
@@ -539,7 +536,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
       </div>
     </div>
     <div v-if="pending && detail?.current_review" class="withdraw">
-      <label>撤回原因 <input v-model="reason" /></label>
+      <label>撤回原因 <input v-model="reason" :maxlength="maxLength.reason_action.reason" /></label>
       <button :disabled="withdrawDisabled" @click="withdrawDialog?.showModal()">撤回送审</button>
       <ConfirmAction ref="withdrawDialog" :key="detail.current_review.id + '/' + detail.current_review.version"
         title="撤回送审" confirm-label="确认撤回" busy-label="正在撤回…"

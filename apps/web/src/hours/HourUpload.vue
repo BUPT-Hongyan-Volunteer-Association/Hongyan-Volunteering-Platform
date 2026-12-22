@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { maxLength, pageSize } from '@hongyan/contracts/fields';
-import { workbookTemplate, uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
+import { hourSheet, maxLength, pageSize } from '@hongyan/contracts/fields';
+import hourTemplate from '@hongyan/contracts/hourTemplate';
+import { uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
 import { message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 import { computed, onScopeDispose, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
@@ -71,7 +72,7 @@ async function upload() {
 <template>
   <form class="hour-form" @submit.prevent="upload">
     <h3>{{ previous ? '修正后重新上传' : '上传时长表' }}</h3>
-    <p>使用“时长录入”工作表，{{ workbookHint }}<a class="button compact" v-bind="workbookTemplate('hours')">下载空白模板</a></p>
+    <p>使用“{{ hourSheet }}”工作表 · {{ workbookHint }}<a class="button compact" v-bind="hourTemplate">下载空白模板</a></p>
     <fieldset :disabled="unavailable">
       <label>工作簿<input type="file" accept=".xlsx" @change="select" required /></label>
       <div class="hour-controls">

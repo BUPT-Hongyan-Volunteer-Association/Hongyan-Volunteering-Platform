@@ -37,7 +37,9 @@ const { data: batch, error: detailError, loading: detailLoading, refresh: loadBa
   id.value ? (await getHourBatch({ path: { id: id.value }, signal, throwOnError: true })).data.data : undefined,
   error => denied(error),
 );
-const rowFilter = ref({ batch: id.value, page: 1, size: 20, only: false }), activeNumber = ref<number>();
+const pageOptions = [...new Set([5, pageSize.default, 50])].filter(size => size <= pageSize.maximum)
+  .sort((a, b) => a - b).map(value => ({ value, label: value + ' 条' }));
+const rowFilter = ref({ batch: id.value, page: 1, size: Number(pageSize.default), only: false }), activeNumber = ref<number>();
 watch(id, batch => { rowFilter.value = { ...rowFilter.value, batch, page: 1, only: false }; }, { flush: 'sync' });
 function setRowFilter(only: boolean, size: number) {
   if (rowFilter.value.only !== only || rowFilter.value.size !== size)
@@ -210,7 +212,7 @@ async function decide(decision: 'approved' | 'rejected') {
             <StatusFilter label="原表行范围" :model-value="rowFilter.only ? 'pending' : 'all'"
               :options="{ all: '全部', pending: '待核实行' }" @update:model-value="setRowFilter($event === 'pending', rowFilter.size)" />
             <label class="size">每页
-              <UiSelect label="每页" :model-value="rowFilter.size" :options="[5, 20, 50].map(value => ({ value, label: value + ' 条' }))"
+              <UiSelect label="每页" :model-value="rowFilter.size" :options="pageOptions"
                 @update:model-value="setRowFilter(rowFilter.only, $event)" />
             </label>
           </div>

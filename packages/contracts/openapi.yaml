@@ -11788,7 +11788,7 @@ components:
       - accepted_count
       - capacity
     activity_publication_content:
-      description: 送审和批准要求完整内容。入群文字或二维码至少一项，联系方式至少一项。日期活动的起止日须齐全，校区限沙河校区、西土城校区或沙河及西土城校区，报名时刻按整分钟填写，预计导入日使用 hours_import_date。报名开放早于活动总开始，报名截止早于活动总结束。
+      description: 送审和批准要求完整内容。入群文字或二维码至少一项，联系方式至少一项。日期活动的起止日须齐全，校区按 x-campuses 的名称及别名校验，报名时刻按整分钟填写，预计导入日使用 hours_import_date。报名开放早于活动总开始，报名截止早于活动总结束。
       allOf:
       - $ref: '#/components/schemas/activity_input'
       - required: [title, description, beneficiaries, campus, location, meeting_point, transport_notes, registration_opens_at, registration_closes_at, capacity, hours_rule_text, schedule]
@@ -11870,6 +11870,14 @@ components:
       description: 服务端会话。HttpOnly、Secure、SameSite。每次请求重新校验角色与活动范围。
 x-rules-enforcement: 'off'
 x-auth-initial-policy: student_number_suffix_6
+x-campuses:
+  沙河校区:
+    aliases: [沙河]
+  西土城校区:
+    aliases: [海淀, 海淀校区, 西土城]
+  沙河及西土城校区:
+    aliases: [两个校区]
+    includes: [沙河校区, 西土城校区]
 x-confirmed-capacity:
   scope: 本学院志协
   planning_basis: 首期预计录入 4,000–5,000 人，平台承载按第 17 章在实际部署条件下验证。

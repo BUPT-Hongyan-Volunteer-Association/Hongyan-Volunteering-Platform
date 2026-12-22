@@ -58,12 +58,21 @@ const fields = {
   hourIndex: Object.fromEntries(hours.field_mapping.map((key, i) => [key, i])),
   studentSheet: students.worksheet,
   studentLabels: Object.fromEntries(students.field_mapping.map((key, i) => [key, students.columns[i]])),
-  templateFiles: { students: students.filename, hours: hours.filename },
+  campusDirectory: spec['x-campuses'],
 };
 const constants = Object.entries(fields).map(([key, value]) =>
   `export const ${key} = ${JSON.stringify(value)} as const;\n`);
 constants.push(
+  "export const fileLimit = maxFileBytes / 1024 / 1024 + ' MB';\n",
   `export const studentNumber = new RegExp(${JSON.stringify(schemas.student.properties.student_no.pattern)});\n`,
   `export const classNumber = new RegExp(${JSON.stringify(schemas.student_patch.properties.class_name.pattern)});\n`,
 );
 await writeFile(output + '/fields.gen.ts', constants.join(''));
+
+// 模板使用静态资源导入，两个前端只打包自己使用的工作簿。
+for (const [kind, { filename }] of Object.entries({ hour: hours, student: students })) {
+  await writeFile(output + '/' + kind + 'Template.gen.ts',
+    `import href from ${JSON.stringify('../../templates/' + filename + '?url')};
+export default { href, download: ${JSON.stringify(filename)} };
+`);
+}

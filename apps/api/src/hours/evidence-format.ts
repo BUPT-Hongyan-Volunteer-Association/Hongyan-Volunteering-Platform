@@ -1,4 +1,4 @@
-import { maxFileBytes } from '@hongyan/contracts/fields';
+import { fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
 import { extname } from 'node:path';
 import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
@@ -41,7 +41,7 @@ async function checkPdf(buffer: Buffer) {
 
 export async function evidenceContentType(name: string, buffer: Buffer, declared: string) {
   const type = types.get(extname(name).toLowerCase());
-  if (!type || buffer.length === 0 || buffer.length > maxFileBytes) invalid('file', '请选择不超过 5 MiB 的 PDF、PNG、JPG 或 XLSX 文件');
+  if (!type || buffer.length === 0 || buffer.length > maxFileBytes) invalid('file', '请选择不超过 ' + fileLimit + ' 的 PDF、PNG、JPG 或 XLSX 文件');
   if (declared && declared !== 'application/octet-stream' && declared !== type) invalid('file', '文件类型与扩展名不符');
   try {
     if (type === 'application/pdf') await checkPdf(buffer);

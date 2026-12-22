@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { pageSize } from '@hongyan/contracts/fields';
+import { pageSize, searchLength } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { onListReturn } from '@hongyan/ui/onPageReturn';
 import { useRoute, useRouter } from 'vue-router';
@@ -107,7 +107,7 @@ onPageOverflow(data);
     </div>
   </div>
   <form class="filter-bar" @submit.prevent="apply">
-    <label>学号或姓名<input v-model="search" type="search" placeholder="输入学号或姓名" /></label>
+    <label>学号或姓名<input v-model="search" type="search" :maxlength="searchLength" placeholder="输入学号或姓名" /></label>
     <label class="filter-select">年级
       <UiSelect :model-value="selectedGrade" label="年级" :options="gradeChoices" @update:model-value="setFilter('grade', $event)" />
     </label>

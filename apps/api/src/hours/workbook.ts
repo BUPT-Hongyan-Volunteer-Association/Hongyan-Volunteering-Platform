@@ -1,4 +1,4 @@
-import { hourColumns as headers, hourIndex, hourSheet, legacyColumns, maxFileBytes, maxImportRows } from '@hongyan/contracts/fields';
+import { fileLimit, hourColumns as headers, hourIndex, hourSheet, legacyColumns, maxFileBytes, maxImportRows } from '@hongyan/contracts/fields';
 import type { FieldError } from '@hongyan/contracts/types';
 import { BusinessError, invalid } from '../http.js';
 import { exportWorkbook } from '../workbook.js';
@@ -32,7 +32,7 @@ function rejectIssues(issues: ReturnType<typeof workbookIssue>[]): never {
 
 export async function parseHourWorkbook(filename: string, bytes: Buffer) {
   if (!/\.xlsx$/i.test(filename)) invalid('file', '只接受 .xlsx 工作簿');
-  if (bytes.length > maxFileBytes) invalid('file', '工作簿不能超过 5 MB');
+  if (bytes.length > maxFileBytes) invalid('file', '工作簿不能超过 ' + fileLimit);
   const parts = await readSheetParts(bytes, hourSheet, { rejectTotals: true });
   const rows: HourInputRow[] = [];
   const issues: ReturnType<typeof workbookIssue>[] = [];

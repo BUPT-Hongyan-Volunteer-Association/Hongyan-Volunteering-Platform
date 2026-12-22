@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { searchLength } from '@hongyan/contracts/fields';
 import { computed, ref } from 'vue';
 import { listMyAppealActivities, listManagedActivities } from '@hongyan/contracts';
 import Pager from './Pager.vue';
@@ -38,7 +39,7 @@ function search() {
 <template>
   <div class="activity-choice">
     <div class="choice-search">
-      <input type="search" :aria-label="'搜索' + label" v-model="query" placeholder="输入活动名称或编号" :disabled="disabled"
+      <input type="search" :maxlength="searchLength" :aria-label="'搜索' + label" v-model="query" placeholder="输入活动名称或编号" :disabled="disabled"
         @keydown.enter.prevent="search" />
       <button type="button" :disabled="disabled" @click="search">搜索{{ label }}</button>
       <label v-if="scope === 'appeal'">活动状态

@@ -1,4 +1,4 @@
-import { maxLength } from '@hongyan/contracts/fields';
+import { fileLimit, maxLength } from '@hongyan/contracts/fields';
 import { reconcileHours } from './reconciliation.js';
 import { approvedOrigin } from './read-ledger.js';
 import { Body, CanActivate, Controller, ExecutionContext, Get, HttpCode, Injectable, Param, ParseUUIDPipe,
@@ -63,7 +63,7 @@ export class HourBatchesController {
   @UseInterceptors(fileUpload({ fields: 64, fieldSize: 8192 }))
   async upload(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest,
     @UploadedFile() file: Upload | undefined, @Body() body: Record<string,unknown>) {
-    if (!file || !/\.xlsx$/i.test(file.originalname)) return invalid('file','只接受不超过 5 MB 的 .xlsx 工作簿');
+    if (!file || !/\.xlsx$/i.test(file.originalname)) return invalid('file','只接受不超过 ' + fileLimit + ' 的 .xlsx 工作簿');
     const source_file_name = uploadedFileName(file.originalname);
     const source_hash = digest(file.buffer);
     const input = options(body);

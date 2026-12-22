@@ -1,3 +1,4 @@
+import { campusDirectory } from '@hongyan/contracts/fields';
 import type { Activity, ActivityInput, ItemInventory, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision } from './generated/types.gen.js';
 
 export function isUnpublishedDraft(activity: Pick<Activity, 'status' | 'published_revision'>) {
@@ -81,24 +82,20 @@ export function selectionRestriction(config: SelectionRules, items: readonly Reg
   return createSelectionCheck(config, items)();
 }
 
-export const campuses = ['沙河校区', '西土城校区', '沙河及西土城校区'];
-const campusAliases = new Map([
-  ['沙河', campuses[0]!], ['海淀', campuses[1]!], ['海淀校区', campuses[1]!],
-  ['西土城', campuses[1]!], ['两个校区', campuses[2]!],
-]);
-export function campusName(value?: string) {
-  return campusAliases.get(value ?? '') ?? value ?? '';
+type Campus = { aliases?: readonly string[]; includes?: readonly string[] };
+const campusRules: Record<string, Campus> = campusDirectory;
+export const campuses = Object.keys(campusRules);
+const campusAliases = new Map(Object.entries(campusRules).flatMap(([name, rule]) =>
+  (rule.aliases ?? []).map(alias => [alias, name] as const)));
+export function campusName(value = '') {
+  return campusAliases.get(value) ?? value;
 }
 export function campusValues(filter: string) {
   return [...new Set([filter, ...campuses, ...campusAliases.keys()])].filter(value => matchesCampus(value, filter));
 }
 export function matchesCampus(value: string | undefined, filter: string) {
-  const name = campusName(value),
-    selected = campusName(filter);
-  return (
-    name === selected ||
-    (name === campuses[2] && (selected === campuses[0] || selected === campuses[1]))
-  );
+  const name = campusName(value), selected = campusName(filter);
+  return name === selected || campusRules[name]?.includes?.includes(selected) === true;
 }
 
 export function parseCalendarDate(value: unknown): Date | null {
