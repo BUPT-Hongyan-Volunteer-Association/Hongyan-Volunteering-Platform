@@ -10,182 +10,88 @@ const escape = (value) =>
 
 export const importHeaders = ['学号', '姓名', '年级', '班级', '学院'];
 
-/**
- * @param {object} options
- * @param {Array<{name?: string, rows: Array<{number: number, cells: Record<string, any>}>, dimension?: string, tableRef?: string, tableName?: string}>} options.sheets
- * @param {boolean} [options.prefix] 是否使用 x: 命名空间前缀（模板使用）
- * @param {boolean} [options.sharedStrings] 文本是否写入共享文本表
- * @param {boolean} [options.compress] 是否 deflate 压缩
- */
+const xml = '<?xml version="1.0" encoding="utf-8"?>';
+const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const relationships = items => xml + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+  items.join('') + '</Relationships>';
+const relation = (id, type, target) =>
+  `<Relationship Id="${id}" Type="${office}/${type}" Target="${target}"/>`;
+
 export function buildWorkbook({ sheets, prefix = true, sharedStrings = false, compress = true }) {
   const p = prefix ? 'x:' : '';
-  const ns = (defaultNamespace) =>
-    prefix ? ' xmlns:x="' + defaultNamespace + '"' : ' xmlns="' + defaultNamespace + '"';
-  const shared = [];
-  const sharedIndex = new Map();
-  const addShared = (value) => {
-    if (!sharedIndex.has(value)) {
-      sharedIndex.set(value, shared.length);
-      shared.push(value);
-    }
-    return sharedIndex.get(value);
-  };
-  const cell = (ref, spec) => {
-    if (spec === undefined || spec === null) return '';
-    const open = '<' + p + 'c r="' + ref + '"';
+  const ns = prefix ? `xmlns:x="${main}"` : `xmlns="${main}"`;
+  const shared = new Map();
+  const value = text => `<${p}v>${escape(text)}</${p}v>`;
+
+  function cell(ref, spec) {
+    if (spec == null) return '';
+    const open = `<${p}c r="${ref}"`;
+    const close = `</${p}c>`;
+    const typed = (type, text) => `${open} t="${type}">${value(text)}${close}`;
     if (typeof spec === 'string') {
-      if (sharedStrings) return open + ' t="s"><' + p + 'v>' + addShared(spec) + '</' + p + 'v></' + p + 'c>';
-      return open + ' t="str"><' + p + 'v>' + escape(spec) + '</' + p + 'v></' + p + 'c>';
+      if (!sharedStrings) return typed('str', spec);
+      if (!shared.has(spec)) shared.set(spec, shared.size);
+      return typed('s', shared.get(spec));
     }
     if (spec.blank) return open + '/>';
-    if (spec.n !== undefined) return open + '><' + p + 'v>' + escape(spec.n) + '</' + p + 'v></' + p + 'c>';
-    if (spec.f !== undefined)
-      return (
-        open +
-        '><' +
-        p +
-        'f>' +
-        escape(spec.f) +
-        '</' +
-        p +
-        'f>' +
-        (spec.v !== undefined ? '<' + p + 'v>' + escape(spec.v) + '</' + p + 'v>' : '') +
-        '</' +
-        p +
-        'c>'
-      );
+    if (spec.n !== undefined) return open + '>' + value(spec.n) + close;
+    if (spec.f !== undefined) {
+      const formula = `<${p}f>${escape(spec.f)}</${p}f>`;
+      return open + '>' + formula + (spec.v === undefined ? '' : value(spec.v)) + close;
+    }
     if (spec.inline !== undefined)
-      return (
-        open + ' t="inlineStr"><' + p + 'is><' + p + 't>' + escape(spec.inline) + '</' + p + 't></' + p + 'is></' + p + 'c>'
-      );
-    if (spec.bool !== undefined)
-      return open + ' t="b"><' + p + 'v>' + (spec.bool ? 1 : 0) + '</' + p + 'v></' + p + 'c>';
-    if (spec.error !== undefined)
-      return open + ' t="e"><' + p + 'v>' + escape(spec.error) + '</' + p + 'v></' + p + 'c>';
+      return `${open} t="inlineStr"><${p}is><${p}t>${escape(spec.inline)}</${p}t></${p}is>${close}`;
+    if (spec.bool !== undefined) return typed('b', spec.bool ? 1 : 0);
+    if (spec.error !== undefined) return typed('e', spec.error);
     throw new Error('不支持的测试单元格：' + JSON.stringify(spec));
-  };
-  const sheetXml = (sheet) => {
+  }
+
+  function sheetXml(sheet) {
     if (sheet.xml !== undefined) return sheet.xml;
-    const rows = sheet.rows
-      .map(
-        (row) =>
-          '<' +
-          p +
-          'row r="' +
-          row.number +
-          '">' +
-          Object.entries(row.cells)
-            .sort(([left], [right]) => left.localeCompare(right))
-            .map(([column, spec]) => cell(column + row.number, spec))
-            .join('') +
-          '</' +
-          p +
-          'row>',
-      )
-      .join('');
-    return (
-      '<?xml version="1.0" encoding="utf-8"?><' +
-      p +
-      'worksheet' +
-      ns('http://schemas.openxmlformats.org/spreadsheetml/2006/main') +
-      (prefix ? ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' : '') +
-      '>' +
-      (sheet.dimension ? '<' + p + 'dimension ref="' + sheet.dimension + '"/>' : '') +
-      '<' + p + 'sheetData>' + rows + '</' + p + 'sheetData>' +
-      (sheet.tableRef
-        ? '<' + p + 'tableParts count="1"><' + p + 'tablePart r:id="rId1"/></' + p + 'tableParts>'
-        : '') +
-      '</' + p + 'worksheet>'
-    );
-  };
-  const tableXml = (ref, name) =>
-    '<?xml version="1.0" encoding="utf-8"?><' +
-    p +
-    'table' + ns('http://schemas.openxmlformats.org/spreadsheetml/2006/main') + ' id="1" name="' +
-    name +
-    '" displayName="' + name + '" ref="' + ref + '" headerRowCount="1" totalsRowCount="0">' +
-    '<' + p + 'tableColumns count="5">' +
-    importHeaders.map((header, index) => '<' + p + 'tableColumn id="' + (index + 1) + '" name="' + header + '"/>').join('') +
-    '</' + p + 'tableColumns></' + p + 'table>';
-  const files = [
-    {
-      name: '[Content_Types].xml',
-      data:
-        '<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>',
-    },
-    {
-      name: '_rels/.rels',
-      data:
-        '<?xml version="1.0" encoding="utf-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-    },
-    {
-      name: 'xl/workbook.xml',
-      data:
-        '<?xml version="1.0" encoding="utf-8"?><' +
-        p +
-        'workbook' +
-        ns('http://schemas.openxmlformats.org/spreadsheetml/2006/main') +
-        ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><' +
-        p +
-        'sheets>' +
-        sheets
-          .map(
-            (sheet, index) =>
-              '<' + p + 'sheet name="' + escape(sheet.name ?? '学生建档') + '" sheetId="' + (index + 1) + '" r:id="rId' + (index + 1) + '"/>',
-          )
-          .join('') +
-        '</' + p + 'sheets></' + p + 'workbook>',
-    },
-    {
-      name: 'xl/_rels/workbook.xml.rels',
-      data:
-        '<?xml version="1.0" encoding="utf-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        sheets
-          .map(
-            (_sheet, index) =>
-              '<Relationship Id="rId' + (index + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (index + 1) + '.xml"/>',
-          )
-          .join('') +
-        (sharedStrings ? '<Relationship Id="shared" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>' : '') +
-        '</Relationships>',
-    },
-    ...sheets.map((sheet, index) => ({
-      name: 'xl/worksheets/sheet' + (index + 1) + '.xml',
-      data: sheetXml(sheet),
-    })),
-    ...sheets.flatMap((sheet, index) =>
-      sheet.tableRef
-        ? [
-            {
-              name: 'xl/worksheets/_rels/sheet' + (index + 1) + '.xml.rels',
-              data:
-                '<?xml version="1.0" encoding="utf-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table' + (index + 1) + '.xml"/></Relationships>',
-            },
-            {
-              name: 'xl/tables/table' + (index + 1) + '.xml',
-              data: tableXml(sheet.tableRef, sheet.tableName ?? 'StudentRosterInput'),
-            },
-          ]
-        : [],
-    ),
-  ];
-  if (sharedStrings)
-    files.push({
-      name: 'xl/sharedStrings.xml',
-      data:
-        '<?xml version="1.0" encoding="utf-8"?><' +
-        p +
-        'sst' + ns('http://schemas.openxmlformats.org/spreadsheetml/2006/main') + ' count="' +
-        shared.length +
-        '" uniqueCount="' +
-        shared.length +
-        '">' +
-        shared.map((value) => '<' + p + 'si><' + p + 't>' + escape(value) + '</' + p + 't></' + p + 'si>').join('') +
-        '</' + p + 'sst>',
+    const rows = sheet.rows.map(({ number, cells }) => {
+      const content = Object.entries(cells).sort(([a], [b]) => a.localeCompare(b))
+        .map(([column, spec]) => cell(column + number, spec)).join('');
+      return `<${p}row r="${number}">${content}</${p}row>`;
     });
-  const entries = Object.fromEntries(files.map(({ name, data }) => [
-    name, typeof data === 'string' ? strToU8(data) : data,
-  ]));
+    const dimension = sheet.dimension ? `<${p}dimension ref="${sheet.dimension}"/>` : '';
+    const table = sheet.tableRef ? `<${p}tableParts count="1"><${p}tablePart r:id="rId1"/></${p}tableParts>` : '';
+    const rel = prefix ? ` xmlns:r="${office}"` : '';
+    return xml + `<${p}worksheet ${ns}${rel}>${dimension}<${p}sheetData>${rows.join('')}</${p}sheetData>${table}</${p}worksheet>`;
+  }
+
+  function tableXml({ tableRef, tableName = 'StudentRosterInput' }) {
+    const columns = importHeaders.map((header, i) => `<${p}tableColumn id="${i + 1}" name="${header}"/>`);
+    return xml + `<${p}table ${ns} id="1" name="${tableName}" displayName="${tableName}" ref="${tableRef}" headerRowCount="1" totalsRowCount="0">` +
+      `<${p}tableColumns count="${columns.length}">${columns.join('')}</${p}tableColumns></${p}table>`;
+  }
+
+  const entries = {};
+  const put = (path, content) => { entries[path] = strToU8(content); };
+  put('[Content_Types].xml', xml + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+    '<Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>');
+  put('_rels/.rels', relationships([relation('rId1', 'officeDocument', 'xl/workbook.xml')]));
+  const names = sheets.map(({ name = '学生建档' }, i) =>
+    `<${p}sheet name="${escape(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`);
+  put('xl/workbook.xml', xml + `<${p}workbook ${ns} xmlns:r="${office}"><${p}sheets>${names.join('')}</${p}sheets></${p}workbook>`);
+  const links = sheets.map((_, i) => relation('rId' + (i + 1), 'worksheet', `worksheets/sheet${i + 1}.xml`));
+  if (sharedStrings) links.push(relation('shared', 'sharedStrings', 'sharedStrings.xml'));
+  put('xl/_rels/workbook.xml.rels', relationships(links));
+
+  for (const [i, sheet] of sheets.entries()) {
+    const number = i + 1;
+    put(`xl/worksheets/sheet${number}.xml`, sheetXml(sheet));
+    if (sheet.tableRef) {
+      const table = `tables/table${number}.xml`;
+      put(`xl/worksheets/_rels/sheet${number}.xml.rels`, relationships([relation('rId1', 'table', '../' + table)]));
+      put('xl/' + table, tableXml(sheet));
+    }
+  }
+  if (sharedStrings) {
+    const strings = Array.from(shared.keys(), text => `<${p}si><${p}t>${escape(text)}</${p}t></${p}si>`);
+    put('xl/sharedStrings.xml', xml + `<${p}sst ${ns} count="${shared.size}" uniqueCount="${shared.size}">${strings.join('')}</${p}sst>`);
+  }
   return Buffer.from(zipSync(entries, { level: compress ? 6 : 0 }));
 }
 

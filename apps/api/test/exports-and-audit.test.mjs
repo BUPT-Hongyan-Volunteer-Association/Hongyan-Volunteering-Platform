@@ -8,39 +8,42 @@ import { createApp } from '../dist/app.js';
 import { audit } from '../dist/audit.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { readXlsxSheet } from '../dist/ooxml.js';
-import { withFlowAccounts } from './flow-accounts-fixture.mjs';
+import { result, waitForBatch, withFlowAccounts, xlsxType } from './api-client.mjs';
 import { seedStudents } from './prepare-test-database.mjs';
+import { approveHours, batchPath, hourImports, submitHours } from './hour-http-fixture.mjs';
 import { ledgerActivity, ledgerDay, ledgerWorkbook, seedApprovedHours } from './hour-ledger-fixture.mjs';
 
-function result(response, expected) {
-  assert.equal(response.status, expected, JSON.stringify(response));
-  return response.data;
-}
-async function sheetCells(buffer, name) {
-  return (await readXlsxSheet(buffer, name)).rows.map((row) => row.cells);
-}
-async function sheetRows(buffer, name) {
-  const sheet = await readXlsxSheet(buffer, name);
-  return sheet.rows.map((row) => {
-    const values = [];
-    for (const cell of row.cells) values[cell.column] = cell.text;
-    return values.map((value) => value ?? '');
-  });
-}
-async function createExport(client, body) {
-  return result(await client.write('POST', '/exports', body, randomUUID()), 202);
-}
 async function waitExport(client, id) {
-  const response = await pollUntil(() => client.request('/exports/' + id),
-    item => item.status !== 200 || ['ready', 'failed', 'expired'].includes(item.data.status), '导出');
-  return response.status === 200 ? response.data : response;
+  const job = await pollUntil(() => client.read('/exports/' + id),
+    item => ['ready', 'failed', 'expired'].includes(item.status), '导出');
+  assert.equal(job.status, 'ready', job.error_message);
+  assert.equal(job.id, id);
+  return job;
 }
+
+async function createExport(client, body) {
+  const job = result(await client.write('POST', '/exports', body), 202);
+  return waitExport(client, job.id);
+}
+
 async function download(client, id) {
   const response = await client.raw('/exports/' + id + '/download');
-  return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) };
+  assert.equal(response.status, 200);
+  return { headers: response.headers, body: Buffer.from(await response.arrayBuffer()) };
 }
-async function rowsWithoutHeader(buffer, name) {
-  return (await sheetRows(buffer, name)).slice(1);
+
+// 同一份导出只解包一次，表格内容、单元格类型和下载响应一起核对。
+async function exportSheet(client, input, name) {
+  const job = await createExport(client, input);
+  const file = await download(client, job.id);
+  const sheet = await readXlsxSheet(file.body, name);
+  const cells = sheet.rows.map(row => row.cells);
+  const rows = cells.map(row => {
+    const values = [];
+    for (const cell of row) values[cell.column] = cell.text;
+    return values.map(value => value ?? '');
+  });
+  return { job, headers: file.headers, cells, rows };
 }
 
 test('业务导出、受控下载与审计查询', { timeout: 120000 }, async t => {
@@ -69,7 +72,7 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
       await db.exportJob.update({
         where: { id: running.id }, data: { updated_at: new Date(Date.now() - 31 * 60_000) },
       });
-      assert.equal((await waitExport(teacher, running.id)).status, 'ready');
+      await waitExport(teacher, running.id);
     } finally {
       await second.close();
       await db.exportJob.delete({ where: { id: running.id } });
@@ -88,8 +91,8 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
   })) });
   const acceptedExpected = [];
   for (let page = 1; page <= 2; page++) {
-    const pageData = result(await owner.request('/organizer/activities/' + rosterActivity.id +
-      '/registrations?scope=managed&status=accepted&page_size=20&page=' + page), 200);
+    const pageData = await owner.read('/organizer/activities/' + rosterActivity.id +
+      '/registrations?scope=managed&status=accepted&page_size=20&page=' + page);
     acceptedExpected.push(...pageData.items);
   }
   assert.equal(acceptedExpected.length, 23);
@@ -130,17 +133,15 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
     await db.registrationHistory.create({ data: { registration_id: reapplied.id, version: 1,
       response_id: old.id, status: 'submitted', submitted_at: new Date('2025-11-02T03:00:00Z') } });
     const path = '/organizer/activities/' + activity.id;
-    const people = result(await owner.request(path + '/participants'), 200);
+    const people = await owner.read(path + '/participants');
     assert.equal(people.total, 1);
     assert.equal(people.items[0].has_active_registration, true);
     const filter = { item_id: second, answer_filters: JSON.stringify([{ question_id: question.id, answer_text: '天文' }]) };
-    const list = result(await owner.request(path + '/registrations?' + new URLSearchParams(filter)), 200);
+    const list = await owner.read(path + '/registrations?' + new URLSearchParams(filter));
     assert.equal(list.total, 1);
     assert.equal(list.items[0].item_id, second);
-    const job = await createExport(owner, { type: 'activity_roster', activity_id: activity.id, ...filter });
-    assert.equal((await waitExport(owner, job.id)).status, 'ready');
-    const file = await download(owner, job.id);
-    const [headers, row, ...others] = await sheetRows(file.body, '报名名单');
+    const { rows: [headers, row, ...others] } = await exportSheet(owner,
+      { type: 'activity_roster', activity_id: activity.id, ...filter }, '报名名单');
     assert.equal(others.length, 0);
     assert.equal(row[headers.indexOf('服务经验')], '天文讲解');
     assert.equal(row[headers.indexOf('报名项')], '问询');
@@ -163,9 +164,7 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
       activity_id: activity.id, student_id: student.id, status: 'submitted', item_id: randomUUID(),
       item_label: '岗位'+i, submitted_at: new Date(1700000000000+i), response_id: i === 500 ? response.id : null,
     })) });
-    const job = await createExport(owner, { type: 'activity_roster', activity_id: activity.id });
-    const file = await download(owner, (await waitExport(owner, job.id)).id);
-    const rows = await sheetRows(file.body, '报名名单');
+    const { rows } = await exportSheet(owner, { type: 'activity_roster', activity_id: activity.id }, '报名名单');
     assert.equal(rows.length, 502);
     assert.equal(rows[0].at(-1), question.title);
     assert.equal(rows[1][4], '岗位0');
@@ -173,35 +172,26 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
   });
 
   await t.test('跨页名单按筛选导出、逐行核对并限制发起人', async () => {
-    const job = await createExport(owner, { type: 'activity_roster', activity_id: rosterActivity.id, registration_status: 'accepted' });
+    const roster = { type: 'activity_roster', activity_id: rosterActivity.id };
+    const accepted = { ...roster, registration_status: 'accepted' };
+    const { job, headers, cells, rows: rosterRows } = await exportSheet(owner, accepted, '报名名单');
+    const rows = rosterRows.slice(1);
     rosterExportId = job.id;
-    const ready = await waitExport(owner, job.id);
-    assert.equal(ready.status, 'ready');
-    const file = await download(owner, job.id);
-    assert.equal(file.status, 200);
-    assert.match(decodeURIComponent(file.headers.get('content-disposition') ?? ''), /报名名单/);
-    const rows = await rowsWithoutHeader(file.body, '报名名单');
+    assert.match(decodeURIComponent(headers.get('content-disposition') ?? ''), /报名名单/);
     assert.deepEqual(rows.map((row) => row[1]), acceptedExpected.map((row) => row.student_no));
     assert.deepEqual(rows.map((row) => row[0]), acceptedExpected.map((row) => row.student_name));
     assert(rows.every((row) => row[3] === '已录取'));
     assert(rows.every((row) => /^0\d{9}$/.test(row[1])));
-    const rosterCells = await sheetCells(file.body, '报名名单');
-    assert.equal(rosterCells[1].find((cell) => cell.column === 1).type, 'text');
+    assert.equal(cells[1].find(cell => cell.column === 1).type, 'text');
 
     const selected = acceptedExpected.slice(0, 2);
-    const selectedJob = await createExport(owner, {
-      type: 'activity_roster', activity_id: rosterActivity.id,
-      registration_ids: selected.map((row) => row.id),
-    });
-    const selectedFile = await download(owner, (await waitExport(owner, selectedJob.id)).id);
-    assert.deepEqual((await rowsWithoutHeader(selectedFile.body, '报名名单')).map((row) => row[1]),
-      selected.map((row) => row.student_no));
+    const { rows: selectedRows } = await exportSheet(owner,
+      { ...roster, registration_ids: selected.map(row => row.id) }, '报名名单');
+    assert.deepEqual(selectedRows.slice(1).map(row => row[1]), selected.map(row => row.student_no));
 
-    const filtered = await createExport(owner, { type: 'activity_roster', activity_id: rosterActivity.id, registration_status: 'accepted', q: '合成学生07' });
-    const filteredFile = await download(owner, (await waitExport(owner, filtered.id)).id);
-    const filteredRows = await rowsWithoutHeader(filteredFile.body, '报名名单');
-    assert.equal(filteredRows.length, 1);
-    assert.equal(filteredRows[0][0], '合成学生07');
+    const { rows: filtered } = await exportSheet(owner, { ...accepted, q: '合成学生07' }, '报名名单');
+    assert.equal(filtered.slice(1).length, 1);
+    assert.equal(filtered[1][0], '合成学生07');
 
     assert.equal((await other.request('/exports/' + job.id)).status, 404);
     assert.equal((await teacher.request('/exports/' + job.id)).status, 404);
@@ -211,9 +201,8 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
   });
 
   await t.test('后台学生档案可按筛选批量导出，仅教职工可用', async () => {
-    const currentJob = await createExport(teacher, { type: 'admin_students', student_ids: [aliceStudent.id] });
-    const currentFile = await download(teacher, (await waitExport(teacher, currentJob.id)).id);
-    const currentRows = await sheetRows(currentFile.body, '学生档案');
+    const { rows: currentRows } = await exportSheet(teacher,
+      { type: 'admin_students', student_ids: [aliceStudent.id] }, '学生档案');
     assert.deepEqual(currentRows[0], ['学号', '姓名', '年级', '班级', '学院', '账号状态']);
     assert.equal(currentRows[1][0], aliceStudent.student_no);
 
@@ -223,24 +212,20 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
         grade: '2026', class_name: '0000009' + String(index).padStart(3, '0'), college: '信息与通信工程学院',
       }), 200);
     }
-    const expected = result(await teacher.request('/admin/students?grade=2026&q=' + encodeURIComponent('合成学生0') + '&page_size=100'), 200);
+    const expected = await teacher.read('/admin/students?grade=2026&q=' + encodeURIComponent('合成学生0') + '&page_size=100');
     assert.equal(expected.total, 2);
     assert.equal((await teacher.write('POST', '/exports', { type: 'admin_students', unsupported: 'x' }, randomUUID())).status, 422);
-    const job = await createExport(teacher, {
-      type: 'admin_students', grade: '2026', q: '合成学生0',
-    });
-    const file = await download(teacher, (await waitExport(teacher, job.id)).id);
-    const rows = await sheetRows(file.body, '学生档案');
+    const { rows } = await exportSheet(teacher,
+      { type: 'admin_students', grade: '2026', q: '合成学生0' }, '学生档案');
     assert.deepEqual(rows[0], ['学号', '姓名', '年级', '班级', '学院', '账号状态']);
     assert.deepEqual(rows.slice(1).map((row) => row[0]), expected.items.map((row) => row.student_no));
     assert.deepEqual(rows.slice(1).map(row => row.slice(2, 5)), [
       ['2026', '0000009000', '信息与通信工程学院'], ['2026', '0000009001', '信息与通信工程学院'],
     ]);
     assert(rows.slice(1).every((row) => row[1].startsWith('合成学生0') && /^0\d{9}$/.test(row[0])));
-    const selectedJob = await createExport(teacher, {
-      type: 'admin_students', student_ids: expected.items.slice(0, 2).map((row) => row.id),
-    });
-    const selectedRows = await sheetRows((await download(teacher, (await waitExport(teacher, selectedJob.id)).id)).body, '学生档案');
+    const { rows: selectedRows } = await exportSheet(teacher, {
+      type: 'admin_students', student_ids: expected.items.slice(0, 2).map(row => row.id),
+    }, '学生档案');
     assert.deepEqual(selectedRows.slice(1).map((row) => row[0]), expected.items.slice(0, 2).map((row) => row.student_no));
     assert.equal((await teacher.write('POST', '/exports', {
       type: 'admin_students', student_ids: [randomUUID()],
@@ -282,17 +267,14 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
     const [supplement] = gathering.data.items;
     assert.equal(supplement.source_notice_id, notice.id);
     result(await alice.write('POST', '/me/notices/' + supplement.id + '/read'), 200);
-    const followUp = async () => result(await owner.request('/organizer/notices/' + notice.id +
-      '/receipts?follow_up_only=true&page_size=100'), 200);
+    const followUp = () => owner.read('/organizer/notices/' + notice.id +
+      '/receipts?follow_up_only=true&page_size=100');
     assert.equal((await followUp()).total, 3);
     result(await bob.write('POST', '/me/notices/' + notice.id + '/ack'), 200);
     const expected = await followUp();
     assert.deepEqual(expected.items.map((row) => row.student_no), [aliceStudent.student_no, unreadStudent.student_no]);
-    const job = await createExport(owner, { type: 'notice_receipts', notice_id: notice.id, follow_up_only: true });
-    const ready = await waitExport(owner, job.id);
-    assert.equal(ready.status, 'ready');
-    const file = await download(owner, job.id);
-    const rows = await sheetRows(file.body, '通知回执');
+    const { rows } = await exportSheet(owner,
+      { type: 'notice_receipts', notice_id: notice.id, follow_up_only: true }, '通知回执');
     assert.deepEqual(rows[0], ['通知：集合信息导出测试']);
     assert.deepEqual(rows[1], ['版本：第 1 版']);
     const data = rows.slice(3);
@@ -319,14 +301,12 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
   });
 
   await t.test('三种时长范围含历史记录，合计只取 current', async () => {
-    const activityExpected = result(await owner.request('/organizer/activities/' + hoursActivity.id +
-      '/hours?include_history=true&page_size=100'), 200);
+    const activityExpected = await owner.read('/organizer/activities/' + hoursActivity.id +
+      '/hours?include_history=true&page_size=100');
     assert.equal(activityExpected.items.length, 2);
     assert.equal(activityExpected.total_hours, '3.0');
-    const activityJob = await createExport(owner,
-      { type: 'activity_hours', activity_id: hoursActivity.id, include_history: true });
-    const activityFile = await download(owner, (await waitExport(owner, activityJob.id)).id);
-    const activityRows = await sheetRows(activityFile.body, '志愿时长');
+    const { rows: activityRows } = await exportSheet(owner,
+      { type: 'activity_hours', activity_id: hoursActivity.id, include_history: true }, '志愿时长');
     assert.deepEqual(activityRows[0], ['姓名', '学号', '活动名称', '活动编号', '服务日期', '时长（小时）', '记录状态']);
     assert.equal(activityRows.length, activityExpected.items.length + 2);
     assert.equal(activityRows.at(-1)[0], '合计（仅当前有效记录）');
@@ -336,26 +316,19 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
     assert.deepEqual(activityRows.slice(1, -1).map((row) => row[6]),
       activityExpected.items.map((row) => row.status === 'current' ? '当前有效' : '已更正'));
 
-    const myExpected = result(await alice.request('/me/hours?include_history=true&page_size=100'), 200);
-    assert.equal(myExpected.total_hours, '3.0');
-    const myJob = await createExport(alice, { type: 'my_hours', include_history: true });
-    const myFile = await download(alice, (await waitExport(alice, myJob.id)).id);
-    const myRows = await sheetRows(myFile.body, '志愿时长');
-    assert.deepEqual(myRows[0], ['学生：体验学生（0000000001）']);
-    assert.deepEqual(myRows[1], ['活动名称', '活动编号', '服务日期', '时长（小时）', '记录状态']);
-    assert.equal(myRows.at(-1)[3], '3');
-    assert.equal(myRows.at(-1)[0], '合计（仅当前有效记录）');
-    assert.equal(myRows.length, 1 + 1 + myExpected.items.length + 1);
-
-    const adminExpected = result(await teacher.request('/admin/students/' + aliceStudent.id +
-      '/hours?include_history=true&page_size=100'), 200);
-    assert.equal(adminExpected.total_hours, '3.0');
-    const adminJob = await createExport(teacher,
-      { type: 'admin_student_hours', student_id: aliceStudent.id, include_history: true });
-    const adminFile = await download(teacher, (await waitExport(teacher, adminJob.id)).id);
-    const adminRows = await sheetRows(adminFile.body, '志愿时长');
-    assert.deepEqual(adminRows[0], ['学生：体验学生（0000000001）']);
-    assert.equal(adminRows.at(-1)[3], '3');
+    for (const [client, path, scope] of [
+      [alice, '/me/hours', { type: 'my_hours' }],
+      [teacher, '/admin/students/' + aliceStudent.id + '/hours', { type: 'admin_student_hours', student_id: aliceStudent.id }],
+    ]) {
+      const expected = await client.read(path + '?include_history=true&page_size=100');
+      assert.equal(expected.total_hours, '3.0');
+      const { rows } = await exportSheet(client, { ...scope, include_history: true }, '志愿时长');
+      assert.deepEqual(rows[0], ['学生：体验学生（0000000001）']);
+      assert.deepEqual(rows[1], ['活动名称', '活动编号', '服务日期', '时长（小时）', '记录状态']);
+      assert.equal(rows.at(-1)[3], '3');
+      assert.equal(rows.at(-1)[0], '合计（仅当前有效记录）');
+      assert.equal(rows.length, expected.items.length + 3);
+    }
   });
 
   await t.test('学生改名后保留原批准行，新名核名、账目更正和三端导出读数一致', async () => {
@@ -365,66 +338,53 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
       where: { id: bobStudent.id }, include: { account: true },
     });
     async function preview(mode, hours) {
-      const form = new FormData();
-      form.set('mode', mode);
-      form.set('file', new Blob([await ledgerWorkbook(realActivity, [{ student, day, hours }])],
-        { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), '真实时长.xlsx');
-      const collection = '/organizer/activities/' + realActivity.id + '/hour-imports';
-      const uploaded = await owner.raw(collection, {
-        method: 'POST', body: form, headers: { 'Idempotency-Key': randomUUID() },
-      });
-      let body = await uploaded.json();
-      assert.equal(uploaded.status, 202, JSON.stringify(body));
-      return pollUntil(() => owner.request('/hour-imports/' + body.data.id).then(reply => result(reply, 200)),
-        item => item.status !== 'validating', '时长校验');
+      const bytes = ledgerWorkbook(realActivity, [{ student, day, hours }]);
+      const batch = result(await owner.upload(hourImports(realActivity.id), bytes, '真实时长.xlsx',
+        { type: xlsxType, fields: { mode } }), 202);
+      return waitForBatch(owner, batchPath(batch));
     }
     async function approve(batch) {
-      result(await owner.write('POST', '/hour-imports/' + batch.id + '/submit',
-        { expected_version: batch.version, source_hash: batch.source_hash }), 200);
-      const pending = result(await teacher.request('/hour-imports/' + batch.id), 200);
-      result(await teacher.write('POST', '/admin/hour-imports/' + batch.id + '/decision',
-        { expected_version: pending.version, decision: 'approved' }), 200);
+      await submitHours(owner, batch);
+      const pending = await teacher.read(batchPath(batch));
+      await approveHours(teacher, pending);
     }
     const original = await preview('new', '2.0');
     await approve(original);
     const frozenPath = '/hour-imports/' + original.id + '/rows';
-    const frozen = result(await teacher.request(frozenPath), 200).items;
+    const frozen = (await teacher.read(frozenPath)).items;
     assert.equal(frozen[0].student_name, student.account.display_name);
     const ledgerPath = '/admin/students/' + student.id + '/hours?from_date=' + day + '&to_date=' + day;
-    const ledger = result(await teacher.request(ledgerPath), 200);
+    const ledger = await teacher.read(ledgerPath);
     assert.equal(ledger.total_hours, '2.0');
     const rename = result(await teacher.write('PATCH', '/admin/students/' + student.id, {
       expected_version: student.version, name: '核定姓名', reason: '按学院档案修正姓名',
     }), 200);
-    const current = result(await teacher.request(ledgerPath), 200);
+    const current = await teacher.read(ledgerPath);
     assert.deepEqual(current.items, ledger.items.map(entry => ({ ...entry, student_name: rename.name })));
     assert.equal(current.total_hours, ledger.total_hours);
-    assert.deepEqual(result(await teacher.request(frozenPath), 200).items, frozen);
-    assert.equal(result(await bob.request('/me'), 200).display_name, rename.name);
+    assert.deepEqual((await teacher.read(frozenPath)).items, frozen);
+    assert.equal((await bob.read('/me')).display_name, rename.name);
     const obsolete = await preview('correction', '3.0');
     assert.equal(obsolete.status, 'invalid');
-    assert(result(await owner.request('/hour-imports/' + obsolete.id + '/rows'), 200).items[0].errors.some(e => e.field === 'student_name'));
+    assert((await owner.read('/hour-imports/' + obsolete.id + '/rows')).items[0].errors.some(e => e.field === 'student_name'));
     student.account.display_name = rename.name;
     await approve(await preview('correction', '3.0'));
     const query = '?from_date=' + day + '&to_date=' + day + '&include_history=true&page_size=100';
-    const activityPage = result(await owner.request('/organizer/activities/' + realActivity.id + '/hours' + query), 200);
-    const minePage = result(await bob.request('/me/hours' + query), 200);
-    const adminPage = result(await teacher.request('/admin/students/' + bobStudent.id + '/hours' + query), 200);
+    const activityPage = await owner.read('/organizer/activities/' + realActivity.id + '/hours' + query);
+    const minePage = await bob.read('/me/hours' + query);
+    const adminPage = await teacher.read('/admin/students/' + bobStudent.id + '/hours' + query);
     for (const page of [activityPage, minePage, adminPage]) {
       assert.equal(page.total_hours, '3.0');
       assert.equal(page.items.length, 2);
       assert.deepEqual(new Set(page.items.map((row) => row.status)), new Set(['current', 'superseded']));
     }
-    const job = await createExport(owner, {
+    const { rows, cells } = await exportSheet(owner, {
       type: 'activity_hours', activity_id: realActivity.id,
       from_date: day, to_date: day, include_history: true,
-    });
-    const file = await download(owner, (await waitExport(owner, job.id)).id);
-    const rows = await sheetRows(file.body, '志愿时长');
+    }, '志愿时长');
     assert.equal(rows[1][0], rename.name);
     assert.equal(rows.at(-1)[5], '3');
     assert.equal(rows.at(-1)[0], '合计（仅当前有效记录）');
-    const cells = await sheetCells(file.body, '志愿时长');
     assert.equal(cells[1].find((cell) => cell.column === 1).type, 'text');
     assert.equal(cells[1].find((cell) => cell.column === 5).type, 'number');
     assert.equal(cells.at(-1).find((cell) => cell.column === 5).type, 'number');
@@ -439,19 +399,14 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
       misconduct_reported: 'none', misconduct_version: 0,
     }, ownerAccount.id);
     const selected = [aliceStudent.id, extra.id];
-    const job = await createExport(owner, {
+    const { rows, cells } = await exportSheet(owner, {
       type: 'activity_hours', activity_id: hoursActivity.id,
       from_date: ledgerDay(3), to_date: ledgerDay(3), student_ids: selected,
-    });
-    const ready = await waitExport(owner, job.id);
-    assert.equal(ready.status, 'ready');
-    const file = await download(owner, job.id);
-    const rows = await sheetRows(file.body, '学生时长汇总');
+    }, '学生时长汇总');
     assert.deepEqual(rows[0], ['姓名', '学号', '合计时长（小时）']);
     assert.equal(rows.length, 3);
-    const summaryCells = await sheetCells(file.body, '学生时长汇总');
-    assert.equal(summaryCells[1].find((cell) => cell.column === 1).type, 'text');
-    assert.equal(summaryCells[1].find((cell) => cell.column === 2).type, 'number');
+    assert.equal(cells[1].find((cell) => cell.column === 1).type, 'text');
+    assert.equal(cells[1].find((cell) => cell.column === 2).type, 'number');
     const byNo = new Map(rows.slice(1).map((row) => [row[1], row]));
     assert.deepEqual(byNo.get('0000000001').slice(0, 2), ['体验学生', '0000000001']);
     assert.equal(byNo.get('0000000001')[2], '3');
@@ -483,7 +438,6 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
     assert.equal((await alice.request('/files/' + missingFile + '/download')).status, 404);
     assert.equal(await db.auditEvent.count({ where: { resource_id: missingFile, resource_type: 'export' } }), 0);
     const myJob = await createExport(alice, { type: 'my_hours' });
-    await waitExport(alice, myJob.id);
     const generic = await alice.raw('/files/' + myJob.id + '/download');
     assert.equal(generic.status, 200);
     assert.deepEqual(Buffer.from(await generic.arrayBuffer()), (await download(alice, myJob.id)).body);
@@ -492,7 +446,6 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
     assert.equal((await bob.request('/exports/' + myJob.id + '/download')).status, 404);
 
     const job = await createExport(owner, { type: 'activity_hours', activity_id: hoursActivity.id });
-    await waitExport(owner, job.id);
     await db.activityMember.delete({
       where: { activity_id_account_id: { activity_id: hoursActivity.id, account_id: ownerAccount.id } },
     });
@@ -505,9 +458,8 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
     });
 
     const expiring = await createExport(owner, { type: 'activity_hours', activity_id: hoursActivity.id });
-    await waitExport(owner, expiring.id);
     await db.exportJob.update({ where: { id: expiring.id }, data: { expires_at: new Date(Date.now() - 1000) } });
-    const expired = result(await owner.request('/exports/' + expiring.id), 200);
+    const expired = await owner.read('/exports/' + expiring.id);
     assert.equal(expired.status, 'expired');
     const expiredDownload = await owner.request('/exports/' + expiring.id + '/download');
     assert.equal(expiredDownload.status, 409);
@@ -518,8 +470,8 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
       [job.id, ownerAccount.id, 'not_found'],
       [expiring.id, ownerAccount.id, 'invalid_state'],
     ]) {
-      const events = result(await teacher.request('/admin/audit-events?resource_id=' + resource +
-        '&actor_id=' + actor), 200).items;
+      const events = (await teacher.read('/admin/audit-events?resource_id=' + resource +
+        '&actor_id=' + actor)).items;
       const denied = events.filter((event) => event.action === 'download');
       assert.equal(denied.length, 2);
       for (const event of denied) assert.deepEqual(JSON.parse(event.after), { result: 'denied', error: code });
@@ -548,17 +500,17 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
     assert.equal(Number(stored.epoch), at.getTime());
     const endpoint = '/admin/audit-events?';
     const range = new URLSearchParams({ resource_id, from: offset, to: at.toISOString() });
-    const exact = result(await teacher.request(endpoint + range), 200);
+    const exact = await teacher.read(endpoint + range);
     assert.equal(exact.total, 2);
     assert.ok(exact.items.every(row => row.created_at === at.toISOString()));
     range.set('from', new Date(at.getTime() + 1).toISOString());
     range.delete('to');
-    assert.equal(result(await teacher.request(endpoint + range), 200).total, 0);
+    assert.equal((await teacher.read(endpoint + range)).total, 0);
   });
 
   await t.test('后台审计按操作者、对象和时间查询，展示脱敏前后值', async () => {
-    const page = result(await teacher.request('/admin/audit-events?actor_id=' + ownerAccount.id +
-      '&resource_id=' + rosterExportId + '&page_size=100'), 200);
+    const page = await teacher.read('/admin/audit-events?actor_id=' + ownerAccount.id +
+      '&resource_id=' + rosterExportId + '&page_size=100');
     assert(page.items.some((row) => row.action === 'create'));
     assert(page.items.some((row) => row.action === 'download'));
     for (const row of page.items) {
@@ -568,7 +520,7 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
     }
     const from = new Date(Date.now() - 3600000).toISOString();
     const to = new Date(Date.now() + 3600000).toISOString();
-    assert.equal(result(await admin.request('/admin/audit-events?from=' + from + '&to=' + to), 200).total >= 1, true);
+    assert.equal((await admin.read('/admin/audit-events?from=' + from + '&to=' + to)).total >= 1, true);
     assert.equal((await alice.request('/admin/audit-events')).status, 403);
     assert.equal((await teacher.request('/admin/audit-events?actor_id=bad')).status, 422);
     assert.equal((await teacher.request('/admin/audit-events?from=bad')).status, 422);
@@ -578,8 +530,8 @@ async function checkExports({ t, db, app, owner, other, teacher, admin, student:
       actor_id: ownerAccount.id, action: 'test_redact', resource_type: 'export', resource_id: resource.id,
       before: { password: 'plain', token: 'secret-token' }, after: { contents: Buffer.from('x').toString('base64'), normal: 'ok' },
     }));
-    const redacted = result(await teacher.request('/admin/audit-events?resource_id=' + resource.id +
-      '&page_size=100'), 200).items.find((row) => row.action === 'test_redact');
+    const redacted = (await teacher.read('/admin/audit-events?resource_id=' + resource.id +
+      '&page_size=100')).items.find((row) => row.action === 'test_redact');
     assert.deepEqual(JSON.parse(redacted.before), { password: '[已脱敏]', token: '[已脱敏]' });
     assert.deepEqual(JSON.parse(redacted.after), { contents: '[已脱敏]', normal: 'ok' });
   });

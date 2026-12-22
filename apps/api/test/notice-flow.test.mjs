@@ -5,7 +5,7 @@ import { createApp } from '../dist/app.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { changeNoticeBody } from '../dist/notices/notice.js';
 import { revokeWhileBlocked } from './prepare-test-database.mjs';
-import { withFlowAccounts } from './flow-accounts-fixture.mjs';
+import { result as success, withFlowAccounts } from './api-client.mjs';
 
 test('活动时间按北京时间显示，入群信息只在正文里提示更新', () => {
   const slot = (day) => ({
@@ -41,39 +41,25 @@ test('站内通知、确认回执与事件队列', async (t) => {
 
 async function checkNotices({ t, db, app, student, owner, other: ownerB, helper: other, teacher, sample }) {
   const worker = app.get(NoticeWorker);
-  const studentRow = (student_no) => db.student.findUniqueOrThrow({ where: { student_no } });
+  const [primary, peer] = await Promise.all(['0000000001', '0000000004'].map(student_no =>
+    db.student.findUniqueOrThrow({ where: { student_no } })));
 
-  async function publish(title, numbers = ['0000000001']) {
-    const created = await owner.write('POST', '/organizer/activities', {
-      ...sample.revisions[0].content,
-      title,
-      location: '甲',
-      meeting_point: '一号门',
-    });
-    assert.equal(created.status, 201);
-    const id = created.data.id,
-      path = '/organizer/activities/' + id;
-    const version = async () => (await owner.request(path)).data.activity.version;
+  async function publish(title, people = [primary]) {
+    const { id } = success(await owner.write('POST', '/organizer/activities', {
+      ...sample.revisions[0].content, title, location: '甲', meeting_point: '一号门',
+    }), 201);
+    const path = '/organizer/activities/' + id;
+    const version = async () => (await owner.read(path)).activity.version;
     async function approve() {
-      const review = await owner.write('POST', path + '/submit', {
-        expected_version: await version(),
-      });
-      assert.equal(review.status, 201);
-      const decision = await teacher.write(
-        'POST',
-        '/admin/activity-reviews/' + review.data.id + '/decision',
-        {
-          expected_version: review.data.version,
-          decision: 'approved',
-        },
-      );
-      assert.equal(decision.status, 200);
+      const review = success(await owner.write('POST', path + '/submit', { expected_version: await version() }), 201);
+      success(await teacher.write('POST', '/admin/activity-reviews/' + review.id + '/decision', {
+        expected_version: review.version, decision: 'approved',
+      }));
     }
     await approve();
-    for (const student_no of numbers) {
-      const { id: student_id } = await studentRow(student_no);
-      await db.registration.create({ data: { activity_id: id, student_id, status: 'accepted' } });
-    }
+    if (people.length) await db.registration.createMany({
+      data: people.map(person => ({ activity_id: id, student_id: person.id, status: 'accepted' })),
+    });
     return {
       id,
       async amend(fields) {
@@ -94,7 +80,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
         }),
     };
   }
-  const inbox = async (client, query) => (await client.request('/me/notices?' + query)).data;
+  const inbox = (client, query) => client.read('/me/notices?' + query);
   async function checkCounts(client, query) {
     const list = await inbox(client, query);
     const counts = await inbox(client, query + '&counts_only=true');
@@ -104,8 +90,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     assert.equal(counts.filter_activity_title, undefined);
     return list;
   }
-  const receipts = async (id, query = '') =>
-    (await owner.request('/organizer/notices/' + id + '/receipts?' + query)).data;
+  const receipts = (id, query = '') => owner.read('/organizer/notices/' + id + '/receipts?' + query);
   const eventById = (id) => db.notificationEvent.findUniqueOrThrow({ where: { id } });
 
   await t.test('普通通知按有效名单发布，幂等重试且独立保留', async () => {
@@ -121,7 +106,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     assert.equal(first.status, 201);
     assert.equal(first.data.id, replay.data.id);
     assert.equal(first.data.recipient_count, 1);
-    const second = await studentRow('0000000004');
+    const second = peer;
     const selected = { recipient_mode: 'selected', recipient_student_ids: [second.id] };
     const outside = await send(selected);
     assert.equal(outside.status, 422);
@@ -177,7 +162,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     } });
     const contenders = [owner, teacher], keys = contenders.map(() => randomUUID());
     const bodies = contenders.map((_, i) => ({ ...content, body: '新地点' + i, supersedes_id: source.id }));
-    const blocked = await revokeWhileBlocked(db, (await owner.request('/me')).data.account_id, 'organizer',
+    const blocked = await revokeWhileBlocked(db, (await owner.read('/me')).account_id, 'organizer',
       tx => tx.$executeRaw`SELECT 1 FROM notice WHERE id = ${source.id}::uuid FOR SHARE`,
       () => send(owner, bodies[0], keys[0]));
     assert.equal(blocked.status, 403);
@@ -205,7 +190,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     assert.equal((await ownerB.request('/organizer/notices/' + next.id + '/receipts?counts_only=true')).status, 404);
     assert.equal((await receipts(source.id)).items[0].acknowledged_at, ack.data.acknowledged_at);
     assert.equal((await receipts(source.id, 'follow_up_only=true')).total, 0);
-    const audit = async id => (await teacher.request('/admin/audit-events?resource_id=' + id)).data.items;
+    const audit = async id => (await teacher.read('/admin/audit-events?resource_id=' + id)).items;
     const oldEvents = await audit(source.id);
     assert.deepEqual(oldEvents.map(e => e.action).sort(), ['acknowledge', 'publish']);
     assert.ok(oldEvents.every(e => JSON.parse(e.after).activity_id === a.id && e.actor_id));
@@ -252,7 +237,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     assert.deepEqual(overlap.inbox_counts, { all: 1, unread: 0, pending: 1, attention: 1 });
     const key = randomUUID();
     const acknowledge = () => student.write('POST', target + '/ack', undefined, key);
-    const blocked = await revokeWhileBlocked(db, (await studentRow('0000000001')).account_id, 'student',
+    const blocked = await revokeWhileBlocked(db, primary.account_id, 'student',
       tx => tx.$executeRaw`SELECT 1 FROM notice_receipt WHERE notice_id = ${notice.id}::uuid FOR UPDATE`, acknowledge);
     assert.equal(blocked.status, 403);
     assert.equal((await receipts(notice.id)).items[0].status, 'read');
@@ -299,11 +284,11 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
   });
 
   await t.test('地点改回原值及连续两次变更入群方式都会产生新版本，历史名单不扩大', async () => {
-    const a = await publish('恢复地点', ['0000000001', '0000000004']);
+    const a = await publish('恢复地点', [primary, peer]);
     await a.amend({ location: '乙' });
     await worker.drain();
     const first = await a.current();
-    const { id: withdrawn } = await studentRow('0000000004');
+    const { id: withdrawn } = peer;
     await db.registration.updateMany({
       where: { activity_id: a.id, student_id: withdrawn },
       data: { status: 'withdrawn' },
@@ -347,7 +332,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
 
   await t.test('终态快照投递按 1/2/5/15/30 分钟重试，后台重新排队复用原事件', async () => {
     const a = await publish('收尾退避', []);
-    const studentId = (await studentRow('0000000001')).id;
+    const studentId = primary.id;
     await db.activity.update({ where: { id: a.id }, data: { status: 'cancelled' } });
     const { id } = await db.notificationEvent.create({ data: {
       activity_id: a.id, resource_id: a.id, event_type: 'activity_cancelled', event_key: 'activity_cancelled:' + a.id,
@@ -382,7 +367,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
       'version_conflict',
     );
     const input = { expected_version: failed.version, reason: '已复核' };
-    const blocked = await revokeWhileBlocked(db, (await teacher.request('/me')).data.account_id, 'reviewer',
+    const blocked = await revokeWhileBlocked(db, (await teacher.read('/me')).account_id, 'reviewer',
       tx => tx.$executeRaw`SELECT 1 FROM notification_event WHERE id = ${id}::uuid FOR UPDATE`, () => retry(input));
     assert.equal(blocked.status, 403);
     assert.deepEqual(await eventById(id), failed);
@@ -403,7 +388,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     await db.notificationEvent.update({ where: { id }, data: { status: 'pending' } });
     await worker.drain();
     assert.equal((await inbox(student, query)).total, 1);
-    const log = (await teacher.request('/admin/audit-events?resource_id=' + id)).data.items;
+    const log = (await teacher.read('/admin/audit-events?resource_id=' + id)).items;
     assert.equal(log.filter(e => e.action === 'retry' && e.reason === '已复核' && JSON.parse(e.after).activity_id === a.id).length, 1);
   });
 
@@ -416,18 +401,18 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     const source = published.data.id, received = '/me/notices/' + source;
     const read = await student.write('POST', received + '/read');
     assert.ok(read.data.read_at);
-    const { id: target } = await studentRow('0000000004');
+    const { id: target } = peer;
     await db.activity.update({ where: { id: a.id }, data: { status: 'completed' } });
     assert.equal((await receipts(source, 'follow_up_only=true')).total, 0);
     assert.equal((await receipts(source)).items[0].read_at, read.data.read_at);
-    assert.equal((await owner.request(path + '/current-gathering-notice')).data.id, source);
+    assert.equal((await owner.read(path + '/current-gathering-notice')).id, source);
     assert.equal((await student.write('POST', received + '/ack')).status, 409);
     const event = await db.notificationEvent.create({ data: {
       activity_id: a.id, resource_id: a.id, event_type: 'activity_completed', event_key: 'activity_completed:' + a.id,
       payload: { activity_title: '冻结的结束标题', recipient_student_ids: [target] },
     } });
     await worker.drain();
-    const records = (await teacher.request('/admin/notification-events?id=' + event.id)).data;
+    const records = await teacher.read('/admin/notification-events?id=' + event.id);
     assert.equal(records.items[0].status, 'delivered');
     assert.equal(records.items[0].resource_id, a.id);
     const query = 'activity_id=' + a.id + '&notice_kind=result';
@@ -454,7 +439,7 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
 
   await t.test('不认识的申请种类和报名决定进入失败队列，不生成通知', async () => {
     const a = await publish('事件格式校验', []);
-    const { id: student_id } = await studentRow('0000000001');
+    const { id: student_id } = primary;
     for (const [event_type, detail] of [
       ['request_decided', { kind: 'unknown', status: 'approved' }],
       ['registration_decided', { status: 'unknown', registration_version: 2 }],
@@ -536,20 +521,29 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
     assert.match(results.items[0].body, /已被录取.*[\s\S]*材料齐全/);
     assert.equal((await receipts(results.items[0].id)).total, 1);
   });
-  await t.test('正常停机只完成在途投递，余下事件由另一实例继续办理', async () => {
+
+  async function pauseDelivery() {
     const second = await createApp();
     await second.listen(0, '127.0.0.1');
     const consumer = second.get(NoticeWorker), deliver = consumer.deliver.bind(consumer);
     const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    consumer.deliver = async (...args) => {
+      entered.resolve();
+      await release.promise;
+      return deliver(...args);
+    };
+    return { second, consumer, entered, release };
+  }
+
+  await t.test('正常停机只完成在途投递，余下事件由另一实例继续办理', async () => {
+    const { second, consumer, entered, release } = await pauseDelivery();
     const resource_id = randomUUID();
     const a = await db.activity.findFirstOrThrow({ where: { status: 'published' } });
-    const person = await db.student.findUniqueOrThrow({ where: { student_no: '0000000001' } });
     const data = Array.from({ length: 3 }, (_, i) => ({
       event_type: 'hours_result', event_key: 'stop/' + resource_id + '/' + i, resource_id, activity_id: a.id,
-      payload: { student_id: person.id, actor_id: person.account_id, title: '核验时长', body: '时长已批准' },
+      payload: { student_id: primary.id, actor_id: primary.account_id, title: '核验时长', body: '时长已批准' },
     }));
     await db.notificationEvent.createMany({ data });
-    consumer.deliver = async (...args) => { entered.resolve(); await release.promise; return deliver(...args); };
     let close;
     try {
       const draining = consumer.drain();
@@ -568,16 +562,11 @@ async function checkNotices({ t, db, app, student, owner, other: ownerB, helper:
   });
 
   await t.test('排空期限耗尽保留运行租约，接管后迟到消费者不再交付', async () => {
-    const second = await createApp();
-    await second.listen(0, '127.0.0.1');
-    const consumer = second.get(NoticeWorker), deliver = consumer.deliver.bind(consumer);
-    const entered = Promise.withResolvers(), release = Promise.withResolvers();
-    const person = await db.student.findUniqueOrThrow({ where: { student_no: '0000000001' } });
+    const { second, consumer, entered, release } = await pauseDelivery();
     const a = await db.activity.findFirstOrThrow({ where: { status: 'published' } });
     const event = await db.notificationEvent.create({ data: { resource_id: randomUUID(), activity_id: a.id,
-      event_type: 'hours_result', event_key: randomUUID(), payload: { actor_id: person.account_id, student_id: person.id,
+      event_type: 'hours_result', event_key: randomUUID(), payload: { actor_id: primary.account_id, student_id: primary.id,
         title: '停机接管结果', body: '已核实时长' } } });
-    consumer.deliver = async (...args) => { entered.resolve(); await release.promise; return deliver(...args); };
     const draining = consumer.drain();
     await entered.promise;
     try {
