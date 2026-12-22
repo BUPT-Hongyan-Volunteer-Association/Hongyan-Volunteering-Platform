@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxFileBytes } from '@hongyan/contracts/uploads';
 import FormLeaveGuard from '../FormLeaveGuard.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
@@ -183,7 +184,7 @@ function selectImage(event: Event) {
   const n = ++imageRequest;
   imageLoading.value = false;
   delete fieldErrors.value.group_qr_id;
-  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > maxFileBytes) {
     fieldErrors.value.group_qr_id = '请选择不超过 5 MB 的 PNG 或 JPEG 图片';
     return;
   }

@@ -20,10 +20,8 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { validate } from '../validation.js';
-import { denied, envelope, invisible } from '../http.js';
-import { maxImportBytes } from './import.js';
+import { fileUpload, denied, envelope, invisible } from '../http.js';
 import { StudentImportService, type UploadedStudentFile } from './import.service.js';
 
 @Controller()
@@ -33,9 +31,7 @@ export class StudentController {
 
   @Post('admin/student-imports')
   @HttpCode(202)
-  @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: maxImportBytes + 1024 * 1024, fields: 4 } }),
-  )
+  @UseInterceptors(fileUpload({ fields: 4 }))
   upload(@Req() req: SessionRequest, @UploadedFile() file: UploadedStudentFile | undefined) {
     return this.imports.create(req, file);
   }

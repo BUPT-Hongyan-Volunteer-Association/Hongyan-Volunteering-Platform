@@ -10,7 +10,6 @@ import {
   counts,
   evaluateRows,
   importConflict,
-  maxImportBytes,
   profileMatches,
   type EvaluatedRow,
   type ExistingStudent,
@@ -133,8 +132,6 @@ export class StudentImportService implements OnApplicationBootstrap, OnModuleDes
     if (!/\.xlsx$/i.test(file.originalname ?? ''))
       invalid('file', '仅支持 .xlsx 格式的学生建档模板');
     if (!file.buffer?.length) invalid('file', '文件内容为空');
-    if (file.buffer.length > maxImportBytes)
-      invalid('file', '文件不得超过 5 MB（5,242,880 字节）');
     if (file.buffer[0] !== 0x50 || file.buffer[1] !== 0x4b)
       invalid('file', '文件不是有效的 .xlsx 工作簿');
     const source_hash = sha256(file.buffer);

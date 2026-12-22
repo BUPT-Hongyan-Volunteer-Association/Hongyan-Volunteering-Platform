@@ -1,12 +1,9 @@
+import { maxImportRows, studentSheet, studentLabels as fieldLabels } from '@hongyan/contracts/uploads';
 import { BusinessError } from '../http.js';
-import { readXlsxSheet, type SheetCell, type SheetRow } from './xlsx.js';
+import { readXlsxSheet, type SheetCell, type SheetRow } from '../ooxml.js';
 
-const importSheetName = '学生建档';
-export const maxImportBytes = 5_242_880;
-const maxImportRows = 5_000;
-
-const importFields = ['student_no', 'name', 'grade', 'class_name', 'college'] as const;
-type ImportField = (typeof importFields)[number];
+type ImportField = keyof typeof fieldLabels;
+const importFields = Object.keys(fieldLabels) as ImportField[];
 
 export interface FieldIssue {
   field: string;
@@ -77,13 +74,7 @@ interface ParsedRow {
   signature: Record<Exclude<ImportField, 'student_no'>, string>;
 }
 
-const fieldLabels: Record<ImportField, string> = {
-  student_no: '学号',
-  name: '姓名',
-  grade: '年级',
-  class_name: '班级',
-  college: '学院',
-};
+const rowsExceeded = '数据行超过 ' + maxImportRows.toLocaleString('en-US') + ' 条上限，请拆分后重新上传';
 const importFieldByHeader = new Map<string, ImportField>(
   importFields.map(field => [fieldLabels[field], field]),
 );
@@ -225,13 +216,13 @@ export async function parseImportWorkbook(buffer: Buffer): Promise<ParsedImport>
   let rows: SheetRow[];
   let truncated: boolean;
   try {
-    ({ rows, truncated } = await readXlsxSheet(buffer, importSheetName));
+    ({ rows, truncated } = await readXlsxSheet(buffer, studentSheet, maxImportRows + 2));
   } catch (error) {
     if (!(error instanceof BusinessError)) throw error;
     return { file_error: error.message, rows: [], row_count: 0 };
   }
   if (truncated)
-    return { file_error: '数据行超过 5,000 条上限，请拆分后重新上传', rows: [], row_count: 0 };
+    return { file_error: rowsExceeded, rows: [], row_count: 0 };
   const columns = importColumns(rows);
   if (!columns)
     return {
@@ -241,12 +232,11 @@ export async function parseImportWorkbook(buffer: Buffer): Promise<ParsedImport>
       row_count: 0,
     };
   const data = rows.filter((row) => row.number >= 2);
-  const parsed = data.map((row) => parseRow(row, columns));
-  if (!parsed.length)
+  if (!data.length)
     return { file_error: '未找到可导入的数据行，请使用空白模板填写后重新上传', rows: [], row_count: 0 };
-  if (parsed.length > maxImportRows)
-    return { file_error: '数据行超过 5,000 条上限，请拆分后重新上传', rows: [], row_count: parsed.length };
-  return { rows: parsed, row_count: parsed.length };
+  if (data.length > maxImportRows)
+    return { file_error: rowsExceeded, rows: [], row_count: data.length };
+  return { rows: data.map(row => parseRow(row, columns)), row_count: data.length };
 }
 
 const signatureOf = (row: ParsedRow) =>

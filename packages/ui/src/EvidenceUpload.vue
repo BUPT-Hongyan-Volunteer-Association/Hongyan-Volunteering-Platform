@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { maxFileBytes } from '@hongyan/contracts/uploads';
 import { onScopeDispose, ref, watch } from 'vue';
 import { createCommand, uploadEvidence, type FileResource, type UploadEvidenceData } from '@hongyan/contracts';
 import ConfirmAction from './ConfirmAction.vue';
 import EvidenceFiles from './EvidenceFiles.vue';
-import { fileHash } from './files';
+import { canRetryUpload, fileLimit, uploadSignature } from './files';
 import { message, noAccess } from './usePageRead';
 
 const ids = defineModel<string[]>({ required: true });
@@ -13,6 +14,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ pending: [value: boolean]; denied: [reason?: unknown] }>();
 const uploaded = ref<FileResource[]>([]), pending = ref<File>(), busy = ref(false), error = ref('');
+const retryable = ref(false);
 const discardFile = ref<InstanceType<typeof ConfirmAction>>();
 const command = createCommand();
 let active: AbortController | undefined;
@@ -35,8 +37,9 @@ watch(() => props.sourceFileId, clearPending, { flush: 'sync' });
 async function upload() {
   const file = pending.value;
   if (!file || busy.value || props.disabled) return;
-  if (!/\.(pdf|png|jpe?g|xlsx)$/i.test(file.name) || file.size > 5 * 1024 * 1024) {
-    error.value = '请选择不超过 5 MiB 的 PDF、PNG、JPG 或 XLSX 文件';
+  retryable.value = false;
+  if (!/\.(pdf|png|jpe?g|xlsx)$/i.test(file.name) || file.size > maxFileBytes) {
+    error.value = '请选择不超过 ' + fileLimit + ' 的 PDF、PNG、JPG 或 XLSX 文件';
     return;
   }
   const current = new AbortController();
@@ -45,10 +48,10 @@ async function upload() {
   const body = { file, purpose: props.purpose, activity_id: props.activityId || undefined,
     target_id: props.targetId, source_file_id: props.sourceFileId };
   try {
-    const hash = await fileHash(file);
+    const signature = await uploadSignature(body);
     if (current.signal.aborted) return;
     const { data } = await uploadEvidence({ body, signal: current.signal, throwOnError: true,
-      headers: command.headers('upload_evidence', body.target_id ?? body.activity_id ?? '', { ...body, file: [file.name, hash] }) });
+      headers: command.headers('upload_evidence', body.target_id ?? body.activity_id ?? '', signature) });
     if (current.signal.aborted) return;
     const saved = data.data;
     uploaded.value.push(saved);
@@ -57,6 +60,7 @@ async function upload() {
   } catch (reason) {
     if (!current.signal.aborted) {
       error.value = message(reason);
+      retryable.value = canRetryUpload(reason);
       if (noAccess(reason)) emit('denied', reason);
     }
   } finally { if (!current.signal.aborted) busy.value = false; }
@@ -76,11 +80,11 @@ function choose(event: Event) {
     <label>{{ label ?? '依据附件（选填）' }}
       <input type="file" accept=".pdf,.png,.jpg,.jpeg,.xlsx" :disabled="disabled || busy" @change="choose" />
     </label>
-    <small>PDF、PNG、JPG 或 XLSX，每份最多 5 MiB</small>
+    <small>PDF、PNG、JPG 或 XLSX，每份最多 {{ fileLimit }}</small>
     <p v-if="busy" role="status">正在上传 {{ pending?.name }}</p>
     <p v-if="error" role="alert">
       {{ pending?.name }} · {{ error }}
-      <button type="button" class="compact" :disabled="disabled" @click="upload">重试上传</button>
+      <button v-if="retryable" type="button" class="compact" :disabled="disabled" @click="upload">重试上传</button>
       <button type="button" class="compact" :disabled="disabled" @click="discardFile?.showModal()">取消此文件</button>
     </p>
     <ConfirmAction v-if="pending && error" ref="discardFile" title="取消此文件"

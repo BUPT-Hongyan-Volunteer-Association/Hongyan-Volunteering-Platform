@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fileHash } from '@hongyan/ui/files';
+import { uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 import { computed, onScopeDispose, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
@@ -39,8 +39,8 @@ function select(event: Event) {
   error.value = '';
   const chosen = (event.target as HTMLInputElement).files?.[0];
   if (!chosen) return;
-  if (!/\.xlsx$/i.test(chosen.name) || chosen.size > 5242880) { error.value = '请选择不超过 5 MB 的 .xlsx 工作簿'; return; }
-  file.value = chosen;
+  error.value = workbookError(chosen);
+  if (!error.value) file.value = chosen;
 }
 async function upload() {
   const source = file.value;
@@ -51,10 +51,10 @@ async function upload() {
     const body = {file:source, mode:mode.value, ...(mode.value === 'new' && revision.value && {schedule_revision:revision.value}),
       ...(evidence.value.length && { evidence_file_ids: evidence.value }),
       ...(props.previous && {previous_batch_id:props.previous.id}), ...(description.value.trim() && {source_description:description.value.trim()})};
-    const hash = await fileHash(source);
+    const signature = await uploadSignature(body);
     if (!alive || props.writesPaused) return;
     const { data } = await uploadHourBatch({path:{id:props.activityId},body,
-      headers:command.headers('upload_hour_batch',props.activityId,{...body,file:[source.name,hash]}),throwOnError:true});
+      headers:command.headers('upload_hour_batch',props.activityId,signature),throwOnError:true});
     command.confirmed();
     if (!alive) return;
     created.value = data.data.id;
@@ -71,7 +71,7 @@ async function upload() {
 <template>
   <form class="hour-form" @submit.prevent="upload">
     <h3>{{ previous ? '修正后重新上传' : '上传时长表' }}</h3>
-    <p>使用“时长录入”工作表，最多 5 MB、5,000 条非空记录<a class="button compact" :href="templateUrl" download="志愿时长录入模板_v1.5.xlsx">下载空白模板</a></p>
+    <p>使用“时长录入”工作表，{{ workbookHint }}<a class="button compact" :href="templateUrl" download="志愿时长录入模板_v1.5.xlsx">下载空白模板</a></p>
     <fieldset :disabled="unavailable">
       <label>工作簿<input type="file" accept=".xlsx" @change="select" required /></label>
       <div class="hour-controls">

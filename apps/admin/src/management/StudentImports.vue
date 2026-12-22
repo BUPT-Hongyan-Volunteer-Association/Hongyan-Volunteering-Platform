@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fileHash } from '@hongyan/ui/files';
+import { canRetryUpload, uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
 import { useJobPoll } from '@hongyan/ui/useJobPoll';
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { message, noAccess, pageNumber } from '@hongyan/ui/usePageRead';
@@ -178,10 +178,8 @@ function acceptFile(next: File | undefined) {
   if (!next || busy.value) return;
   fileError.value = chosenName.value = '';
   failedUpload.value = undefined;
-  if (!/\.xlsx$/i.test(next.name) || next.size > 5_242_880) {
-    fileError.value = '请选择不超过 5 MB 的 .xlsx 学生建档模板';
-    return;
-  }
+  fileError.value = workbookError(next, '学生建档模板');
+  if (fileError.value) return;
   chosenName.value = next.name;
   void uploadFile(next);
 }
@@ -209,12 +207,11 @@ async function uploadFile(source: File) {
   writeFailure.value = undefined;
   notice.value = '';
   try {
-    const hash = await fileHash(source);
-    const headers = command.headers('upload_student_import', '', { file: [source.name, hash] });
+    const body = { file: source };
+    const signature = await uploadSignature(body);
+    if (!currentRoute(version)) return;
     const result = await uploadStudentImport({
-      body: { file: source },
-      headers,
-      throwOnError: true,
+      body, headers: command.headers('upload_student_import', '', signature), throwOnError: true,
     });
     command.confirmed();
     if (!currentRoute(version)) return;
@@ -231,8 +228,7 @@ async function uploadFile(source: File) {
     if (!currentRoute(version)) return;
     fileError.value = message(reason);
     if (noAccess(reason)) readFailed(reason);
-    else if (!(reason instanceof ApiError) || !reason.status || reason.status >= 500 || reason.status === 429)
-      failedUpload.value = source;
+    else if (canRetryUpload(reason)) failedUpload.value = source;
   } finally {
     if (!disposed) busy.value = false;
   }
@@ -351,7 +347,7 @@ watch(
   >
     <UiIcon name="Upload" />
     <p>{{ dragging ? '松开即上传' : '拖拽文件到此处，或点击选择' }}</p>
-    <small v-if="chosenName">{{ chosenName }}</small>
+    <small>{{ chosenName || workbookHint }}</small>
   </div>
   <p v-if="busy && !batchId" role="status">正在上传 {{ chosenName }}…</p>
   <p v-if="fileError" role="alert">{{ fileError }}

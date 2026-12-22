@@ -1,9 +1,9 @@
+import { hourSheet, hourColumns as headers, maxFileBytes, maxImportRows } from '@hongyan/contracts/uploads';
 import type { FieldError } from '@hongyan/contracts/types';
 import { BusinessError, invalid } from '../http.js';
 import { exportWorkbook } from '../workbook.js';
 import { readSheetParts, scanSheet, type Cell } from '../ooxml.js';
 
-const headers = ['学号', '姓名', '活动编号', '服务日期', '认证时长（小时）', '备注', '是否有违纪情况'];
 type Raw = Cell | null;
 type Structure = 'legacy_hours_6' | 'hours_misconduct_7';
 export interface HourInputRow {
@@ -32,8 +32,8 @@ function rejectIssues(issues: ReturnType<typeof workbookIssue>[]): never {
 
 export async function parseHourWorkbook(filename: string, bytes: Buffer) {
   if (!/\.xlsx$/i.test(filename)) invalid('file', '只接受 .xlsx 工作簿');
-  if (bytes.length > 5242880) invalid('file', '工作簿不能超过 5 MB');
-  const parts = await readSheetParts(bytes, '时长录入', { rejectTotals: true });
+  if (bytes.length > maxFileBytes) invalid('file', '工作簿不能超过 5 MB');
+  const parts = await readSheetParts(bytes, hourSheet, { rejectTotals: true });
   const rows: HourInputRow[] = [];
   const issues: ReturnType<typeof workbookIssue>[] = [];
   let nonempty = false;
@@ -59,7 +59,7 @@ export async function parseHourWorkbook(filename: string, bytes: Buffer) {
     bad,
     cell(column, ref, value) {
       nonempty = true;
-      if (column > (width || 7)) report(ref, '未知列存在数据');
+      if (column > (width || headers.length)) report(ref, '未知列存在数据');
       else cells[column - 1] = value;
     },
     endRow(rowNumber) {
@@ -69,7 +69,7 @@ export async function parseHourWorkbook(filename: string, bytes: Buffer) {
           cells[index]?.type !== 'text' || cells[index]?.value !== name)) bad('第 1 行', '不符合七列或旧六列表头');
         if (issues.length) rejectIssues(issues);
       } else if (nonempty) {
-        if (rows.length >= 5000) bad('第 ' + rowNumber + ' 行', '超过 5000 条非空记录');
+        if (rows.length >= maxImportRows) bad('第 ' + rowNumber + ' 行', '超过 ' + maxImportRows + ' 条非空记录');
         if (['合计', '总计'].includes(cells[0]?.value.trim() ?? '')) report('第 ' + rowNumber + ' 行', '不接受合计行');
         rows.push({
           row_number: rowNumber, ...(issues.length > rowIssueStart && { errors: issues.slice(rowIssueStart) }),

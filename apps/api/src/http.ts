@@ -1,3 +1,5 @@
+import { maxFileBytes } from '@hongyan/contracts/uploads';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { HttpException, StreamableFile } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -53,6 +55,11 @@ export function wrongState(): never {
 }
 
 // multipart 的原始文件名可能已解码，也可能仍以 Latin-1 表示 UTF-8 字节。
+// Multer 的 fileSize 包含上限本身。文件解析前仍由对应路由鉴权。
+export function fileUpload(limits: { fields: number; fieldSize?: number }) {
+  return FileInterceptor('file', { limits: { fileSize: maxFileBytes, files: 1, ...limits } });
+}
+
 export function uploadedFileName(originalName: string) {
   if (/[^\u0000-\u00ff]/.test(originalName)) return originalName;
   const decoded = Buffer.from(originalName, 'latin1').toString('utf8');

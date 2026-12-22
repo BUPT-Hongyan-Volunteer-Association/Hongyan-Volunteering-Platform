@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
-import { readXlsxSheet } from '../dist/students/xlsx.js';
+import { readXlsxSheet } from '../dist/ooxml.js';
 import { errorWorkbook, parseHourWorkbook } from '../dist/hours/workbook.js';
 import { asStrict, cell, headers, row, sheet, template, workbook } from './hour-workbook-fixture.mjs';
 

@@ -26,3 +26,17 @@ const server = [
 
 await createClient({ input: spec, output });
 await writeFile(output + '/validation.gen.ts', server.join('\n'));
+
+// 客户端和工作线程只需要上传限制、工作表名与表头。
+const hours = spec['x-template'];
+const students = spec['x-student-template'];
+const labels = Object.fromEntries(students.field_mapping.map((key, i) => [key, students.columns[i]]));
+await writeFile(output + '/uploads.gen.ts', [
+  `export const maxFileBytes = ${spec['x-max-upload-bytes']};`,
+  `export const maxImportRows = ${hours.capacity.max_data_rows};`,
+  `export const hourSheet = ${JSON.stringify(hours.worksheet)};`,
+  `export const hourColumns = ${JSON.stringify(hours.columns)} as const;`,
+  `export const studentSheet = ${JSON.stringify(students.worksheet)};`,
+  `export const studentLabels = ${JSON.stringify(labels)} as const;`,
+  '',
+].join('\n'));

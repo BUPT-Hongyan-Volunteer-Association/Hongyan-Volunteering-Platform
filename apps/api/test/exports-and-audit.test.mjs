@@ -8,7 +8,7 @@ import { createApp } from '../dist/app.js';
 import { Database } from '../dist/database.js';
 import { audit } from '../dist/audit.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
-import { readXlsxSheet } from '../dist/students/xlsx.js';
+import { readXlsxSheet } from '../dist/ooxml.js';
 import { browser } from './api-client.mjs';
 import { prepareTestDatabase } from './prepare-test-database.mjs';
 import { ledgerActivity, ledgerDay, ledgerWorkbook, seedApprovedHours } from './hour-ledger-fixture.mjs';

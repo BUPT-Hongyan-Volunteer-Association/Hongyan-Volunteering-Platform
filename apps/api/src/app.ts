@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { maxFileBytes } from '@hongyan/contracts/uploads';
 import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import {
@@ -56,18 +57,10 @@ class HttpErrorFilter implements ExceptionFilter {
     const status = error instanceof HttpException ? error.getStatus() : 500;
     const request_id = randomUUID();
     if (status === 413) {
-      // 契约未定义 413：统一按字段校验失败返回，便于上传页展示。
+      // 契约将上传超限归为字段错误。
+      const message = '文件不得超过 ' + maxFileBytes / 1024 / 1024 + ' MB（' + maxFileBytes.toLocaleString('en-US') + ' 字节）';
       response.status(422).set('Cache-Control', 'no-store').json({
-        code: 'validation_error',
-        message: '文件不得超过 5 MB（5,242,880 字节）',
-        details: [
-          {
-            field: 'file',
-            code: 'validation_error',
-            message: '文件不得超过 5 MB（5,242,880 字节）',
-          },
-        ],
-        request_id,
+        code: 'validation_error', message, details: [{ field: 'file', code: 'validation_error', message }], request_id,
       });
       return;
     }

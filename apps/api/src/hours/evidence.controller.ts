@@ -1,12 +1,11 @@
 import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import type { EvidencePurpose } from '@hongyan/contracts/types';
 import { managedScope } from '../activities/read.js';
 import { audit } from '../audit.js';
 import { studentId, type Actor, type SessionRequest } from '../auth/session.guard.js';
 import { Database, type Tx } from '../database.js';
-import { attachment, denied, invalid, isUuid, invisible, uploadedFileName } from '../http.js';
+import { fileUpload, attachment, denied, invalid, isUuid, invisible, uploadedFileName } from '../http.js';
 import { Workflow } from '../workflow.js';
 import { ExportService } from '../exports/export.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -85,7 +84,7 @@ function readableEvidence(actor: Actor, id: string): Prisma.EvidenceFileWhereInp
 export class EvidenceController {
   constructor(private db: Database, private workflow: Workflow, private exports: ExportService, private cpu: WorkbookCpu) {}
 
-  @Post() @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5242881, files: 1, fields: 5, fieldSize: 128 } }))
+  @Post() @UseInterceptors(fileUpload({ fields: 5, fieldSize: 128 }))
   async upload(@Req() req: SessionRequest, @UploadedFile() file: Upload | undefined, @Body() body: Record<string, unknown>) {
     if (!file) invalid('file', '请选择附件');
     const input = fields(body);

@@ -1,14 +1,13 @@
 import { approvedOrigin } from './read-ledger.js';
-import { Body, CallHandler, CanActivate, Controller, ExecutionContext, Get, HttpCode, Injectable, Param, ParseUUIDPipe, PayloadTooLargeException,
+import { Body, CanActivate, Controller, ExecutionContext, Get, HttpCode, Injectable, Param, ParseUUIDPipe,
   Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import type { ActivityInput } from '@hongyan/contracts/types';
 import type { SessionRequest } from '../auth/session.guard.js';
 import { audit } from '../audit.js';
 import { bindEvidence, withEvidenceFiles } from './evidence.js';
 import { Database, json, readSnapshot } from '../database.js';
-import { denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, uploadedFileName, pagination } from '../http.js';
+import { fileUpload, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, uploadedFileName, pagination } from '../http.js';
 import { managedScope } from '../activities/read.js';
 import { Workflow } from '../workflow.js';
 import { validate } from '../validation.js';
@@ -18,21 +17,10 @@ import { requestVoid, reviewBatch, submitBatch } from './batch-review.js';
 import { validScheduleRevision } from './values.js';
 import { staff } from '../auth/account-access.js';
 
-const maxSize = 5242880;
 const statuses = ['validating','invalid','ready','pending_review','approved','rejected','failed'];
 const metadataOnly = { id: true, name: true, size: true, purpose: true, created_at: true } as const;
 type QueryValues = Record<string,string>;
 type Upload = { originalname: string; buffer: Buffer };
-@Injectable()
-class HourWorkbookFile extends FileInterceptor('file', { limits: { fileSize: maxSize + 1, files: 1, fields: 64, fieldSize: 8192 } }) {
-  async intercept(context: ExecutionContext, next: CallHandler) {
-    try { return await super.intercept(context,next); }
-    catch (error) {
-      if (error instanceof PayloadTooLargeException) return invalid('file','工作簿不能超过 5 MB');
-      throw error;
-    }
-  }
-}
 function choice(value: unknown, field: string, choices: string[]) {
   if (typeof value !== 'string' || !choices.includes(value)) return invalid(field,'不支持的选项');
   return value;
@@ -70,10 +58,10 @@ export class HourBatchesController {
   constructor(private db: Database, private commands: Workflow, private worker: HourValidationWorker) {}
   @Post('organizer/activities/:id/hour-imports') @HttpCode(202)
   @UseGuards(HourUploadScope)
-  @UseInterceptors(HourWorkbookFile)
+  @UseInterceptors(fileUpload({ fields: 64, fieldSize: 8192 }))
   async upload(@Param('id', ParseUUIDPipe) id: string, @Req() req: SessionRequest,
     @UploadedFile() file: Upload | undefined, @Body() body: Record<string,unknown>) {
-    if (!file || !/\.xlsx$/i.test(file.originalname) || file.buffer.length > maxSize) return invalid('file','只接受不超过 5 MB 的 .xlsx 工作簿');
+    if (!file || !/\.xlsx$/i.test(file.originalname)) return invalid('file','只接受不超过 5 MB 的 .xlsx 工作簿');
     const source_file_name = uploadedFileName(file.originalname);
     const source_hash = digest(file.buffer);
     const input = options(body);

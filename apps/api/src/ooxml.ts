@@ -331,3 +331,34 @@ export function scanSheet(parts: Awaited<ReturnType<typeof readSheetParts>>, han
     },
   });
 }
+
+/** 读取有值的行，列从 0 开始。保留源行号和公式文本，供建档及导出回读。 */
+export type SheetCell = { column: number; type: Cell['type'] | 'formula'; text: string };
+export type SheetRow = { number: number; cells: SheetCell[] };
+
+export async function readXlsxSheet(bytes: Buffer, name: string, maxRows = Infinity) {
+  const parts = await readSheetParts(bytes, name, { maxEntries: 512, maxEntryBytes: 32 * 1024 * 1024 });
+  const rows: SheetRow[] = [];
+  let cells: SheetCell[] = [], truncated = false;
+  const done = Symbol('sheet complete');
+  try {
+    scanSheet(parts, {
+      startRow() { cells = []; },
+      cell(column, _ref, value) {
+        const text = value.type === 'boolean' ? (value.value === '1' ? 'TRUE' : 'FALSE') : value.value;
+        cells.push({ column: column - 1, type: value.type, text });
+      },
+      formula(column, _ref, formula) { cells.push({ column: column - 1, type: 'formula', text: '=' + formula }); },
+      bad: invalid,
+      report: invalid,
+      endRow(number) {
+        if (cells.length) rows.push({ number, cells });
+        if (rows.length > maxRows) {
+          truncated = true;
+          throw done;
+        }
+      },
+    });
+  } catch (error) { if (error !== done) throw error; }
+  return { rows, truncated };
+}

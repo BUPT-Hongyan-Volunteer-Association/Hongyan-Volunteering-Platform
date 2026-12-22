@@ -11701,6 +11701,7 @@ x-auth-initial-policy: student_number_suffix_6
 x-confirmed-capacity:
   scope: 本学院志协
   planning_basis: 首期预计录入 4,000–5,000 人，平台承载按第 17 章在实际部署条件下验证。
+x-max-upload-bytes: &maxUploadBytes 5242880
 x-template:
   version: v1.5
   worksheet: 时长录入
@@ -11735,10 +11736,10 @@ x-template:
   - 认证时长（小时）
   - 备注
   misconduct_policy: 上报与核实分离，reported须在整批审核页确认属实或不成立并说明。与时长在一次事务保存。处罚未启用，时长正常按已确认口径审核，不自动扣减或限制报名。
-  capacity:
+  capacity: &workbookCapacity
     prepared_rows: 200
     max_data_rows: 5000
-    max_file_bytes: 5242880
+    max_file_bytes: *maxUploadBytes
 x-naming-convention: snake_case for application-owned identifiers. Preserve OpenAPI keywords, standard HTTP headers, external
   library APIs and protocol values.
 x-auth-future-integration: 后续联系学校信息化部门对接统一身份认证。
@@ -11758,10 +11759,7 @@ x-student-template:
   - class_name
   - college
   parse_policy: 学号、姓名、年级、班级为必需表头，每行必填学号、姓名。学院列可省略，列顺序不限。学号及非空班级均为十位文本数字，保留前导零。年级接受 YYYY 或 YYYY级，统一保存为 YYYY。仅在年级留空且学号前四位为 19xx 或 20xx 时推断，非法值按原行报错并保留原值。忽略说明页、全空行和无值空列，扫描表格范围外的追加行。拒绝重复或未知表头、未知有值列、公式与合计行。同键资料冲突关联所有相关原行号。
-  capacity:
-    prepared_rows: 200
-    max_data_rows: 5000
-    max_file_bytes: 5242880
+  capacity: *workbookCapacity
 x-college-confirmations:
   C01: 学生初始密码使用学号后六位，首次登录强制改密，后续联系信息化对接统一身份认证。 重置时核验本人并撤销旧会话，具体发放渠道仍待明确。
   C02: 时长以录入单为准，不设24小时单条上限，整数部分最多三位且最多一位小数。

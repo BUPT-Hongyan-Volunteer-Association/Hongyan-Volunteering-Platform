@@ -137,7 +137,8 @@ export async function checkHourHttp(db,{activityId,bytes,fixed,ownerId,legacyWor
   const validRows = await result(await owner.raw('/hour-imports/' + extra.id + '/rows?action=add'), 200);
   assert.deepEqual(validRows.items.map(row => row.row_number), [805]);
 
-  const bad = await result(await upload(owner,Buffer.from('工作簿损坏'),randomUUID()),202);
+  // 恰好 5 MiB 必须获受理，随后才由工作线程报告工作簿内容错误。
+  const bad = await result(await upload(owner,Buffer.alloc(5242880),randomUUID()),202);
   const invalid = await settled(bad.id,'invalid');
   assert.match(invalid.error_message,/修正后重新上传/);
   await result(await retry(invalid,randomUUID()),409);

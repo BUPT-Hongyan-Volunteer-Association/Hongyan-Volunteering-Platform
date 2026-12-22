@@ -1,3 +1,4 @@
+import { maxFileBytes } from '@hongyan/contracts/uploads';
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Param, ParseUUIDPipe, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
@@ -19,7 +20,7 @@ export function parseGroupImage(data: string | undefined) {
   const encoded = data.slice(comma + 1);
   const contents = Buffer.from(encoded, 'base64');
   const size = contents.length;
-  if (!type || size > 5 * 1024 * 1024 || contents.toString('base64') !== encoded)
+  if (!type || size > maxFileBytes || contents.toString('base64') !== encoded)
     invalid('group_qr_id', '请选择不超过 5 MB 的 PNG 或 JPEG 图片');
   const isImage =
     type === 'image/png'
