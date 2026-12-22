@@ -4,7 +4,7 @@ import { managedScope } from '../activities/read.js';
 import { validRoleAt } from '../auth/account-access.js';
 import { Database, json, type Tx, readSnapshot } from '../database.js';
 import { BusinessError, denied } from '../http.js';
-import { ImportValidationQueue, type ImportClaim } from '../jobs/import-queue.js';
+import { ImportValidationQueue, type ImportClaim } from '../jobs/queue.js';
 import { WorkbookCpu } from '../jobs/workbook-cpu.js';
 import { previewActivityHours } from './preview-context.js';
 import { emptySummary, type SourceInfo } from './batch-data.js';

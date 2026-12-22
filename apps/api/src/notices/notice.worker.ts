@@ -1,3 +1,4 @@
+import { WorkerLoop } from '../jobs/queue.js';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { ActivityInput } from '@hongyan/contracts/types';
 import type { Notice, NotificationEvent } from '../generated/prisma/client.js';
@@ -41,10 +42,8 @@ const resultTexts = {
 @Injectable()
 export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NoticeWorker.name);
-  private timer?: NodeJS.Timeout;
-  private active?: Promise<void>;
+  private readonly loop = new WorkerLoop();
   private continuation?: NodeJS.Immediate;
-  private stopped = false;
   private abandoned = false;
   private lastQueueError = -Infinity;
 
@@ -52,8 +51,7 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (process.env.NOTICE_WORKER === 'off') return;
-    this.timer = setInterval(() => this.wake(), 5000);
-    this.timer.unref();
+    this.loop.start(5000, () => this.wake());
   }
 
   private wake() {
@@ -66,13 +64,12 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    this.stopped = true;
-    clearInterval(this.timer);
+    const active = this.loop.stop();
     if (this.continuation) clearImmediate(this.continuation);
-    if (!this.active) return;
+    if (!active) return;
     let timer: NodeJS.Timeout | undefined;
     try {
-      await Promise.race([this.active, new Promise<void>(resolve => {
+      await Promise.race([active, new Promise<void>(resolve => {
         timer = setTimeout(() => {
           this.abandoned = true;
           this.logger.warn('通知停机排空超过 5 秒，未完成的认领由租约恢复');
@@ -83,8 +80,7 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   drain(now?: Date): Promise<void> {
-    if (this.stopped) return Promise.resolve();
-    return this.active ??= this.processDue(now).finally(() => { this.active = undefined; });
+    return this.loop.run(() => this.processDue(now));
   }
 
   private async processDue(now?: Date) {
@@ -98,19 +94,19 @@ export class NoticeWorker implements OnModuleInit, OnModuleDestroy {
       });
       let failed = false;
       for (const { id } of due) {
-        if (this.stopped) return;
+        if (this.loop.stopped) return;
         try { await this.attempt(id, now ?? new Date()); }
         catch (error) {
           failed = true;
           this.logger.error(`通知事件处理异常 event=${id} ${errorText(error)}`);
         }
       }
-      if (failed || due.length < 50 || this.stopped) return;
+      if (failed || due.length < 50 || this.loop.stopped) return;
       if (performance.now() - start >= 250) break;
       await new Promise<void>(resolve => setImmediate(resolve));
     }
     // Take another bounded turn promptly only when the timer-driven consumer observed a backlog.
-    if (this.timer && !this.stopped) this.continuation = setImmediate(() => this.wake());
+    if (this.loop.scheduled) this.continuation = setImmediate(() => this.wake());
   }
 
   private async attempt(id: string, now: Date) {

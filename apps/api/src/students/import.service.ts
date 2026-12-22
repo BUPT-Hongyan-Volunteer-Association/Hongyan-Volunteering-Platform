@@ -17,7 +17,7 @@ import {
 } from './import.js';
 import { audit } from '../audit.js';
 import { WorkbookCpu } from '../jobs/workbook-cpu.js';
-import { ImportValidationQueue, type ImportClaim } from '../jobs/import-queue.js';
+import { ImportValidationQueue, type ImportClaim } from '../jobs/queue.js';
 import { Workflow } from '../workflow.js';
 
 export interface UploadedStudentFile {

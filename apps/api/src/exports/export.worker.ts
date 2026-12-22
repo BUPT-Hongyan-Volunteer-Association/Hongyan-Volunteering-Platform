@@ -1,3 +1,4 @@
+import { WorkerLoop } from '../jobs/queue.js';
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { Database, readSnapshot } from '../database.js';
 import { WorkbookCpu } from '../jobs/workbook-cpu.js';
@@ -12,39 +13,28 @@ const staleMs = 30 * 60 * 1000;
 @Injectable()
 export class ExportWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(ExportWorker.name);
-  private timer?: NodeJS.Timeout;
-  private cleanupTimer?: NodeJS.Timeout;
-  private active?: Promise<void>;
-  private stopped = false;
+  private readonly queue = new WorkerLoop();
+  private readonly expiry = new WorkerLoop();
 
   constructor(private db: Database, private cpu: WorkbookCpu) {}
 
   onApplicationBootstrap() {
-    this.timer = setInterval(() => this.wake(), pollMs);
-    this.timer.unref();
-    this.cleanupTimer = setInterval(() => void this.cleanup(), cleanupMs);
-    this.cleanupTimer.unref();
+    this.queue.start(pollMs, () => this.wake());
+    this.expiry.start(cleanupMs, () => this.expiry.run(() => this.cleanup()));
     this.wake();
   }
 
   async onModuleDestroy() {
-    this.stopped = true;
-    if (this.timer) clearInterval(this.timer);
-    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
-    await this.active;
+    await Promise.all([this.queue.stop(), this.expiry.stop()]);
   }
 
   wake() {
-    if (this.stopped || this.active) return;
-    this.active = this.drain()
-      .catch((error) => this.logger.error('导出批处理异常', error instanceof Error ? error.stack : String(error)))
-      .finally(() => {
-        this.active = undefined;
-      });
+    void this.queue.run(() => this.drain().catch(error =>
+      this.logger.error({ worker: 'export', error: error.name })));
   }
 
   private async drain() {
-    while (!this.stopped) {
+    while (!this.queue.stopped) {
       const claim = await this.db.$transaction(async (tx) => {
         const [row] = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM export_job
@@ -82,7 +72,7 @@ export class ExportWorker implements OnApplicationBootstrap, OnModuleDestroy {
           },
         });
       } catch (error) {
-        this.logger.error('导出文件生成失败 ' + claim.id, error instanceof Error ? error.stack : String(error));
+        this.logger.error({ worker: 'export', job: claim.id, error: error instanceof Error ? error.name : 'UnknownError' });
         await this.db.exportJob.updateMany({
           where: { id: claim.id, status: 'running', version: claim.version },
           data: { status: 'failed', version: { increment: 1 }, error_message: '文件生成失败，请重新导出' },
@@ -101,7 +91,7 @@ export class ExportWorker implements OnApplicationBootstrap, OnModuleDestroy {
         data: { status: 'expired', contents: null, version: { increment: 1 } },
       });
     } catch (error) {
-      this.logger.error('清理过期导出文件失败', error instanceof Error ? error.stack : String(error));
+      this.logger.error({ worker: 'export-expiry', error: error instanceof Error ? error.name : 'UnknownError' });
     }
   }
 }

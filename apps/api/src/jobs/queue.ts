@@ -1,43 +1,55 @@
 import { Logger } from '@nestjs/common';
-import { Database } from '../database.js';
+import type { Database } from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 
 export type ImportClaim = { id: string; version: number; validation_lease_until: Date };
 type Table = 'student_import_batch' | 'hour_import_batch';
 
-// One live lease per kind across all application instances. A crashed process relinquishes its batch after two
-// minutes. Every final write fences on the exact lease and version returned by PostgreSQL.
-export class ImportValidationQueue {
+// 同一进程的定时和主动唤醒只运行一轮。停止后不接新工作，调用方决定如何等待在途任务。
+export class WorkerLoop {
   private timer?: NodeJS.Timeout;
   private active?: Promise<void>;
-  private stopped = false;
+  stopped = false;
+
+  get scheduled() { return !!this.timer && !this.stopped; }
+
+  start(intervalMs: number, tick: () => void) {
+    this.timer ??= setInterval(tick, intervalMs).unref();
+  }
+
+  run(task: () => Promise<void>) {
+    if (this.stopped) return Promise.resolve();
+    return this.active ??= task().finally(() => { this.active = undefined; });
+  }
+
+  stop() {
+    this.stopped = true;
+    clearInterval(this.timer);
+    return this.active;
+  }
+}
+
+// 同类导入跨实例同时只允许一份有效租约。完成和失败回写均核验认领版本和租约。
+export class ImportValidationQueue {
+  private readonly loop = new WorkerLoop();
 
   constructor(private db: Database, private table: Table, private validate: (claim: ImportClaim) => Promise<void>,
     private fail: (claim: ImportClaim) => Promise<unknown>) {}
 
   start() {
-    if (this.timer) return this.wake();
-    this.timer = setInterval(() => this.wake(), 3000);
-    this.timer.unref();
-    this.wake();
+    this.loop.start(3000, () => this.wake());
+    void this.wake();
   }
 
   wake() {
-    if (this.stopped || this.active) return this.active;
-    this.active = this.drain().catch(error => Logger.error({ worker: this.table, error: error.name }))
-      .finally(() => { this.active = undefined; });
-    return this.active;
+    return this.loop.run(() => this.drain().catch(error => Logger.error({ worker: this.table, error: error.name })));
   }
 
-  async stop() {
-    this.stopped = true;
-    clearInterval(this.timer);
-    await this.active;
-  }
+  stop() { return this.loop.stop(); }
 
   private async drain() {
     const table = Prisma.raw(this.table);
-    while (!this.stopped) {
+    while (!this.loop.stopped) {
       const claim = await this.db.$transaction(async tx => {
         // Serialize allocation of this kind only. READ COMMITTED gives the claim statement a
         // fresh snapshot after a competing allocator commits. Parsing holds no transaction.

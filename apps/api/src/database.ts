@@ -18,7 +18,7 @@ export class Database extends PrismaClient implements OnModuleInit, OnApplicatio
   }
 
   async onModuleInit() {
-    await this.$connect();
+    // 首条查询建立真实连接，不让仅创建了连接池的进程提前监听端口。
     await this.$queryRaw`SELECT 1`;
   }
 
