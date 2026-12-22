@@ -96,8 +96,8 @@ function decide(decision: 'approved' | 'rejected') {
         >
           <span class="item-icon"><UiIcon name="DocumentChecked" /></span>
           <div>
-            <strong>{{ r.title }} · 版本 {{ r.revision }}</strong
-            ><small v-if="r.created_at">送审 {{ localDateTime(r.created_at) }}</small>
+            <strong>{{ r.title }} <span>· 版本 {{ r.revision }}</span></strong>
+            <small v-if="r.created_at">送审 {{ localDateTime(r.created_at) }}</small>
           </div>
           <span class="row-end"
             ><span class="state-chip" :class="{ attention: r.status === 'pending' && !(result && r.id === id) }">{{
@@ -150,11 +150,13 @@ function decide(decision: 'approved' | 'rejected') {
         </section>
         <section v-if="review.item_availability?.length" aria-label="报名人数汇总">
           <h3>报名人数汇总 · {{ review.published_registration_revision == null ? '送审版 ' + review.revision : '当前公开版 ' + review.published_registration_revision }}</h3>
-          <div class="scroll-table inventory-table" tabindex="0" aria-label="各报名项人数"><table>
+          <div class="scroll-table record-table-stacked inventory-table" tabindex="0" aria-label="各报名项人数"><table>
             <thead><tr><th scope="col">报名项</th><th scope="col">待处理</th><th scope="col">已录取 / 名额</th><th scope="col">候补 / 名额</th></tr></thead>
             <tbody><tr v-for="item in review.item_availability" :key="item.item_id || 'whole'">
-              <th scope="row">{{ item.item_label }}</th><td>{{ item.submitted_count }}</td>
-              <td>{{ item.accepted_count }} / {{ item.capacity }}</td><td>{{ item.waitlisted_count }} / {{ item.waitlist_capacity }}</td>
+              <th scope="row">{{ item.item_label }}</th>
+              <td data-label="待处理">{{ item.submitted_count }}</td>
+              <td data-label="已录取 / 名额">{{ item.accepted_count }} / {{ item.capacity }}</td>
+              <td data-label="候补 / 名额">{{ item.waitlisted_count }} / {{ item.waitlist_capacity }}</td>
             </tr></tbody>
           </table></div>
         </section>
@@ -183,6 +185,7 @@ function decide(decision: 'approved' | 'rejected') {
   </RecordWorkspace>
 </template>
 <style scoped>
+.entry-list strong span { white-space: nowrap; }
 .entry-list small {
   display: block;
   color: var(--muted);
@@ -222,7 +225,7 @@ function decide(decision: 'approved' | 'rejected') {
   font-weight: 550;
 }
 .inventory-table th[scope="row"] {
-  max-width: min(22rem, 45vw);
+  max-width: 22rem;
   white-space: normal;
   overflow-wrap: anywhere;
 }
