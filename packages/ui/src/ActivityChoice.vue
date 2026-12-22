@@ -17,7 +17,7 @@ const { data, loading, error, refresh } = usePageRead(
     const query = { q: term || undefined, page, page_size: size };
     const response = props.scope === 'appeal'
       ? await listMyAppealActivities({ ...options, query: { ...query, status } })
-      : await listManagedActivities({ ...options, query: { ...query, scope: props.scope, revision_scope: 'published' } });
+      : await listManagedActivities({ ...options, query: { ...query, scope: props.scope, revision_scope: 'published', projection: 'compact' } });
     return response.data.data;
   }, () => emit('denied'),
 );

@@ -28,7 +28,7 @@ function applySearch(q: string) {
 }
 const { list: data, changing, loading, error, load, clear } = useActivityRead(async signal => {
   const { data } = await listManagedActivities({
-    query: { scope: 'managed', q: term.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true,
+    query: { scope: 'managed', projection: 'summary', q: term.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true,
   });
   return data.data;
 });
