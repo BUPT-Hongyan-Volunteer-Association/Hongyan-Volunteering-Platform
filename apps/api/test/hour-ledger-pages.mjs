@@ -160,15 +160,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
   const entry = student.getByRole('article').filter({ hasText: title });
   await shown(text(entry, '无报名记录'));
   await shown(text(entry, '已确认 2.0 小时'));
-  const notices = await holdResponse(student, url =>
-    url.pathname.endsWith('/me/notices') && url.searchParams.get('activity_id') === activity.id, { status: 503 });
-  try {
-    await button(entry, '查看参与').click();
-    await notices.received;
-    await shown(text(entry, '正在读取通知…'));
-    await shown(link(entry, '查看本活动时长'));
-  } finally { await notices.release(); }
-  await button(entry, '重读通知').click();
+  await button(entry, '查看参与').click();
   await shown(text(entry, title + '时长审核结果'));
   for (const label of ['查看本活动通知', '查看本活动时长', '活动记录与反馈'])
     assert.equal(new URL(await link(entry, label).getAttribute('href'), web).searchParams.get('activity_id'), activity.id);

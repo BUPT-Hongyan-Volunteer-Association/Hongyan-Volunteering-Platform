@@ -5,6 +5,7 @@ import type { Tx } from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { approvedOrigin } from '../hours/read-ledger.js';
 import { invalid, isUuid } from '../http.js';
+import { studentFollowUp } from '../notices/receipts.js';
 import { registrationView } from './registration.js';
 
 export const pendingRequests = { where: { status: 'pending' }, select: { id: true, kind: true } };
@@ -44,7 +45,16 @@ export async function participationPage(tx: Tx, student_id: string, query: Recor
     select: {
       id: true,
       registrations: { where: own, orderBy: [{ submitted_at: 'desc' }, { id: 'asc' }], include: { exit_requests: pendingRequests } },
-      _count: { select: { incidents: { where: own }, hour_appeals: { where: own } } },
+      notices: {
+        where: { receipts: { some: own } },
+        orderBy: [{ published_at: 'desc' }, { id: 'asc' }], take: 3,
+        select: { id: true, title: true, published_at: true,
+          receipts: { where: own, select: { read_at: true, acknowledged_at: true } } },
+      },
+      _count: { select: {
+        incidents: { where: own }, hour_appeals: { where: own },
+        notices: { where: { receipts: { some: { student_id, ...studentFollowUp(student_id) } } } },
+      } },
     },
   });
   const byActivity = new Map(records.map(r => [r.id, r]));
@@ -53,12 +63,16 @@ export async function participationPage(tx: Tx, student_id: string, query: Recor
   });
   const totals = new Map(hours.map(r => [r.activity_id, r._sum.hours?.toFixed(1)]));
   const items = activities.map(({ id, activity_code, title, status, schedule, campus, location }): Participation => {
-    const { registrations, _count } = byActivity.get(id)!;
+    const { registrations, notices, _count } = byActivity.get(id)!;
     const scope = status !== 'archived' ? 'public' : registrations.some(r => r.status === 'accepted') ? 'mine' : undefined;
     return {
       activity_id: id, activity_code, activity_title: title, activity_status: status,
       ...(scope && { activity_scope: scope, schedule, campus, location }),
       registrations: registrations.map(r => ({ ...registrationView(r), ...pendingRequestId(r.exit_requests) })),
+      pending_notice_count: _count.notices,
+      recent_notices: notices.map(({ id, title, published_at, receipts: [receipt] }) => ({
+        id, title, published_at: published_at.toISOString(), read: !!receipt.read_at, acknowledged: !!receipt.acknowledged_at,
+      })),
       total_hours: totals.get(id) ?? '0.0', incident_count: _count.incidents, appeal_count: _count.hour_appeals,
     };
   });

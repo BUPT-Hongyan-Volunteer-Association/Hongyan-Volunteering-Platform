@@ -685,7 +685,7 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await visible(page.getByRole('heading', {name:'我的管理活动'}));
         await link(page, '活动发现').click();
         await link(page, demoActivities.open.title).click();
-        assert.equal(await page.locator('a[href="/registrations"]').count(), 0);
+        assert.equal(await page.locator('a[href^="/registrations"]').count(), 0);
         assert.equal(await button(page, '申请报名').isEnabled(), false);
         await page.goto(web + '/registrations');
         await visible(page.getByRole('alert').filter({ hasText: '当前账号无学生个人页面权限' }));

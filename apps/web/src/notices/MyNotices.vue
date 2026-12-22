@@ -116,7 +116,7 @@ const rows = computed(() =>
     context: kinds[notice.notice_kind] + ' · 第 ' + notice.information_version + ' 版',
     status: state(notice).label,
     summary: notice.body,
-    date: notice.published_at,
+    date: notice.published_at, datePrefix: '发布于',
     unread: !notice.read_at,
     notice,
   })),

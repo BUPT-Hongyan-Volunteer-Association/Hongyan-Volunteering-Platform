@@ -21,7 +21,7 @@ onListReturn(data);
 const records = computed(() => (data.value?.items ?? []).map(batch => ({
   to: { name: 'hour-batch', params: { id: activityId, item: batch.id }, query: route.query },
   id: batch.id, title: batch.source_file_name ?? batch.batch_code, status: statuses[batch.status],
-  date: batch.created_at, summary: modes[batch.mode],
+  date: batch.created_at, datePrefix: '上传于', summary: modes[batch.mode],
 })));
 </script>
 <template>

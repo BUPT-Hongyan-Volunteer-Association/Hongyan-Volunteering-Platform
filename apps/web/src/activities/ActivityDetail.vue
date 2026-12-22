@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { registrationItemLabel, serviceDateText } from '@hongyan/contracts/activity';
 import { computed, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { useListEntry } from '@hongyan/ui/onPageReturn';
 import UiIcon, { type IconName } from '@hongyan/ui/UiIcon.vue';
 import ActivitySignup from './ActivitySignup.vue';
 import { activityPrimaryStatus, capacityUnit, localDateTime as date } from '@hongyan/ui/activityDisplay';
@@ -24,6 +26,11 @@ const registrationReturn =
   /^\/registrations(?:\/[a-f0-9-]+)?(?:\?|$)/i.test(registrationPath)
     ? registrationPath
     : undefined;
+const entry = useListEntry();
+const fromRegistration = registrationReturn ? useRouter().resolve(registrationReturn) : undefined;
+const registrationBack = computed(() => fromRegistration && {
+  path: fromRegistration.path, query: fromRegistration.query, state: entry.value,
+});
 const noticePath = window.history.state?.noticeReturn;
 const noticeReturn = typeof noticePath === 'string' && /^\/notices\/[a-f0-9-]+(?:\?|$)/i.test(noticePath)
   ? noticePath : undefined;
@@ -51,9 +58,10 @@ const conditions: [keyof Activity, string, IconName][] = [
   <article class="activity-detail">
     <div class="detail-top">
       <RouterLink class="button compact"
-        :to="noticeReturn || registrationReturn || scheduleReturn || { path: '/', query: $route.query }"
+        :to="noticeReturn || registrationBack || scheduleReturn || { path: '/', query: $route.query }"
         ><UiIcon name="ArrowLeft" />{{ backLabel }}</RouterLink
-      ><RouterLink class="button compact" v-if="showRegistrations" to="/registrations">我的参与</RouterLink>
+      ><RouterLink class="button compact" v-if="showRegistrations && fromRegistration?.path !== '/registrations'"
+        :to="{ path: '/registrations', query: { activity_id: activity.id } }">我的参与</RouterLink>
     </div>
     <header class="title">
       <h1>{{ activity.title }}</h1>

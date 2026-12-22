@@ -77,6 +77,12 @@ export function useNoticeActions(reload: () => void, revoke: () => void, updated
     feedback.value = '';
     revoke();
   }
+  onScopeDispose(() => { active = false; });
+  onInboxEvents(reload, denied, updated);
+  return { busy, feedback, markRead, ack };
+}
+
+export function onInboxEvents(reload: () => void, denied: () => void, updated: (ackId?: string) => void = reload) {
   const update = (event: Event) => updated((event as CustomEvent<string>).detail);
   onPageReturn(reload);
   onMounted(() => {
@@ -85,10 +91,8 @@ export function useNoticeActions(reload: () => void, revoke: () => void, updated
     window.addEventListener('hongyan-notice-updated', update);
   });
   onScopeDispose(() => {
-    active = false;
     window.removeEventListener('hongyan-inbox-denied', denied);
     window.removeEventListener('hongyan-inbox-changed', reload);
     window.removeEventListener('hongyan-notice-updated', update);
   });
-  return { busy, feedback, markRead, ack };
 }
