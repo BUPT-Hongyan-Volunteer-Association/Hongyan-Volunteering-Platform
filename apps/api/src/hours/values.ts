@@ -1,12 +1,9 @@
+import { dayMs, parseCalendarDate } from '@hongyan/contracts/calendar';
 import type { ActivitySchedule } from '@hongyan/contracts/types';
 import { serviceDayMilliseconds } from '../activities/schedule.js';
 import type { HourInputRow } from './workbook.js';
-import { parseCalendarDate } from '@hongyan/contracts/activity';
-
-export { localDate as beijingDay } from '@hongyan/contracts/activity';
 
 type Raw = HourInputRow['service_date'];
-const dayMs = 86400000;
 
 // 冻结的预览明细与修复组来自 JSON，版本须能精确对应 PostgreSQL 的正整数列。
 export function validScheduleRevision(value: unknown): value is number {

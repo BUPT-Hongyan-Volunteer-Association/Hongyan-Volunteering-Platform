@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { computed, ref } from 'vue';
 import { getHourReconciliation, type GetHourReconciliationData, type HourBatch, type HourReconciliationStatus } from '@hongyan/contracts';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import StatusFilter from '@hongyan/ui/StatusFilter.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
 import { onPageOverflow, usePageRead } from '@hongyan/ui/usePageRead';
 

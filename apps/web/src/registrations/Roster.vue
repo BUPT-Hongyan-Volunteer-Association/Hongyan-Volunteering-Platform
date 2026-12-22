@@ -1,4 +1,5 @@
 <script lang="ts">
+import { timeZone } from '@hongyan/contracts/calendar';
 import { maxItems, maxLength } from '@hongyan/contracts/fields';
 // 仅携带离开名单的提示，不跨活动保存个人数据。
 let selectionClearedOnLeave = false;
@@ -41,7 +42,7 @@ const route = useRoute(),
   inspected = ref<Registration>();
 selectionClearedOnLeave = false;
 const time = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
+  timeZone,
   month: '2-digit',
   day: '2-digit',
   hour: '2-digit',

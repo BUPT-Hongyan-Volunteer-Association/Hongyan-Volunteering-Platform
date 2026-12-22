@@ -1,3 +1,4 @@
+import { timeZone } from '@hongyan/contracts/calendar';
 import { lastServiceEnd } from '@hongyan/contracts/activity';
 import type { ActivityInput, ReasonAction } from '@hongyan/contracts/types';
 import { audit } from '../audit.js';
@@ -11,7 +12,7 @@ export async function createActivity(tx: Tx, content: ActivityInput, actorId: st
   status: 'draft' | 'archived', image?: ReturnType<typeof parseGroupImage>) {
   const now = new Date();
   const [seq] = await tx.$queryRaw<{ n: bigint }[]>`SELECT nextval('activity_code_seq') AS n`;
-  const year = now.toLocaleDateString('en', { year: 'numeric', timeZone: 'Asia/Shanghai' });
+  const year = now.toLocaleDateString('en', { year: 'numeric', timeZone });
   const archived = status === 'archived';
   const row = await tx.activity.create({
     data: {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { computed, ref, watch } from 'vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import type { QuestionVersion } from '@hongyan/contracts';
 
 const props = defineProps<{ versions: QuestionVersion[]; initial?: string }>();

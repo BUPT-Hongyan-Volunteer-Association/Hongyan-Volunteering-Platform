@@ -1,6 +1,6 @@
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { registrationItemLabel } from '@hongyan/contracts/activity';
 import type { RegistrationItem } from '@hongyan/contracts';
-import { localDateTime } from './activityDisplay';
 import type { IconName } from './UiIcon.vue';
 
 type Field = [

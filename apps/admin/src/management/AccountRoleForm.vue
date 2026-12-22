@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { beijingInput, offset } from '@hongyan/contracts/calendar';
 import { maxLength } from '@hongyan/contracts/fields';
 import DiscardFormButton from '@hongyan/ui/DiscardFormButton.vue';
-import { beijingInput, beijingISO } from '@hongyan/ui/activityDisplay';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
 import { computed, nextTick, ref } from 'vue';
 import { ApiError, isCsrfMismatch, createCommand, setAccountRoles, type AccountRoles, type AccountSummary, type RoleReplacement } from '@hongyan/contracts';
@@ -51,9 +51,9 @@ async function submit() {
     reason: reason.value.trim(), roles: props.account.roles.filter(grant => grant.role !== props.role) };
   if (!body.reason) { error.value = '请填写办理原因'; return; }
   if (!removing) {
-    const expiry = term.value === 'limited' ? Date.parse(end.value + '+08:00') : undefined;
+    const expiry = term.value === 'limited' ? Date.parse(end.value + offset) : undefined;
     if (expiry !== undefined && !(expiry > Date.now())) { error.value = '请选择未来的北京时间'; return; }
-    body.roles.push({ role: props.role, ...(expiry !== undefined && { expires_at: beijingISO(end.value) }) });
+    body.roles.push({ role: props.role, ...(expiry !== undefined && { expires_at: new Date(expiry).toISOString() }) });
   }
   busy.value = true;
   error.value = '';

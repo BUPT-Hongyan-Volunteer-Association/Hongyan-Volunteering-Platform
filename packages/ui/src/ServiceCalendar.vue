@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { localDate } from '@hongyan/contracts/calendar';
 import { computed, ref, watch } from 'vue';
 import UiIcon from './UiIcon.vue';
-import { localDate } from '@hongyan/contracts/activity';
 
 const props = defineProps<{ selected: string; picker?: boolean }>();
 const emit = defineEmits<{ select: [date: string] }>();

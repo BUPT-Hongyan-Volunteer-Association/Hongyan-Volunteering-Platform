@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import './notices.css';
 import { computed, ref } from 'vue';
 import { listMyNotices } from '@hongyan/contracts';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';

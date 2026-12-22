@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { maxLength } from '@hongyan/contracts/fields';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import {
@@ -8,7 +9,6 @@ import {
 } from '@hongyan/contracts';
 import Pager from '@hongyan/ui/Pager.vue';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { pageCount, message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 import { requestKinds, requestStates, type RequestKind } from './labels';
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { searchLength } from '@hongyan/contracts/fields';
 import './notices.css';
 import { computed, inject, ref, watch, watchEffect } from 'vue';
@@ -9,7 +10,6 @@ import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import RecordSummaryList from '@hongyan/ui/RecordSummaryList.vue';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { onListReturn, useListEntry } from '@hongyan/ui/onPageReturn';
 import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 

@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { beijingISO } from '@hongyan/contracts/calendar';
 import { maxLength } from '@hongyan/contracts/fields';
 import { ref, watch } from 'vue';
 import { ApiError, createCommand, createHistoricalActivity, findHistoricalActivityOwner, type Activity } from '@hongyan/contracts';
-import { beijingISO } from '@hongyan/ui/activityDisplay';
 import { message, usePageRead } from '@hongyan/ui/usePageRead';
 
 const title = ref(''), location = ref(''), source = ref(''), start = ref(''), end = ref(''), username = ref('');

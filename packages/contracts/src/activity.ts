@@ -1,3 +1,4 @@
+import { dayMs, localDate, localStamp, offset, startOfDay } from '@hongyan/contracts/calendar';
 import { campusDirectory } from '@hongyan/contracts/fields';
 import type { Activity, ActivityInput, ItemInventory, RegistrationItem, ActivitySchedule, ScheduleSlot, DateRangeSchedule, Registration, RegistrationDecision } from './generated/types.gen.js';
 
@@ -98,21 +99,11 @@ export function matchesCampus(value: string | undefined, filter: string) {
   return name === selected || campusRules[name]?.includes?.includes(selected) === true;
 }
 
-export function parseCalendarDate(value: unknown): Date | null {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return null;
-  const date = new Date(value + 'T00:00:00Z');
-  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value + 'T') ? date : null;
-}
-
-export const localDate = (value: string | number | Date) =>
-  new Date(new Date(value).getTime() + 8 * 3600000).toISOString().slice(0, 10);
-
 export function serviceSlotText(start: string, end: string, shownDate?: string) {
-  const beijing = (value: string) => new Date(Date.parse(value) + 8 * 3600000).toISOString();
-  const first = beijing(start), last = beijing(end);
+  const first = localStamp(start), last = localStamp(end);
   const date = first.slice(0, 10);
   const prefix = date === shownDate ? '' : date + ' ';
-  if (first.endsWith('T00:00:00.000Z') && Date.parse(end) - Date.parse(start) === 86400000)
+  if (first.endsWith('T00:00:00.000Z') && Date.parse(end) - Date.parse(start) === dayMs)
     return prefix + '全天';
   const from = prefix + first.slice(11, 16);
   return date === last.slice(0, 10)
@@ -147,7 +138,7 @@ export function serviceDateText(schedule?: ActivitySchedule | ServiceDates) {
 export function serviceWindow(schedule?: ActivitySchedule | ServiceDates) {
   const { duration_start_date: first, duration_end_date: last } = serviceDates(schedule);
   if (!first || !last) return undefined;
-  return { start: Date.parse(first + 'T00:00:00+08:00'), end: Date.parse(last + 'T00:00:00+08:00') + 86400000 };
+  return { start: startOfDay(first), end: startOfDay(last) + dayMs };
 }
 
 /** 整项活动的办理边界，日期范围包括结束日全天。 */
@@ -156,8 +147,6 @@ export function activityBounds(schedule?: ActivitySchedule) {
     return { start: Date.parse(schedule.starts_at), end: Date.parse(schedule.ends_at) };
   return serviceWindow(schedule);
 }
-
-const day = 86_400_000;
 
 export function* occurrences(
   schedule: ActivitySchedule,
@@ -169,8 +158,8 @@ export function* occurrences(
       yield {
         field: 'schedule',
         slot: {
-          starts_at: start + 'T00:00:00+08:00',
-          ends_at: new Date(Date.parse(end + 'T00:00:00+08:00') + day).toISOString(),
+          starts_at: start + 'T00:00:00' + offset,
+          ends_at: new Date(startOfDay(end) + dayMs).toISOString(),
         },
       };
     return;
@@ -189,23 +178,23 @@ export function* occurrences(
   let lastDay = Date.parse(schedule.duration_end_date);
   if (weeklyWindow) {
     // 周规则允许次日结束，窗口首日需一并检查前一天开始的服务。
-    firstDay = Math.max(firstDay, Date.parse(localDate(weeklyWindow.from)) - day);
+    firstDay = Math.max(firstDay, Date.parse(localDate(weeklyWindow.from)) - dayMs);
     if (weeklyWindow.to !== undefined)
       lastDay = Math.min(lastDay, Date.parse(localDate(weeklyWindow.to - 1)));
   }
   const excluded = new Set(schedule.excluded_dates);
-  for (let t = firstDay; t <= lastDay; t += day) {
+  for (let t = firstDay; t <= lastDay; t += dayMs) {
     const date = new Date(t);
     const localDay = date.toISOString().slice(0, 10);
     if (excluded.has(localDay)) continue;
     for (const [i, rule] of schedule.weekly_slots.entries()) {
       if (rule.weekday !== (date.getUTCDay() || 7)) continue;
-      const endDay = new Date(t + rule.end_day_offset * day).toISOString().slice(0, 10);
+      const endDay = new Date(t + rule.end_day_offset * dayMs).toISOString().slice(0, 10);
       yield {
         field: 'schedule.weekly_slots.' + i,
         slot: {
-          starts_at: localDay + 'T' + rule.start_time + '+08:00',
-          ends_at: endDay + 'T' + rule.end_time + '+08:00',
+          starts_at: localDay + 'T' + rule.start_time + offset,
+          ends_at: endDay + 'T' + rule.end_time + offset,
         },
       };
     }
@@ -221,9 +210,9 @@ export function lastServiceEnd(schedule?: ActivitySchedule, boundsEnd?: number):
   let tail: { from: number; to: number } | undefined;
   if (schedule.schedule_type === 'weekly') {
     // 任一周规则在末尾连续被排除 N 次，向前 N+1 周就能找到最后一场。补场始终完整参与计算。
-    const to = Date.parse(schedule.duration_end_date + 'T00:00:00+08:00') + day;
+    const to = startOfDay(schedule.duration_end_date) + dayMs;
     const weeks = (schedule.excluded_dates?.length ?? 0) + 1;
-    tail = { from: to - weeks * 7 * day, to };
+    tail = { from: to - weeks * 7 * dayMs, to };
   }
   let last: number | undefined;
   for (const { slot } of occurrences(schedule, tail)) {

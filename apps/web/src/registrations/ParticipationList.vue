@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { searchLength } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listMyParticipations, type CustomSchedule, type Participation, type Registration, type WeeklySchedule } from '@hongyan/contracts';
 import { registrationLabels, registrationItemLabel, serviceDateText } from '@hongyan/contracts/activity';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { fieldValue } from '@hongyan/ui/activityFields';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';

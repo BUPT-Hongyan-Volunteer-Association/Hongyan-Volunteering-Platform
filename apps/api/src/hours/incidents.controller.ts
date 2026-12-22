@@ -1,3 +1,4 @@
+import { localDate, parseCalendarDate } from '@hongyan/contracts/calendar';
 import { incidentLabels, incidentParticipants } from './incident-data.js';
 import { Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
 import type { ActivityInput, Incident as View, IncidentEdit, IncidentInput, ReasonAction } from '@hongyan/contracts/types';
@@ -13,16 +14,15 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { bindEvidence, evidenceFileView, withEvidenceFiles } from './evidence.js';
 import { enqueueHourNotices } from './events.js';
 import { dateText, lockLedger } from './ledger-data.js';
-import { beijingDay, normalizeFact } from './values.js';
+import { normalizeFact } from './values.js';
 import { staff } from '../auth/account-access.js';
-import { parseCalendarDate } from '@hongyan/contracts/activity';
 
 type Audience = 'own' | 'staff' | 'organizer';
 type IncidentWithEvidence = Prisma.IncidentGetPayload<{ include: typeof withEvidenceFiles }>;
 
 function incidentFields(input: IncidentEdit | IncidentInput, now: Date) {
   const day = parseCalendarDate(input.service_date);
-  if (!day || input.service_date > beijingDay(now)) invalid('service_date', '请选择有效且非未来的日期');
+  if (!day || input.service_date > localDate(now)) invalid('service_date', '请选择有效且非未来的日期');
   const facts = normalizeFact(input.facts);
   if (!facts) invalid('facts', '请填写情况说明');
   return { service_date: day, occurred_at: null, facts, kind: input.kind };

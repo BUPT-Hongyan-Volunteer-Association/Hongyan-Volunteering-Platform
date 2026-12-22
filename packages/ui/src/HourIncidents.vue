@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { maxLength } from '@hongyan/contracts/fields';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -12,7 +13,6 @@ import DiscardFormButton from './DiscardFormButton.vue';
 import IncidentEvidencePublication from './IncidentEvidencePublication.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
-import { localDateTime } from './activityDisplay';
 import { incidentKinds } from './hourDisplay';
 import { message, noAccess, onPageOverflow, usePageRead } from './usePageRead';
 

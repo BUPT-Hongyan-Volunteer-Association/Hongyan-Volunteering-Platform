@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dateWindow, localDateTime, validDate, validUnit, windowLabel } from '@hongyan/contracts/calendar';
 import { searchLength } from '@hongyan/contracts/fields';
 import { occurrences, serviceDates, serviceDateText, serviceSlotText } from '@hongyan/contracts/activity';
 import { hasStudentAccess } from '../identity';
@@ -12,14 +13,7 @@ import {
   type Profile,
   type Registration,
 } from '@hongyan/contracts';
-import { dateWindow, validDate, validUnit, windowLabel } from '@hongyan/ui/timeWindow';
-import {
-  activityPrimaryStatus,
-  capacityUnit,
-  localDateTime,
-  phaseLabels,
-  phaseOptions,
-} from '@hongyan/ui/activityDisplay';
+import { activityPrimaryStatus, capacityUnit, phaseLabels, phaseOptions } from '@hongyan/ui/activityDisplay';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 const ActivityDetail = defineAsyncComponent(() => import('./ActivityDetail.vue'));
 const ServiceCalendar = defineAsyncComponent(() => import('@hongyan/ui/ServiceCalendar.vue'));

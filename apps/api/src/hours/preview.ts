@@ -1,8 +1,9 @@
+import { dayMs, localDate, startOfDay } from '@hongyan/contracts/calendar';
 import { maxLength, studentNumber } from '@hongyan/contracts/fields';
 import type { ActivitySchedule, FieldError, HourMisconductReview, HourRow, HourWarning } from '@hongyan/contracts/types';
 import { invalid } from '../http.js';
 import { dayKey, factKey, indexHistory, recordKey, tenths, type HourHistory } from './ledger-data.js';
-import { beijingDay, hours, hourTenths, normalizeFact, scheduleCoverage, serviceDate } from './values.js';
+import { hours, hourTenths, normalizeFact, scheduleCoverage, serviceDate } from './values.js';
 import { hourWarnings } from './warnings.js';
 import type { HourInputRow } from './workbook.js';
 
@@ -26,8 +27,8 @@ const fail = (row: PreviewRow, field: string, message: string) => {
 };
 
 function registeredOnDay(registration: HourSnapshot['students'][number]['registrations'][number], day: string) {
-  const start = Date.parse(day + 'T00:00:00+08:00');
-  const end = start + 86_400_000;
+  const start = startOfDay(day);
+  const end = start + dayMs;
   const { history, starts_at, ends_at } = registration;
   if ((starts_at && Date.parse(starts_at) >= end) || (ends_at && Date.parse(ends_at) <= start)) return false;
   const effectiveTime = (state: RegistrationState) => (state.changed_at ?? state.submitted_at).getTime();
@@ -89,7 +90,7 @@ export function previewHourRows(book: { rows: readonly HourInputRow[]; date_syst
   if (options.mode === 'correction' && options.schedule_revision !== undefined) invalid('schedule_revision','更正批次不能指定新安排');
   const selected = options.schedule_revision ?? snapshot.published_revision;
   const students = new Map(snapshot.students.map((student) => [student.student_no, student]));
-  const today = beijingDay(options.now), coverage = scheduleCoverage(snapshot.approved_schedules);
+  const today = localDate(options.now), coverage = scheduleCoverage(snapshot.approved_schedules);
   const { existing, daily } = indexHistory(snapshot.history);
   const inputs = book.rows.map((input) => inspect(input, book.date_system, today, snapshot.activity_code, students));
   type Compared = keyof typeof inputs[number]['comparison'];

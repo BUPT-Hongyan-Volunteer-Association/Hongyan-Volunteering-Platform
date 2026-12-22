@@ -1,3 +1,4 @@
+import { dayMs, localDate, offset, startOfDay } from '@hongyan/contracts/calendar';
 import { hourColumns, hourSheet } from '@hongyan/contracts/fields';
 import { randomUUID } from 'node:crypto';
 import { demoPeople } from './demo-accounts.mjs';
@@ -8,15 +9,14 @@ import { digest } from '../dist/hours/batch-data.js';
 import { previewActivityHours } from '../dist/hours/preview-context.js';
 import { reviewBatch, submitBatch } from '../dist/hours/batch-review.js';
 import { warningSnapshot } from '../dist/hours/warnings.js';
-import { beijingDay } from '../dist/hours/values.js';
 import { Database } from '../dist/database.js';
 import { permanentAdmins, validRoleAt } from '../dist/auth/account-access.js';
 import { hashPassword } from '../dist/auth/password.js';
 
 const now = new Date();
-const today = Date.parse(beijingDay(now) + 'T00:00:00+08:00');
-const day = offset => beijingDay(new Date(today + offset * 86400000));
-const at = (offset, time) => new Date(day(offset) + 'T' + time + ':00+08:00');
+const today = startOfDay(localDate(now));
+const day = days => localDate(today + days * dayMs);
+const at = (days, time) => new Date(day(days) + 'T' + time + ':00' + offset);
 
 function activityContent(scene, splitRoles) {
   const d = scene.serviceDay;

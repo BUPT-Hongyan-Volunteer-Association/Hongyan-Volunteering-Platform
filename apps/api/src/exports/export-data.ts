@@ -1,3 +1,4 @@
+import { localStamp } from '@hongyan/contracts/calendar';
 import { registrationLabels } from '@hongyan/contracts/activity';
 import type { ExportInput, SurveyAnswer } from '@hongyan/contracts/types';
 import { type Actor, studentId } from '../auth/session.guard.js';
@@ -30,20 +31,7 @@ const hourStatusLabels: Record<string, string> = {
 
 export type StoredScope = ExportInput & { student_id?: string };
 
-const beijing = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-function dateTimeText(value: Date) {
-  const parts = Object.fromEntries(beijing.formatToParts(value).map((part) => [part.type, part.value]));
-  return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
-}
+const dateTimeText = (value: Date) => localStamp(value).slice(0, 16).replace('T', ' ');
 function compact<T extends Record<string, unknown>>(value: T) {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { hourSheet, maxLength, pageSize } from '@hongyan/contracts/fields';
 import hourTemplate from '@hongyan/contracts/hourTemplate';
 import { uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
@@ -8,7 +9,6 @@ import { useRouter, useRoute } from 'vue-router';
 import EvidenceUpload from '@hongyan/ui/EvidenceUpload.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { createCommand, listActivityRevisions, uploadHourBatch, type HourBatch } from '@hongyan/contracts';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 
 const props = defineProps<{ activityId:string; writesPaused:boolean; previous?:HourBatch }>();
 const emit = defineEmits<{ denied:[] }>();

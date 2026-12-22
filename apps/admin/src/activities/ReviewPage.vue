@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getActivityReview, listActivityReviewSummaries, reviewActivity, type Profile } from '@hongyan/contracts';
@@ -6,7 +7,7 @@ import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import ActivitySnapshot from '@hongyan/ui/ActivitySnapshot.vue';
 import { fieldLabel, fieldValue } from '@hongyan/ui/activityFields';
-import { localDateTime, reviewLabels } from '@hongyan/ui/activityDisplay';
+import { reviewLabels } from '@hongyan/ui/activityDisplay';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 import { useReviewAction } from '@hongyan/ui/useReviewAction';

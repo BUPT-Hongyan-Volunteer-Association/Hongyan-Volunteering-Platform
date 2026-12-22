@@ -1,6 +1,6 @@
+import { beijingISO, beijingInput, dayMs } from '@hongyan/contracts/calendar';
 import { computed, ref, shallowRef } from 'vue';
 import type { ActivityInputWritable as ActivityInput, ActivityRevision, WeeklySchedule } from '@hongyan/contracts';
-import { beijingInput, beijingISO } from '@hongyan/ui/activityDisplay';
 import { activityFields as fields, fieldLabel, fieldValue } from '@hongyan/ui/activityFields';
 
 import { serviceDates } from '@hongyan/contracts/activity';
@@ -80,7 +80,7 @@ function recruitmentValues(input?: ActivityRevision['content']) {
       const start = item.starts_at ? beijingInput(item.starts_at) : '';
       const end = item.ends_at ? beijingInput(item.ends_at) : '';
       const allDay = start.endsWith('T00:00') && Date.parse(item.starts_at!) % 60000 === 0 && end.endsWith('T00:00') &&
-        Date.parse(item.ends_at!) - Date.parse(item.starts_at!) === 86400000;
+        Date.parse(item.ends_at!) - Date.parse(item.starts_at!) === dayMs;
       return { id: item.id, role: item.role ?? '', allDay, start, end, originalStart: item.starts_at, originalEnd: item.ends_at,
         capacity: item.capacity, waitlist_capacity: item.waitlist_capacity };
     }),
@@ -138,7 +138,7 @@ function recruitmentPatch(config: RecruitmentForm) {
     registration_items: config.registration_mode === 'whole' ? [] : config.registration_items.map(item => {
       const starts_at = item.allDay && item.start ? beijingISO(item.start.slice(0,10) + 'T00:00') : preciseTime(item.start, item.originalStart);
       const ends_at = item.allDay
-        ? starts_at && new Date(Date.parse(starts_at) + 86400000).toISOString()
+        ? starts_at && new Date(Date.parse(starts_at) + dayMs).toISOString()
         : preciseTime(item.end, item.originalEnd);
       return { id: item.id, role: item.role.trim() || undefined, starts_at, ends_at,
         capacity: Number(item.capacity), waitlist_capacity: Number(item.waitlist_capacity) };

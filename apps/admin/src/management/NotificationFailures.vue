@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { maxLength } from '@hongyan/contracts/fields';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -7,7 +8,6 @@ import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
 import StatusFilter from '@hongyan/ui/StatusFilter.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { onPageOverflow, message, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const route = useRoute(), router = useRouter();

@@ -1,4 +1,5 @@
-import { parseCalendarDate, serviceSlotText, serviceWindow } from '@hongyan/contracts/activity';
+import { parseCalendarDate } from '@hongyan/contracts/calendar';
+import { serviceSlotText, serviceWindow } from '@hongyan/contracts/activity';
 import type { ActivitySchedule, HourReconciliation, HourRow, RegistrationItem } from '@hongyan/contracts/types';
 import { managedScope } from '../activities/read.js';
 import { servicePeriods } from '../activities/schedule.js';

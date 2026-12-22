@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { localDate } from '@hongyan/contracts/calendar';
 import { maxLength } from '@hongyan/contracts/fields';
-import { localDate } from '@hongyan/contracts/activity';
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
 import { ApiError, createAppeal, createCommand, isCsrfMismatch, listMyAppealActivities, listMyHours, listMyIncidents, type AppealInput } from '@hongyan/contracts';

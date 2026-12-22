@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { pageSize } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -6,7 +7,6 @@ import { listActivityHours, listMyHours, listStudentHours, type HourRecord } fro
 import ActivityDateField from './ActivityDateField.vue';
 import ExportButton from './ExportButton.vue';
 import Pager from './Pager.vue';
-import { localDateTime } from './activityDisplay';
 import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 import { onPageReturn } from './onPageReturn';
 import { useIdSelection } from './useSelection';

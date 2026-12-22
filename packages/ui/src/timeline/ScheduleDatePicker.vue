@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { validDate } from '@hongyan/contracts/calendar';
 import { nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { ElPopover } from 'element-plus';
 import 'element-plus/es/components/popover/style/css';
 import ServiceCalendar from '../ServiceCalendar.vue';
 import UiIcon from '../UiIcon.vue';
 import { dropdownPosition } from '../dropdownPosition';
-import { validDate } from './window';
 
 const props = defineProps<{ date: string; period: string; label?: string; disabled?: boolean }>();
 const emit = defineEmits<{ select: [date: string] }>();

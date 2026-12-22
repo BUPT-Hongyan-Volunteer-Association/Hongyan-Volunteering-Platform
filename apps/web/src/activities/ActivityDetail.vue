@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { localDateTime as date } from '@hongyan/contracts/calendar';
 import { registrationItemLabel, serviceDateText } from '@hongyan/contracts/activity';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useListEntry } from '@hongyan/ui/onPageReturn';
 import UiIcon, { type IconName } from '@hongyan/ui/UiIcon.vue';
 import ActivitySignup from './ActivitySignup.vue';
-import { activityPrimaryStatus, capacityUnit, localDateTime as date } from '@hongyan/ui/activityDisplay';
+import { activityPrimaryStatus, capacityUnit } from '@hongyan/ui/activityDisplay';
 import type { Activity, Student, Registration } from '@hongyan/contracts';
 import PendingNotices from '../notices/PendingNotices.vue';
 const props = defineProps<{

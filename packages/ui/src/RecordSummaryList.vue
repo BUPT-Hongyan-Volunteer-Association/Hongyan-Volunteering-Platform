@@ -1,4 +1,5 @@
 <script lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 interface SummaryRecord {
   to?: import('vue-router').RouteLocationRaw;
   id: string;
@@ -14,7 +15,6 @@ interface SummaryRecord {
 
 <script setup lang="ts" generic="T extends SummaryRecord">
 import UiIcon from './UiIcon.vue';
-import { localDateTime } from './activityDisplay';
 
 defineProps<{ records: T[] }>();
 </script>

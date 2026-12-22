@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { maxLength } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { onListReturn, useListEntry } from './onPageReturn';
@@ -12,7 +13,6 @@ import EvidenceFiles from './EvidenceFiles.vue';
 import StatusFilter from './StatusFilter.vue';
 import Pager from './Pager.vue';
 import RecordWorkspace from './RecordWorkspace.vue';
-import { localDateTime } from './activityDisplay';
 import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 
 const props = defineProps<{ mode: 'self' | 'organizer' | 'admin'; writesPaused?: boolean }>();

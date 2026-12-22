@@ -1,3 +1,4 @@
+import { localDateTime } from '@hongyan/contracts/calendar';
 import type {
   ActivityInput,
   NotificationEvent,
@@ -39,16 +40,6 @@ const fieldLabels = {
 type Field = keyof typeof fieldLabels;
 export const notifiedFields = new Set<string>(Object.keys(fieldLabels));
 
-const stamp = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-const moment = (iso: string) => stamp.format(new Date(iso));
 function display(field: Field, version: ActivityInput) {
   const value = version[field];
   if (value == null || value === '') return '未设置';
@@ -56,7 +47,7 @@ function display(field: Field, version: ActivityInput) {
   if (field === 'registration_mode') return value === 'batch' ? '分批报名' : '整批报名';
   if (typeof value === 'boolean') return value ? '允许' : '关闭';
   if (field === 'contacts') return version.contacts?.join('、') || '未设置';
-  if (field.endsWith('_at') && typeof value === 'string') return moment(value);
+  if (field.endsWith('_at') && typeof value === 'string') return localDateTime(value);
   return String(value);
 }
 

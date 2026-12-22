@@ -1,7 +1,7 @@
+import type { TimeUnit } from '@hongyan/contracts/calendar';
 import { campuses, campusName } from '@hongyan/contracts/activity';
 import type { TimelineActivityPage } from '@hongyan/contracts';
 import { statusLabels } from '../activityDisplay';
-import type { TimeUnit } from './window';
 
 export const revisionOptions: readonly { value: 'working' | 'published'; label: string }[] = [
   { value: 'working', label: '工作版本' },

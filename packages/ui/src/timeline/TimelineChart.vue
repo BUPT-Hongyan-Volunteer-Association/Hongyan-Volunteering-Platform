@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { dayMs as day, localDate, type TimeUnit } from '@hongyan/contracts/calendar';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { TimelineActivity } from '@hongyan/contracts';
 import { serviceDateText, serviceWindow } from '@hongyan/contracts/activity';
 import { timelineColors } from '../activityDisplay';
-import type { TimeUnit } from './window';
 
 const props = defineProps<{
   rows: TimelineActivity[];
@@ -14,7 +14,6 @@ const props = defineProps<{
   selected?: string;
 }>();
 const emit = defineEmits<{ choose: [row: TimelineActivity, event: Event] }>();
-const day = 86400000;
 const scroller = ref<HTMLDivElement>();
 const available = ref(0);
 const nameWidth = computed(() => available.value && available.value < 560 ? 106 : 148);
@@ -22,7 +21,7 @@ const columns = computed(() => (props.end - props.start) / day);
 const width = computed(() => Math.max(columns.value * (props.unit === 'month' ? 44 : 56), available.value - nameWidth.value - 2));
 const ticks = computed(() => Array.from({ length: columns.value }, (_, i) => {
   const at = props.start + i * day;
-  const date = new Date(at + 8 * 3600000);
+  const date = new Date(localDate(at));
   const label = props.unit === 'week' ? '周' + '日一二三四五六'[date.getUTCDay()] + ' ' + date.getUTCDate()
     : String(date.getUTCDate());
   return { at, label, x: i * width.value / columns.value };

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { downloadBlob } from '@hongyan/ui/files';
 import { message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 import { useListEntry } from '@hongyan/ui/onPageReturn';
@@ -10,7 +11,6 @@ import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
 import HourReconciliation from './HourReconciliation.vue';
 import HourRows from './HourRows.vue';
 import HourUpload from './HourUpload.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { modes, signed, statuses } from '@hongyan/ui/hourDisplay';
 
 const props = defineProps<{ writesPaused:boolean }>();

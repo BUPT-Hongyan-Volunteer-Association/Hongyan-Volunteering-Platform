@@ -1,6 +1,7 @@
+import { localDate } from '@hongyan/contracts/calendar';
 import { parseActivityFilters, publishedActivityFilter } from '../activities/filters.js';
 import { servicePeriods } from '../activities/schedule.js';
-import { localDate, registrationItemLabel, serviceDates } from '@hongyan/contracts/activity';
+import { registrationItemLabel, serviceDates } from '@hongyan/contracts/activity';
 import { createHash } from 'node:crypto';
 import type {
   Activity, ActivityInput,

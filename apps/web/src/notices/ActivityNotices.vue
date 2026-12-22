@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import './notices.css';
 import { peopleHandoff } from '../registrations/people-handoff';
 import { computed, inject, ref, onScopeDispose, watch } from 'vue';
@@ -10,7 +11,6 @@ import Pager from '@hongyan/ui/Pager.vue';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ExportButton from '@hongyan/ui/ExportButton.vue';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import { message, noAccess, onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 
 const props = defineProps<{ writesPaused?: boolean; canPublishGathering: boolean }>();

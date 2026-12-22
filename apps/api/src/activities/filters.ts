@@ -1,6 +1,6 @@
+import { dayMs, parseCalendarDate } from '@hongyan/contracts/calendar';
 import type { Prisma } from '../generated/prisma/client.js';
 import { checkSearch, denied, invalid, isUuid } from '../http.js';
-import { parseCalendarDate } from '@hongyan/contracts/activity';
 
 type Query = Record<string, string>;
 export type ActivityWindow = { from: number; to: number };
@@ -8,7 +8,6 @@ const statuses = ['draft', 'pending_review', 'published', 'cancelled', 'complete
 export const publicActivityStatuses = ['published', 'cancelled', 'completed'];
 const phases = ['not_open', 'open', 'closed', 'unavailable'];
 const reviewStatuses = ['draft', 'pending_review', 'approved', 'rejected', 'withdrawn', 'cancelled'];
-const day = 86_400_000;
 const dateTime = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 
 function windowBound(q: Query, field: 'from' | 'to') {
@@ -23,7 +22,7 @@ function dateRange(q: Query) {
   const from = windowBound(q, 'from');
   const to = windowBound(q, 'to');
   if (!(from < to)) invalid('to', '结束时刻必须晚于开始时刻');
-  if (to - from > 31 * day) invalid('to', '日期窗口最长 31 天');
+  if (to - from > 31 * dayMs) invalid('to', '日期窗口最长 31 天');
   return { from, to };
 }
 

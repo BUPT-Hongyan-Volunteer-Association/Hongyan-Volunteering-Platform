@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./calendar": "./src/calendar.ts",
     "./activity": "./src/activity.ts",
     "./types": "./src/generated/types.gen.ts",
     "./hourTemplate": "./src/generated/hourTemplate.gen.ts",

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { studentNumber } from '@hongyan/contracts/fields';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -6,7 +7,6 @@ import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRo
 import { useFormSession } from '@hongyan/ui/formSession';
 import { noAccess } from '@hongyan/ui/usePageRead';
 import { onPageReturn, useListEntry } from '@hongyan/ui/onPageReturn';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { roleLabels as labels, roleOptions } from './accountLabels';
 import AccountDirectory from './AccountDirectory.vue';

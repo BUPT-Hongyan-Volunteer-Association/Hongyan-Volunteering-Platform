@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { computed } from 'vue';
 import type { Registration } from '@hongyan/contracts';
-import { localDateTime } from '@hongyan/ui/activityDisplay';
 
 const props = defineProps<{ registration: Registration }>();
 const versions = computed(() => [

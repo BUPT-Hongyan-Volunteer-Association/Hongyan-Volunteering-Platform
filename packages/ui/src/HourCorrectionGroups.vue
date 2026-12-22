@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localDateTime } from '@hongyan/contracts/calendar';
 import { maxLength } from '@hongyan/contracts/fields';
 import { computed, ref } from 'vue';
 import { onListReturn, useListEntry } from './onPageReturn';
@@ -14,7 +15,6 @@ import StatusFilter from './StatusFilter.vue';
 import RecordWorkspace from './RecordWorkspace.vue';
 import HourCorrectionForm from './HourCorrectionForm.vue';
 import HourWarnings from './HourWarnings.vue';
-import { localDateTime } from './activityDisplay';
 import { useReviewWarnings } from './hourDisplay';
 import { onPageOverflow, pageNumber, usePageRead } from './usePageRead';
 
