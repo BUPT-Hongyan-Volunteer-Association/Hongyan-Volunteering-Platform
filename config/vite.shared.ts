@@ -1,6 +1,7 @@
 // Let Vite restart both dev servers when the shared UI package exports change.
 import '../packages/ui/package.json' with { type: 'json' };
-import { apiPath, localServices, loopback } from '../apps/api/scripts/local.ts';
+import { apiPath } from '../packages/contracts/src/generated/fields.gen.ts';
+import { localServices, loopback } from '../apps/api/src/local.ts';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import vue from '@vitejs/plugin-vue';
 import { fileURLToPath } from 'node:url';

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { localServices } from '../scripts/local.ts';
+import { localServices } from '../src/local.ts';
 import { accountArea, readAccounts } from '../scripts/demo-accounts.mjs';
 
 test('已有体验配置只补缺失管理员，重启保留手动凭证', () => {

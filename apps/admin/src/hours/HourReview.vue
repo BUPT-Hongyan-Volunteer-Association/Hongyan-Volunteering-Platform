@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { localDateTime } from '@hongyan/contracts/calendar';
-import { maxLength, pageSize } from '@hongyan/contracts/fields';
+import { evidenceFile, maxLength, pageSize } from '@hongyan/contracts/fields';
 import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
@@ -199,7 +199,7 @@ async function decide(decision: 'approved' | 'rejected') {
             <div class="page-title"><h1>时长批次审核</h1><span class="state-chip">{{ statuses[batch.status] }}</span></div>
             <p>{{ batch.activity_title }} · {{ batch.activity_code }}</p>
             <p class="meta-line">{{ batch.batch_code }} · {{ modes[batch.mode] }} · 送审人 {{ batch.submitted_by_name ?? '—' }} · {{ localDateTime(batch.submitted_at) }}</p>
-            <a class="button" v-if="batch.source_file_id" :href="'/api/v1/files/' + batch.source_file_id + '/download'">下载原工作簿 · {{ batch.source_file_name }}</a>
+            <a class="button" v-if="batch.source_file_id" :href="evidenceFile(batch.source_file_id)">下载原工作簿 · {{ batch.source_file_name }}</a>
             <section v-if="batch.evidence_file_ids?.length">
               <h2>时长佐证</h2>
               <EvidenceFiles :ids="batch.evidence_file_ids" :files="batch.evidence_files" label="时长佐证" @denied="loadBatch()" />

@@ -1,4 +1,4 @@
-import { fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
+import { apiPath, fileLimit, maxFileBytes } from '@hongyan/contracts/fields';
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
@@ -153,7 +153,7 @@ export async function createApp() {
   });
   app.useBodyParser('json', { limit: '100kb' });
   app.useGlobalGuards(app.get(SessionGuard));
-  app.setGlobalPrefix('api/v1');
+  app.setGlobalPrefix(apiPath.slice(1));
   app.useGlobalFilters(new HttpErrorFilter());
   return app;
 }

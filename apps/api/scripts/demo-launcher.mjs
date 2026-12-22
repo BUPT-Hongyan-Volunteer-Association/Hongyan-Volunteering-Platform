@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { apiPath, localServices } from './local.ts';
+import { authPaths } from '@hongyan/contracts/fields';
+import { localServices } from '../src/local.ts';
 import { launchBrowser } from './browser.mjs';
 import { accountArea, readAccounts } from './demo-accounts.mjs';
 
@@ -98,34 +99,34 @@ async function enter(id, account) {
   const site = account.admin ? admin : web;
   const https = site.url.protocol === 'https:';
   const context = await browser.newContext({ viewport: null, ignoreHTTPSErrors: https });
-  const base = site.url.origin + apiPath;
+  const base = site.url.origin;
   try {
     const client = context.request;
     const csrf = async () => {
-      const { data } = await (await client.get(base + '/auth/csrf')).json();
+      const { data } = await (await client.get(base + authPaths.csrf)).json();
       if (data.test_environment) throw new EntryError('独立试用需手动登录，不能使用本机体验凭证');
       return data.csrf_token;
     };
     const post = async (path, data) =>
-      client.post(base + '/auth/' + path, {
+      client.post(base + path, {
         headers: { 'X-CSRF-Token': await csrf() },
         data,
       });
-    let result = await post('login', {
+    let result = await post(authPaths.login, {
       username: id,
       password: account.password,
     });
     if (result.status() === 401 && !account.admin)
-      result = await post('login', { username: id, password: id.slice(-6) });
+      result = await post(authPaths.login, { username: id, password: id.slice(-6) });
     if (!result.ok()) throw new EntryError('登录未通过，请核对本地体验凭证');
     if ((await result.json()).data.must_change_password) {
-      result = await post('change-password', {
+      result = await post(authPaths.change, {
         current_password: id.slice(-6),
         new_password: account.password,
       });
       if (!result.ok()) throw new EntryError('首次改密未完成');
     }
-    const profile = await client.get(base + '/me');
+    const profile = await client.get(base + authPaths.profile);
     if (!profile.ok() || (await profile.json()).data.username !== id)
       throw new EntryError('身份验证失败');
     const tab = await context.newPage();

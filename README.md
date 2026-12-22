@@ -53,7 +53,7 @@ pnpm db:init-admin trial.root 测试管理员 < /path/to/private-input
 
 在三个终端分别运行 `pnpm dev:api`（127.0.0.1:3000）、`pnpm dev:web`（localhost:5173）和 `pnpm dev:admin`（localhost:5174）。默认使用 HTTP，Safari 手动登录时为两个前端设置 `HY_LOCAL_HTTPS=1` 并使用 HTTPS。
 
-开发、体验和独立试用共用[本机地址设置](apps/api/scripts/local.ts)。在各启动终端导出相同的 `PORT`（API）、`HY_WEB_PORT`（前台）、`HY_ADMIN_PORT`（后台）和 `DEMO_LAUNCHER_PORT`（体验入口）即可覆盖各自的默认端口。只需设置要改的项目。`HY_LOCAL_HOST` 可将本轮服务统一绑定到 `localhost`、`127.0.0.1` 或 `::1`。一键启动可在 `.local/env.sh` 中导出相同设置。数据库连接和体验凭证仍分别配置，独立试用始终使用 HTTPS 前后台。
+开发、体验和独立试用共用[本机地址设置](apps/api/src/local.ts)。在各启动终端导出相同的 `PORT`（API）、`HY_WEB_PORT`（前台）、`HY_ADMIN_PORT`（后台）和 `DEMO_LAUNCHER_PORT`（体验入口）即可覆盖各自的默认端口。只需设置要改的项目。`HY_LOCAL_HOST` 可将本轮服务统一绑定到 `localhost`、`127.0.0.1` 或 `::1`。一键启动可在 `.local/env.sh` 中导出相同设置。使用 `.local/pgdata` 时，启动器按 `DATABASE_URL` 的回环地址和端口启动本地 PostgreSQL。数据库连接和体验凭证仍分别配置，独立试用始终使用 HTTPS 前后台。
 
 本机体验库在 `apps/api/.env` 中用 `HY_DEMO_DATABASE` 指定准确库名。首次体验时分别设置 `DEMO_STAFF_PASSWORD` 和 `DEMO_ADMIN_PASSWORD`，两者均至少 12 个字符且互不相同，运行 `pnpm --filter @hongyan/api db:seed`。学生 `0000000001`、负责人 `0000000002` 首登使用学号后六位，审核员 `demo.teacher` 和技术管理员 `demo.admin` 使用各自的密码。已有体验账号可用 `pnpm --filter @hongyan/api db:seed --existing-accounts` 补齐场景，保留原凭证、活动日期和办理进度。
 

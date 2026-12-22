@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
+import { localServices } from './local.js';
 
-const { localServices } = await import(import.meta.resolve('../scripts/local.ts'));
 const { api } = localServices();
 const app = await createApp();
 app.enableShutdownHooks();

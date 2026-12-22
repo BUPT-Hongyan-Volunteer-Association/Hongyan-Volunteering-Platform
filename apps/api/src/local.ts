@@ -1,6 +1,5 @@
 // 仅传递本机监听地址。数据库连接和体验凭证仍由各自的入口加载。
 export const loopback = '127.0.0.1';
-export const apiPath = '/api/v1';
 
 export function localServices(trial = false, env = process.env) {
   const host = env.HY_LOCAL_HOST;
@@ -26,6 +25,12 @@ export function localServices(trial = false, env = process.env) {
 
 if (import.meta.main) {
   const { api, web, admin, demo } = localServices();
-  console.log(api.port, new URL(apiPath + '/auth/csrf', api.url).href,
-    web.port, web.url.href, admin.port, admin.url.href, demo.port, demo.url.href);
+  // 只输出启动器所需的监听信息，数据库连接串和凭证不进入日志。
+  const db = URL.parse(process.env.DATABASE_URL ?? '');
+  if (!db) throw new Error('请核对 DATABASE_URL');
+  const localDb = [loopback, 'localhost', '[::1]'].includes(db.hostname);
+  const dbHost = db.hostname === '[::1]' ? '::1' : db.hostname;
+  console.log(api.port, api.url.origin, web.port, web.url.href, admin.port, admin.url.href,
+    demo.port, demo.url.href, process.env.HY_LOCAL_HOST ?? '-', web.url.protocol === 'https:' ? 1 : 0,
+    localDb ? dbHost : '-', db.port || 5432);
 }

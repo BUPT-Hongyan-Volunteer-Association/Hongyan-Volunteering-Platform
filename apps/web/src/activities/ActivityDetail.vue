@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activityImage } from '@hongyan/contracts/fields';
 import { localDateTime as date } from '@hongyan/contracts/calendar';
 import { registrationItemLabel, serviceDateText, weeklySlotText } from '@hongyan/contracts/activity';
 import { computed, ref } from 'vue';
@@ -141,7 +142,7 @@ const conditions: [keyof Activity, string, IconName][] = [
         <section v-if="activity.group_qr_id || conditions.some(([key]) => activity[key])">
           <h2>集合与参与条件</h2>
           <dl class="conditions">
-            <template v-if="activity.group_qr_id"><dt>入群二维码</dt><dd><img width="180" style="max-width:100%" :src="'/api/v1/activity-group-images/' + activity.group_qr_id" alt="活动群二维码" /></dd></template>
+            <template v-if="activity.group_qr_id"><dt>入群二维码</dt><dd><img width="180" style="max-width:100%" :src="activityImage(activity.group_qr_id)" alt="活动群二维码" /></dd></template>
             <template v-for="[key, label, icon] in conditions" :key="key">
               <template v-if="activity[key]"
                 ><dt><UiIcon :name="icon" />{{ label }}</dt>

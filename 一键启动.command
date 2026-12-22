@@ -12,19 +12,21 @@ if [[ -f .local/env.sh ]]; then source .local/env.sh; fi
 fail() { echo "$1" >&2; if [[ -t 0 ]]; then read -r -p "按回车关闭" || true; fi; exit 1; }
 command -v pnpm >/dev/null || fail "未找到 pnpm，请按 README 配置本地开发环境"
 [[ -f apps/api/.env ]] || fail "缺少数据库配置 apps/api/.env，请按 README 完成首次初始化"
-addresses=$(node apps/api/scripts/local.ts) || fail "请核对本机地址和端口设置"
-read -r api_port api_url web_port web_url admin_port admin_url demo_port demo_url <<< "$addresses"
-if [[ -f .local/pgdata/PG_VERSION ]]; then
+addresses=$(node --env-file=apps/api/.env apps/api/src/local.ts) || fail "请核对本机地址和端口设置"
+read -r api_port api_url web_port web_url admin_port admin_url demo_port demo_url host https db_host db_port <<< "$addresses"
+export PORT="$api_port" HY_WEB_PORT="$web_port" HY_ADMIN_PORT="$admin_port" DEMO_LAUNCHER_PORT="$demo_port" HY_LOCAL_HTTPS="$https"
+if [[ "$host" != - ]]; then export HY_LOCAL_HOST="$host"; fi
+if [[ "$db_host" != - && -f .local/pgdata/PG_VERSION ]]; then
   command -v pg_ctl >/dev/null || fail "未找到 pg_ctl"
   if ! pg_ctl -D .local/pgdata status >/dev/null; then
-    pg_ctl -D .local/pgdata -l .local/postgres.log -o "-h 127.0.0.1 -p 55432" -w start || fail "数据库启动失败，请查看 .local/postgres.log"
+    pg_ctl -D .local/pgdata -l .local/postgres.log -o "-h $db_host -p $db_port" -w start || fail "数据库启动失败，请查看 .local/postgres.log"
   fi
 fi
 
 api_build_id() (
   set -o pipefail
   # Hash build inputs, including local edits. Generated files are recreated on startup.
-  find apps/api/src apps/api/prisma apps/api/{scripts/local.ts,package.json,prisma.config.ts,tsconfig.json} \
+  find apps/api/src apps/api/prisma apps/api/{package.json,prisma.config.ts,tsconfig.json,.env} \
     packages/contracts/{src,*.yaml,generate.mjs,package.json} config/tsconfig.base.json \
     package.json pnpm-lock.yaml pnpm-workspace.yaml \
     -type d -name generated -prune -o -type f -exec shasum -a 256 {} + |
@@ -94,6 +96,9 @@ start() {
     pid=$(launch "$log" "$task" "$@") || fail "$task 未能启动，请查看 $log"
     limit=90
   fi
+  if [[ "$task" == dev:api ]]; then
+    url+=$(node -p "require('./packages/contracts/src/generated/fields.gen.ts').authPaths.csrf") || fail "无法读取 API 就绪地址"
+  fi
   for ((i=0;i<limit;i++)); do
     if fetch "$url" | grep -Fq "$marker"; then
       pid=$(listener "$port")
@@ -110,7 +115,7 @@ start() {
 }
 
 api=$(api_build_id) || fail "无法核对 API 源码与契约"
-demo=$(set -o pipefail; { echo "$addresses"; shasum -a 256 apps/api/scripts/{demo-*,browser.mjs,local.ts}; } | shasum -a 256 | cut -d ' ' -f 1) || fail "无法核对体验入口"
+demo=$(set -o pipefail; { echo "$addresses ${HY_BROWSER:-auto}"; shasum -a 256 apps/api/scripts/{demo-*,browser.mjs} apps/api/src/local.ts packages/contracts/openapi.yaml; } | shasum -a 256 | cut -d ' ' -f 1) || fail "无法核对体验入口"
 start dev:api "$api_port" "$api_url" csrf_token "--local-build=$api"
 start dev:web "$web_port" "$web_url" '/src/main.ts'
 start dev:admin "$admin_port" "$admin_url" '/src/main.ts'

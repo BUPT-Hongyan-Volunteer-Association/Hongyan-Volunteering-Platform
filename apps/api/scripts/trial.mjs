@@ -1,6 +1,6 @@
 import { escapeIdentifier } from 'pg';
 import { Prisma } from '../dist/generated/prisma/client.js';
-import { localServices } from './local.ts';
+import { localServices } from '../dist/local.js';
 import { audit } from '../dist/audit.js';
 import { Database } from '../dist/database.js';
 

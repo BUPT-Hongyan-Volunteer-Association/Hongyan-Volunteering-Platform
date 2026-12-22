@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activityImage } from '@hongyan/contracts/fields';
 import type { ActivitySnapshotContent } from '@hongyan/contracts';
 import { serviceDateText } from '@hongyan/contracts/activity';
 import { fieldLabel, fieldValue } from './activityFields';
@@ -9,7 +10,7 @@ defineProps<{ content: ActivitySnapshotContent }>();
     <template v-for="(value, key) in content" :key="key">
       <template v-if="value !== undefined && value !== null && value !== ''">
         <dt>{{ fieldLabel(String(key)) }}</dt>
-        <dd v-if="key === 'group_qr_id'"><img width="150" :src="'/api/v1/activity-group-images/' + value" alt="此版本的入群二维码" /></dd>
+        <dd v-if="key === 'group_qr_id'"><img width="150" :src="activityImage(String(value))" alt="此版本的入群二维码" /></dd>
         <dd v-else-if="key === 'schedule' && content.schedule">
           {{ serviceDateText(content.schedule) }}
           <details v-if="content.schedule.schedule_type !== 'date_range'">

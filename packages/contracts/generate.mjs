@@ -9,9 +9,12 @@ const output = 'src/generated';
 const bodies = new Map();
 const { schemas, parameters } = spec.components;
 const sources = { ...schemas };
-const query = {};
-for (const path of Object.values(spec.paths)) {
+const query = {}, routes = {};
+const apiPath = spec.servers[0].url;
+if (!/^\/(?!\/)/.test(apiPath)) throw new Error('接口必须使用同源相对路径');
+for (const [route, path] of Object.entries(spec.paths)) {
   for (const operation of Object.values(path)) {
+    routes[operation.operationId] = apiPath + route;
     for (const param of operation.parameters ?? []) {
       if (param.in === 'query') (query[operation.operationId] ??= {})[param.name] = param;
     }
@@ -55,6 +58,8 @@ const hours = spec['x-template'];
 const students = spec['x-student-template'];
 for (const template of [hours, students]) await access('templates/' + template.filename);
 const fields = {
+  apiPath, sessionCookie: spec.components.securitySchemes.session_cookie.name,
+  authPaths: { csrf: routes.get_csrf, login: routes.login, change: routes.change_password, profile: routes.get_profile },
   maxLength: bounds('maxLength'), maxItems: bounds('maxItems'), maximum: bounds('maximum'),
   pageSize: parameters.page_size.schema,
   searchLength: parameters.search.schema.maxLength,
@@ -77,6 +82,14 @@ constants.push(
   `export const studentNumber = new RegExp(${JSON.stringify(schemas.student.properties.student_no.pattern)});\n`,
   `export const classNumber = new RegExp(${JSON.stringify(schemas.student_patch.properties.class_name.pattern)});\n`,
 );
+// 图片、下载和事件流直接交给浏览器，复用契约中的路径与参数。
+for (const [name, path] of Object.entries({
+  activityImage: routes.get_activity_group_image, evidenceFile: routes.download_evidence,
+  rosterStream: routes.watch_activity_registrations,
+})) {
+  if (!path.includes('{id}')) throw new Error(name + ' 缺少路径参数 id');
+  constants.push(`export const ${name} = (id: string) => ${JSON.stringify(path)}.replace('{id}', encodeURIComponent(id));\n`);
+}
 await writeFile(output + '/fields.gen.ts', constants.join(''));
 
 // 模板使用静态资源导入，两个前端只打包自己使用的工作簿。

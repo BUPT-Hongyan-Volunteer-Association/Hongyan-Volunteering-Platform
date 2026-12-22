@@ -1,3 +1,4 @@
+import { apiPath, sessionCookie } from '@hongyan/contracts/fields';
 import { WorkerLoop } from '../jobs/queue.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit, type OnModuleDestroy } from '@nestjs/common';
@@ -5,13 +6,12 @@ import { parse } from 'cookie';
 import type { Response } from 'express';
 import { Database } from '../database.js';
 
-const cookieName = 'volunteer_session';
-const cookieOptions = { httpOnly: true, secure: true, sameSite: 'lax', path: '/api/v1' } as const;
+const cookieOptions = { httpOnly: true, secure: true, sameSite: 'lax', path: apiPath } as const;
 export function clearCookie(res: Response) {
-  res.clearCookie(cookieName, cookieOptions);
+  res.clearCookie(sessionCookie, cookieOptions);
 }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-export const cookieHash = (header?: string) => hash(parse(header ?? '')[cookieName] ?? '');
+export const cookieHash = (header?: string) => hash(parse(header ?? '')[sessionCookie] ?? '');
 
 export function issueSession(account_id?: string) {
   const value = randomBytes(32).toString('base64url');
@@ -26,7 +26,7 @@ export function issueSession(account_id?: string) {
   };
 }
 export function setCookie(res: Response, issued: ReturnType<typeof issueSession>) {
-  res.cookie(cookieName, issued.value, { ...cookieOptions, expires: issued.data.expires_at });
+  res.cookie(sessionCookie, issued.value, { ...cookieOptions, expires: issued.data.expires_at });
 }
 
 @Injectable()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fileLimit, maxFileBytes, maxLength, maximum } from '@hongyan/contracts/fields';
+import { activityImage, fileLimit, maxFileBytes, maxLength, maximum } from '@hongyan/contracts/fields';
 import FormLeaveGuard from '../FormLeaveGuard.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
@@ -458,7 +458,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
                 :src="
                   form[key].startsWith('data:')
                     ? form[key]
-                    : '/api/v1/activity-group-images/' + form[key]
+                    : activityImage(form[key])
                 "
                 alt="入群二维码预览"
               />

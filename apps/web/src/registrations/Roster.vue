@@ -1,6 +1,6 @@
 <script lang="ts">
 import { timeZone } from '@hongyan/contracts/calendar';
-import { maxItems, maxLength } from '@hongyan/contracts/fields';
+import { rosterStream, maxItems, maxLength } from '@hongyan/contracts/fields';
 // 仅携带离开名单的提示，不跨活动保存个人数据。
 let selectionClearedOnLeave = false;
 </script>
@@ -329,7 +329,7 @@ watch(() => route.params.id, (id, _, cleanup) => {
     started = true; void load();
   };
   const timer = window.setTimeout(initial, 150);
-  const events = new EventSource('/api/v1/organizer/activities/' + encodeURIComponent(String(id)) + '/registration-events?scope=managed');
+  const events = new EventSource(rosterStream(String(id)) + '?scope=managed');
   events.onmessage = () => { if (started) sync(); else initial(); };
   events.onerror = initial;
   cleanup(() => { clearTimeout(timer); events.close(); });
