@@ -30,7 +30,7 @@ export async function checkHourPages(page, web, db, sampleId, { pickOption, fits
   };
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(web + '/managed/' + fixture.activityId);
-  await page.getByRole('link', { name: '时长批次', exact: true }).click();
+  await page.getByRole('link', { name: '时长管理', exact: true }).click();
   await text('本活动还没有上传批次').waitFor();
   await pickOption(page, '导入模式', '更正时长');
   await text('更正绑定原记录的获批安排').waitFor();

@@ -4,7 +4,7 @@ import { inject, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue';
 import { listMyNotices } from '@hongyan/contracts';
 import { noAccess } from '@hongyan/ui/usePageRead';
 
-import { inboxCountsKey } from './inbox';
+import { denyInbox, inboxCountsKey } from './inbox';
 
 const inbox = inject(inboxCountsKey)!;
 const count = ref<number>();
@@ -13,8 +13,7 @@ let timer: number | undefined;
 
 async function refresh(event?: Event) {
   if (document.hidden) return;
-  // The visible inbox owns focus and write refreshes. Poll the single-row source
-  // in the background so an unchanged count never reloads the entire inbox.
+  // 收件箱自行响应返回和写入，后台轮询只读计数。
   if (inbox.value && event) return;
   if (!event && request && !request.signal.aborted) return;
   request?.abort();
@@ -23,7 +22,7 @@ async function refresh(event?: Event) {
   const deadline = window.setTimeout(() => current.abort(), 30_000);
   try {
     const { data } = await listMyNotices({
-      query: { page_size: 1, with_counts: true }, cache: 'no-store',
+      query: { counts_only: true, with_counts: true }, cache: 'no-store',
       signal: current.signal, throwOnError: true,
     });
     if (current.signal.aborted) return;
@@ -33,10 +32,7 @@ async function refresh(event?: Event) {
     // 收件箱已在焦点和本人写入时刷新，仅广播后台发现的变化。
     if (changed && !event) window.dispatchEvent(new Event('hongyan-inbox-changed'));
   } catch (error) {
-    if (!current.signal.aborted && noAccess(error)) {
-      count.value = 0;
-      window.dispatchEvent(new Event('hongyan-inbox-denied'));
-    }
+    if (!current.signal.aborted && noAccess(error)) denyInbox();
   } finally {
     window.clearTimeout(deadline);
     if (request === current) request = undefined;
@@ -53,6 +49,10 @@ watchEffect(() => {
     count.value = supplied.attention;
   }
 });
+function denied() {
+  request?.abort();
+  count.value = 0;
+}
 function visibility() {
   window.clearInterval(timer);
   if (document.hidden) {
@@ -70,12 +70,14 @@ onMounted(() => {
   visibility();
   if (!inbox.value) void refresh();
   document.addEventListener('visibilitychange', visibility);
+  window.addEventListener('hongyan-inbox-denied', denied);
   window.addEventListener('hongyan-notice-updated', refresh);
 });
 onUnmounted(() => {
   request?.abort();
   window.clearInterval(timer);
   document.removeEventListener('visibilitychange', visibility);
+  window.removeEventListener('hongyan-inbox-denied', denied);
   window.removeEventListener('hongyan-notice-updated', refresh);
 });
 </script>

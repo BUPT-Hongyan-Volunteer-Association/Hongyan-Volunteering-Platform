@@ -11,7 +11,7 @@ import HourIncidents from '@hongyan/ui/HourIncidents.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { incidentKinds } from '@hongyan/ui/hourDisplay';
 import { message, noAccess } from '@hongyan/ui/usePageRead';
-import { peopleHandoff, type Participant } from '../registrations/people-handoff';
+import { peopleHandoff } from '../registrations/people-handoff';
 import ActivityPeoplePicker from '../registrations/ActivityPeoplePicker.vue';
 
 const props = defineProps<{ writesPaused: boolean }>();
@@ -19,12 +19,7 @@ const emit = defineEmits<{ denied: [] }>();
 const activityId = String(useRoute().params.id);
 const carried = ref(inject(peopleHandoff)?.take('incidents'));
 const visibleForm = ref(!!carried.value), editing = ref<Incident>();
-const selected = ref(carried.value?.people.map(p => p.student_id) ?? []);
-const names = ref<Record<string, string>>({});
-function rememberPeople(rows: Pick<Participant, 'student_id' | 'student_name' | 'student_no'>[]) {
-  for (const p of rows) names.value[p.student_id] = p.student_name + ' · ' + p.student_no;
-}
-rememberPeople(carried.value?.people ?? []);
+const selected = ref(carried.value?.people ?? []);
 const identity = () => ({ key: crypto.randomUUID(), student_no: '', student_name: '' });
 const identities = ref([identity()]);
 const filterDay = ref('');
@@ -37,7 +32,9 @@ const locked = computed(() => saving.value || props.writesPaused || stale.value)
 const people = computed<{key: string; label: string; identity: IncidentPerson}[]>(() => status.value === 'unregistered_participation'
   ? identities.value.filter(p => p.student_name.trim() && p.student_no).map(p => ({ key: p.key + p.student_no + p.student_name, label: p.student_name + ' · ' + p.student_no,
     identity: { student_no: p.student_no, student_name: p.student_name.trim() } }))
-  : selected.value.map(id => ({ key: id, label: names.value[id], identity: {student_id: id} })));
+  : selected.value.map(p => ({
+    key: p.student_id, label: p.student_name + ' · ' + p.student_no, identity: { student_id: p.student_id },
+  })));
 const uploading = computed(() => people.value.some(p => pending.value[p.key]));
 const dirty = computed(() => {
   const row = editing.value;
@@ -48,18 +45,30 @@ const dirty = computed(() => {
 const command = createCommand();
 let mounted = true;
 onScopeDispose(() => { mounted = false; });
-watch(() => status.value === 'unregistered_participation', () => { selected.value = []; files.value = {}; pending.value = {}; });
+watch(() => status.value === 'unregistered_participation', () => {
+  carried.value = undefined;
+  selected.value = [];
+  files.value = {};
+  pending.value = {};
+});
+watch(selected, (next, previous) => {
+  const kept = new Set(next.map(p => p.student_id));
+  for (const { student_id } of previous) if (!kept.has(student_id)) {
+    delete files.value[student_id];
+    delete pending.value[student_id];
+  }
+});
 const accessDenied = ref(false);
 function denied() {
   accessDenied.value = true;
   closeForm();
-  names.value = {};
   notice.value = '';
   emit('denied');
 }
 function closeForm() {
   visibleForm.value = false;
   editing.value = undefined;
+  selected.value = [];
   carried.value = undefined;
   if (stale.value) void list.value?.firstPage();
 }
@@ -130,7 +139,7 @@ async function save(withdraw = false) {
         </div>
         <fieldset v-if="!editing && status !== 'unregistered_participation'" class="person-fieldset">
           <legend>活动人员</legend>
-          <ActivityPeoplePicker :carried="carried" purpose="incident" @people="rememberPeople" v-model="selected" :activity-id="activityId" @denied="denied" />
+          <ActivityPeoplePicker :carried="carried" purpose="incident" v-model="selected" :activity-id="activityId" @denied="denied" />
         </fieldset>
         <fieldset v-else-if="!editing" class="person-fieldset">
           <legend>未报名人员</legend>

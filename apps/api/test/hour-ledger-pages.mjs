@@ -90,7 +90,7 @@ export async function checkLedgerPages({ db, web, admin, owner, teacher, student
 
   await owner.goto(web + '/managed');
   await link(owner, title).click();
-  await tab(owner, '时长批次');
+  await tab(owner, '时长管理');
   await sendWorkbook(owner, file, ledgerWorkbook(activity, [{ student: a, day }]));
   const rejectedPath = new URL(owner.url()).pathname;
   for (const page of [student, secondStudent]) {
