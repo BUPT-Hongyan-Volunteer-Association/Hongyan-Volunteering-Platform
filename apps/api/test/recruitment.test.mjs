@@ -4,7 +4,7 @@ import { registrationItemLabel } from '@hongyan/contracts/activity';
 import { randomUUID } from 'node:crypto';
 import { canDecide, canRecruit } from '../dist/registrations/registration.js';
 import { NoticeWorker } from '../dist/notices/notice.worker.js';
-import { withFlowAccounts } from './flow-accounts-fixture.mjs';
+import { result as success, withFlowAccounts } from './api-client.mjs';
 import { revokeWhileBlocked, seedStudents } from './prepare-test-database.mjs';
 
 test('报名项按北京时间合并同日日期，并区分跨日和全天', () => {
@@ -65,10 +65,6 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
   } });
   const registration = (r) => db.registration.findUniqueOrThrow({ where: { id: r.id } });
   const accepted = () => db.registration.count({ where: { activity_id: id, status: 'accepted' } });
-  const success = (r, status = 200) => {
-    assert.equal(r.status, status, JSON.stringify(r));
-    return r.data;
-  };
   const write = (u, path, body, key) => u.write('POST', path, body, key);
   const apply = (u) => write(u, '/activities/' + id + '/registrations', {});
   const items = (rows) => rows.map((r) => ({ registration_id: r.id, expected_version: r.version }));
@@ -102,7 +98,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
   const mineSchedule = async () => {
     const { starts_at, ends_at } = content.schedule;
     const params = new URLSearchParams({ scope: 'mine', from: starts_at, to: ends_at });
-    return success(await alice.request('/timeline?' + params)).items.some((a) => a.activity_id === id);
+    return (await alice.read('/timeline?' + params)).items.some((a) => a.activity_id === id);
   };
   let a = success(await apply(alice), 201).items[0],
     b = success(await apply(bob), 201).items[0];
@@ -162,7 +158,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
       [alice, '已被录取'],
       [bob, '进入候补'],
     ]) {
-      const rows = success(await u.request('/me/notices?notice_kind=result')).items;
+      const rows = (await u.read('/me/notices?notice_kind=result')).items;
       assert.ok(rows.some((n) => n.body.includes(expected)));
       assert.ok(rows.some((n) => n.body.includes('未被录取') && !n.is_current));
       assert.equal(rows.filter(n => n.is_current).length, 1);
@@ -173,7 +169,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     const url = '/activities/' + open.id;
     const signup = (key, body = {}) => write(alice, url + '/registrations', body, key);
     const initial = success(await signup(), 201).items[0];
-    const mine = async () => success(await alice.request('/me/registrations?id=' + initial.id)).items[0];
+    const mine = async () => (await alice.read('/me/registrations?id=' + initial.id)).items[0];
     const retract = row => write(alice, '/me/registrations/' + row.id + '/withdraw', { expected_version: row.version });
     assert.equal(initial.reapplication_used, false);
     success(await retract(initial));
@@ -195,7 +191,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     const row = await mine();
     assert.equal(row.status, 'withdrawn');
     assert.equal(row.reapplication_status, 'limit_reached');
-    assert.equal(success(await alice.request(url)).my_registrations[0].reapplication_used, true);
+    assert.equal((await alice.read(url)).my_registrations[0].reapplication_used, true);
     assert.equal(await db.registrationHistory.count({ where: { registration_id: row.id, status: 'submitted' } }), 2);
   });
   await t.test('退出申请可撤回、驳回，批准退出仅释放一次', async () => {
@@ -218,7 +214,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     assert.equal(a.status, 'exited');
     assert.equal(await accepted(), 1);
     assert.equal(await mineSchedule(), false);
-    const mine = success(await alice.request('/me/registrations?id=' + a.id)).items[0];
+    const mine = (await alice.read('/me/registrations?id=' + a.id)).items[0];
     assert.equal(mine.can_request_restoration, true);
     assert.equal(mine.restoration_request_used, false);
   });
@@ -254,7 +250,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     await worker.drain();
     assert.equal(success(await inbox('')).total, 2);
     assert.ok(
-      success(await alice.request('/me/notices?notice_kind=result&page_size=100')).items.some((n) =>
+      (await alice.read('/me/notices?notice_kind=result&page_size=100')).items.some((n) =>
         n.body.includes('恢复申请已批准'),
       ),
     );
@@ -265,7 +261,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
       [alice, a.student_id, 'withdrawn'], [bob, b.student_id, 'rejected'], [helper, helperStudent.id, 'approved'],
     ]) {
       let row = await db.registration.create({ data: { activity_id: quotaActivity.id, student_id: studentId, status: 'exited' } });
-      const mine = async () => success(await client.request('/me/registrations?id=' + row.id)).items[0];
+      const mine = async () => (await client.read('/me/registrations?id=' + row.id)).items[0];
       assert.equal((await mine()).can_request_restoration, true);
       assert.equal((await request(client, 'restoration', { ...row, version: row.version + 1 })).code, 'version_conflict');
       const keys = [randomUUID(), randomUUID()];
@@ -360,7 +356,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
   });
   await t.test('活动终态在同一事务取消申请，成员被移出后旧窗口提交失败', async () => {
     const submitted = success(await apply(owner), 201).items[0];
-    const ownRegistration = async () => success(await owner.request('/me/registrations?id=' + submitted.id)).items[0];
+    const ownRegistration = async () => (await owner.read('/me/registrations?id=' + submitted.id)).items[0];
     const restored = await helperRegistration();
     const supplement = await db.notificationEvent.findUniqueOrThrow({
       where: { event_key: `gathering:${restored.id}:${restored.version}:${source.id}` },
@@ -370,7 +366,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     // 给另一名已退出学生预置待恢复申请，与退出申请一起验证同事务收尾。
     await db.registration.update({ where: { id: b.id }, data: { status: 'exited' } });
     const restore = success(await request(bob, 'restoration', await registration(b)), 201);
-    success(await helper.request('/organizer/activities/' + id + '/exit-requests'));
+    await helper.read('/organizer/activities/' + id + '/exit-requests');
     await db.activityMember.deleteMany({ where: { activity_id: id, account_id: helperStudent.account_id } });
     assert.equal((await finish(helper, 'exit', q, 'approved')).status, 404);
     for (const status of ['cancelled', 'completed']) {
@@ -389,16 +385,16 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
       assert.equal((await db.exitRequest.findUniqueOrThrow({ where: { id: q.id } })).status, 'pending');
     }
     const managePath = '/organizer/activities/' + id;
-    const current = success(await owner.request(managePath)).activity;
+    const current = (await owner.read(managePath)).activity;
     success(await write(owner, managePath + '/cancel', { expected_version: current.version, reason: '校区活动取消' }));
-    assert.equal(success(await owner.request(managePath)).cancellation_reason, '校区活动取消');
+    assert.equal((await owner.read(managePath)).cancellation_reason, '校区活动取消');
     assert.equal((await finish(owner, 'exit', q, 'approved')).status, 409);
     await worker.drain();
     assert.equal(await db.notice.count({ where: { source_event_id: supplement.id } }), 0);
     assert.equal((await db.notificationEvent.findUniqueOrThrow({ where: { id: supplement.id } })).status, 'superseded');
     assert.equal((await ownRegistration()).can_withdraw, false);
     assert.equal((await write(owner, '/me/registrations/' + submitted.id + '/withdraw', { expected_version: submitted.version })).code, 'invalid_state');
-    const results = success(await alice.request('/me/notices?notice_kind=result&page_size=100'));
+    const results = await alice.read('/me/notices?notice_kind=result&page_size=100');
     assert.ok(results.items.some((n) => n.body.includes('因活动取消或结束已取消')));
   });
   await t.test('活动取消与恢复批准争用同一活动锁，迟到集合补发作废', async () => {
@@ -424,8 +420,8 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     assert.equal(event.payload.activity_title, content.title);
     const ids = [form.student_id, additional.student_id, helperStudent.id].sort();
     assert.deepEqual([...event.payload.recipient_student_ids].sort(), ids);
-    assert.equal((await alice.request('/activities/' + next.id)).data.status, 'cancelled');
-    const visible = success(await alice.request('/me/appeal-activities?status=cancelled'));
+    assert.equal((await alice.read('/activities/' + next.id)).status, 'cancelled');
+    const visible = await alice.read('/me/appeal-activities?status=cancelled');
     assert.ok(visible.items.some(item => item.id === next.id));
     success(await write(alice, '/me/appeals', { target_type: 'missing_hours', activity_id: next.id,
       service_date: new Date(Date.now() - 86400000).toISOString().slice(0, 10), description: '核对取消前已完成的服务' }), 201);
@@ -437,12 +433,12 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     const events = await db.notificationEvent.findMany({ where: { activity_id: next.id, event_type: 'gathering_supplement' } });
     assert.equal(events.length, 1 + Number(won) + Number(promotion.status === 200));
     assert.ok(events.every(e => e.status === 'superseded'));
-    assert.equal(success(await alice.request('/me/notices?notice_kind=gathering&activity_id=' + next.id)).total, 0);
-    const [decision] = success(await alice.request('/me/notices?notice_kind=result&activity_id=' + next.id)).items;
+    assert.equal((await alice.read('/me/notices?notice_kind=gathering&activity_id=' + next.id)).total, 0);
+    const [decision] = (await alice.read('/me/notices?notice_kind=result&activity_id=' + next.id)).items;
     assert.match(decision.body, /已被录取.*活动已取消/);
     assert.doesNotMatch(decision.body, /按时参加活动/);
     assert.equal(decision.requires_ack, true);
-    const results = success(await bob.request('/me/notices?notice_kind=result&activity_id=' + next.id));
+    const results = await bob.read('/me/notices?notice_kind=result&activity_id=' + next.id);
     assert.equal(results.total, 1);
     assert.match(results.items[0].body, won ? /已批准/ : /已取消/);
   });
@@ -470,7 +466,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     const config = {...content,capacity:4,waitlist_capacity:2,registration_mode:'batch',questions,registration_items:items};
     const batch = await published('RECRUIT-SURVEY', config);
     const path = '/activities/' + batch.id;
-    const detail = async u => success(await u.request(path));
+    const detail = u => u.read(path);
     const version = (await detail(alice)).questionnaire_version;
     let revision = 1;
     const submit = (u, item_ids, extras, key) => write(u,path+'/registrations',{published_revision:revision,questionnaire_version:version,item_ids,...extras},key);
@@ -518,7 +514,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     assert.equal(supplemental.answers.find(a=>a.question_id===fill).text,'可协助讲解');
     assert.equal(await db.questionnaireResponse.count({where:{activity_id:batch.id}}),1);
     const filters = encodeURIComponent(JSON.stringify([{question_id:single,option_id:opt.id},{question_id:fill,answer_text:'协助'}]));
-    const roster = async query => success(await owner.request('/organizer'+path+'/registrations?scope=managed&'+query));
+    const roster = query => owner.read('/organizer'+path+'/registrations?scope=managed&'+query);
     const all = await roster('answer_filters='+filters);
     assert.equal(all.total,3);
     assert.equal(all.unique_student_count,1);
@@ -560,7 +556,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     const myList = await alice.request('/me/registrations');
     assert.ok(myList.data.items.some(r=>r.id===reapplyId));
     assert.ok(myList.data.items.every(r=>!Object.hasOwn(r,'answers') && !Object.hasOwn(r,'answer_history')));
-    const [myDetail] = success(await alice.request('/me/registrations?id='+reapplyId)).items;
+    const [myDetail] = (await alice.read('/me/registrations?id='+reapplyId)).items;
     assert.deepEqual(myDetail.answers,updated.answers);
     assert.deepEqual(myDetail.answer_history,updated.answer_history);
     assert.deepEqual(await roster('item_id='+role.toUpperCase()), await roster('item_id='+role));
@@ -574,7 +570,7 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     const acceptedRows = success(await write(owner,'/organizer'+path+'/registration-decisions',{
       decision:'accepted',items:picked.map(r=>({registration_id:r.id,expected_version:r.version})),
     })).items;
-    const participation = async query => success(await alice.request('/me/participations?' + query));
+    const participation = query => alice.read('/me/participations?' + query);
     const grouped = await participation('q=RECRUIT-SURVEY&status=accepted&page_size=1');
     assert.equal(grouped.total, 1);
     assert.equal(grouped.items[0].activity_id, batch.id);
@@ -593,10 +589,10 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     assert.equal((await alice.request('/me/participations?status=invalid')).status, 422);
     const batchSource = success(await write(owner, '/organizer' + path + '/notices', gathering), 201);
     assert.equal(batchSource.recipient_count, 1);
-    const pendingGathering = async () => success(await alice.request('/me/notices?activity_id=' + batch.id +
+    const pendingGathering = async () => (await alice.read('/me/notices?activity_id=' + batch.id +
       '&notice_kind=gathering&unacknowledged_only=true')).items;
     const quit = success(await request(alice,'exit',acceptedRows[0]),201);
-    assert.equal(success(await alice.request('/me/exit-requests?registration_id='+acceptedRows[1].id)).total,0);
+    assert.equal((await alice.read('/me/exit-requests?registration_id='+acceptedRows[1].id)).total,0);
     success(await finish(owner,'exit',quit,'approved'));
     // 同一活动同时读取，已录取、待处理和未报名者只收到本人的投影。
     const simultaneous = await Promise.all([alice, bob, helper].map(client => client.request(path)));
@@ -620,16 +616,16 @@ async function checkRecruitment({ t, db, app, student: alice, owner, other: bob,
     assert.equal(supplement.source_notice_id, batchSource.id);
     assert.equal(supplement.information_version, batchSource.information_version);
     const receiptPath = '/organizer/notices/' + batchSource.id + '/receipts';
-    const pendingReceipt = success(await owner.request(receiptPath + '?follow_up_only=true'));
+    const pendingReceipt = await owner.read(receiptPath + '?follow_up_only=true');
     assert.deepEqual(pendingReceipt.items.map(row => row.notice_id), [supplement.id]);
-    assert.deepEqual(success(await owner.request(receiptPath)).items.map(row => row.notice_id), [batchSource.id]);
+    assert.deepEqual((await owner.read(receiptPath)).items.map(row => row.notice_id), [batchSource.id]);
     const confirmed = success(await write(alice, '/me/notices/' + supplement.id + '/ack'));
-    assert.equal(success(await owner.request(receiptPath + '?follow_up_only=true')).total, 0);
+    assert.equal((await owner.read(receiptPath + '?follow_up_only=true')).total, 0);
     const updatedSource = success(await write(owner, '/organizer' + path + '/notices', {
       ...gathering, body: '西门', supersedes_id: batchSource.id,
     }), 201);
     assert.deepEqual((await pendingGathering()).map(row => row.id), [updatedSource.id]);
-    const retired = success(await alice.request('/me/notices?notice_id=' + supplement.id)).items[0];
+    const retired = (await alice.read('/me/notices?notice_id=' + supplement.id)).items[0];
     assert.equal(retired.is_current, false);
     assert.equal(retired.acknowledged_at, confirmed.acknowledged_at);
 
