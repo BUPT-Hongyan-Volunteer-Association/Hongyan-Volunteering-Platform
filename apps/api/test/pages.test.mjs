@@ -273,23 +273,22 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
           [['工作概览', 2], ['审核办理', 5], ['人员与组织', 3], ['运行记录', 2]]);
         const inboxTitleSize = await teacher.getByRole('heading', { level: 1, name: '待办' })
           .evaluate((el) => getComputedStyle(el).fontSize);
+        await teacher.clearConsoleMessages();
         for (const section of [
-          '错账修复',
-          '异常审核',
-          '申诉与更正',
-          '账号与角色',
-          '通知失败队列',
+          '错账修复', '异常审核', '申诉与更正',
+          '账号与角色', '学生档案', '账号与角色', '活动团队', '通知失败队列',
         ]) {
-          await nav.getByRole('link', { name: section, exact: true }).click();
-          if (section === '账号与角色') {
-            await visible(teacher.getByLabel('学生学号'));
-            await fits(teacher);
-            continue;
-          }
-          if (section === '异常审核') {
-            const title = teacher.getByRole('heading', { level: 1, name: '异常审核', exact: true });
+          const entry = link(nav, section);
+          await entry.click();
+          const title = teacher.getByRole('heading', { level: 1, name: section, exact: true });
+          await visible(title);
+          assert.equal(new URL(teacher.url()).pathname, await entry.getAttribute('href'));
+          assert.deepEqual(await nav.locator('[aria-current="page"]').allTextContents(), [section]);
+          if (section === '账号与角色') await visible(teacher.getByLabel('学生学号'));
+          if (section === '学生档案') await visible(teacher.getByLabel('学号或姓名'));
+          if (section === '活动团队') await visible(teacher.getByLabel('活动名称或编号'));
+          if (section === '异常审核')
             assert.equal(await title.evaluate((el) => getComputedStyle(el).fontSize), inboxTitleSize);
-          }
           if (section === '错账修复') {
             const filter = teacher.getByRole('group', { name: '审核状态' });
             const pending = button(filter, '待审核');
@@ -312,9 +311,12 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
             申诉与更正: '当前没有反馈',
             通知失败队列: '当前条件下没有通知事件',
           }[section];
-          await visible(teacher.getByText(empty, { exact: true }));
+          if (empty) await visible(teacher.getByText(empty, { exact: true }));
           await fits(teacher);
         }
+        // 生产构建可能捕获渲染异常并继续更新标题，开发模式则会留下上一页。
+        const errors = (await teacher.consoleMessages()).filter(m => m.type() === 'error');
+        assert.deepEqual(errors.map(m => m.text()), []);
         for (const [section, label, choice, key, value] of [
           ['时长审核', '批次状态', '系统校验失败', 'status', 'failed'],
           ['活动审核', '审核状态', '已批准', 'status', 'approved'],
