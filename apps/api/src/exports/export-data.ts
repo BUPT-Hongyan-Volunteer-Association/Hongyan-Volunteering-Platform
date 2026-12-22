@@ -29,7 +29,7 @@ const hourStatusLabels: Record<string, string> = {
   voided: '已撤销',
 };
 
-export type StoredScope = ExportInput & { student_id?: string };
+type StoredScope = ExportInput & { student_id?: string };
 
 const dateTimeText = (value: Date) => localStamp(value).slice(0, 16).replace('T', ' ');
 function compact<T extends Record<string, unknown>>(value: T) {
@@ -170,7 +170,7 @@ export async function authorizeStoredScope(tx: Tx, actor: Actor, scope: StoredSc
   await authorizeHourLedger(tx, actor, { type: 'admin_student_hours', student_id: scope.student_id! });
 }
 
-export interface ExportContent {
+interface ExportContent {
   sheet: ExportSheet;
   fileName: string;
 }

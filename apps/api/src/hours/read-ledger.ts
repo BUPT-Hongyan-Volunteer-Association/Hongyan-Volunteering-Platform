@@ -13,7 +13,7 @@ export type HourLedgerScope =
   | { type: 'activity_hours'; activity_id: string }
   | { type: 'admin_student_hours'; student_id: string };
 
-export interface HourLedgerFilters {
+interface HourLedgerFilters {
   record_id?: string;
   source_id?: string;
   activity_id?: string;
@@ -60,7 +60,7 @@ export const hourRecordInclude = {
   activity: { select: { activity_code: true } },
 } as const;
 
-export function hourRecordView(record: HourRecord & {
+function hourRecordView(record: HourRecord & {
   student: { student_no: string; account: { display_name: string } };
   activity: { activity_code: string };
 }, activity_title?: string): HourView {

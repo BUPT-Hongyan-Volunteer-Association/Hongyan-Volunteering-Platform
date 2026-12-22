@@ -30,6 +30,10 @@ test('账号身份、角色授权、登录与凭证办理', { timeout: 5 * 60_00
         await visible(card.getByText(number, {exact:true}));
         await visible(card.getByRole('heading', {name:'合成同名'}));
       }
+      await input.fill(numbers[0] + '9');
+      await button(teacher, '查询账号').click();
+      await visible(teacher.getByText('请输入完整的十位学号，保留开头的 0'));
+      assert.equal(await card.count(), 0);
       await input.fill('0999999999');
       await button(teacher, '查询账号').click();
       await visible(teacher.getByText('没有找到可查看的账号，请核对学号'));

@@ -55,7 +55,7 @@ const studentsReturn = computed(() => {
 async function lookup(notice = '') {
   reset();
   const username = number.value.trim();
-  if (!detailId.value && (!username || (!technical.value && !studentNumber.test(username)))) {
+  if (!detailId.value && (!username || (technical.value ? username.length > maxLength.login_request.username : !studentNumber.test(username)))) {
     message.value = technical.value ? '请输入完整登录账号' : '请输入完整的十位学号，保留开头的 0';
     return;
   }
@@ -191,7 +191,7 @@ function saved(roles: AccountRoles, notice: string) {
       <label for="student-lookup">{{ technical ? '登录账号' : '学生学号' }}</label>
       <p id="lookup-hint">{{ technical ? '可输入后台登录账号或十位学号' : '按完整十位学号查找，同名学生以学号区分' }}</p>
       <div class="entry">
-        <input id="student-lookup" v-model="number" :maxlength="technical ? maxLength.login_request.username : maxLength.student.student_no" :inputmode="technical ? 'text' : 'numeric'" autocomplete="off"
+        <input id="student-lookup" v-model="number" :inputmode="technical ? 'text' : 'numeric'" autocomplete="off"
           aria-describedby="lookup-hint" :placeholder="technical ? '输入完整登录账号' : '输入十位学号'" @input="reset" />
         <button class="primary" :disabled="busy">{{ busy ? '正在查询…' : '查询账号' }}</button>
       </div>

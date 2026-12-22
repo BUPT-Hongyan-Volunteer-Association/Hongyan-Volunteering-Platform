@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onPageReturn } from '@hongyan/ui/onPageReturn';
+import { refreshInterval, onPageReturn } from '@hongyan/ui/onPageReturn';
 import { inject, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue';
 import { listMyNotices } from '@hongyan/contracts';
 import { noAccess } from '@hongyan/ui/usePageRead';
@@ -62,7 +62,7 @@ function visibility() {
   // Students opening a shared link together should not all poll again at the same instant.
   timer = window.setTimeout(() => {
     void refresh();
-    timer = window.setInterval(refresh, 60_000);
+    timer = window.setInterval(refresh, refreshInterval);
   }, 45_000 + Math.random() * 15_000);
 }
 onPageReturn(() => void refresh(new Event('focus')));

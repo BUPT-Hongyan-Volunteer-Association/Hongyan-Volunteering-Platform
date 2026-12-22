@@ -8,7 +8,7 @@ const escape = (value) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
-export const importHeaders = ['学号', '姓名', '年级', '班级', '学院'];
+const importHeaders = ['学号', '姓名', '年级', '班级', '学院'];
 
 const xml = '<?xml version="1.0" encoding="utf-8"?>';
 const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';

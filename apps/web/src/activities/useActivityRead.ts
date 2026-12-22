@@ -2,14 +2,14 @@ import { computed, onMounted, onScopeDispose, shallowRef, watch, type InjectionK
 import { useRoute } from 'vue-router';
 import type { Activity, ActivityPage } from '@hongyan/contracts';
 import { activityBounds, lastServiceEnd } from '@hongyan/contracts/activity';
-import { onListReturn, onPageReturn } from '@hongyan/ui/onPageReturn';
+import { refreshInterval, onListReturn, onPageReturn } from '@hongyan/ui/onPageReturn';
 import { onPageOverflow, usePageRead } from '@hongyan/ui/usePageRead';
 
 export const signupDenied: InjectionKey<(id: string) => void> = Symbol('signup-denied');
 
 // 用响应中的服务器时刻计算下一次状态变化，不依赖设备时钟。
 function refreshDelay(rows: Activity[], poll: boolean) {
-  let delay = poll ? 60_000 : Infinity;
+  let delay = poll ? refreshInterval : Infinity;
   for (const row of rows) {
     if (row.status !== 'published' || !row.state_evaluated_at) continue;
     const now = Date.parse(row.state_evaluated_at);

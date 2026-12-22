@@ -10,7 +10,7 @@ import type { HourInputRow } from './workbook.js';
 interface RegistrationState {
   status: string; submitted_at: Date; changed_at?: Date | null;
 }
-export interface HourSnapshot {
+interface HourSnapshot {
   activity_id: string; activity_code: string; published_revision: number | null;
   students: readonly { id: string; student_no: string; name: string; registrations: readonly { starts_at?: string; ends_at?: string; history: readonly RegistrationState[] }[] }[];
   approved_schedules: readonly { revision: number; schedule: ActivitySchedule }[];

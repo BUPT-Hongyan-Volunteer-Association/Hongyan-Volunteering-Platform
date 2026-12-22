@@ -16,13 +16,13 @@ import { invalid } from '../http.js';
 import { managedScope, publishedRevision } from '../activities/read.js';
 import { activityViews } from '../activities/list.js';
 
-export type TimelineScope = 'public' | 'mine' | 'managed' | 'all';
+type TimelineScope = 'public' | 'mine' | 'managed' | 'all';
 const scopes: TimelineScope[] = ['public', 'mine', 'managed', 'all'];
 const overlappingStatuses = ['published', 'completed'];
 type Query = Record<string, string>;
 
 /** 契约：活动 ID 标准小写 UUID 字符串的 UTF-8 字节 FNV-1a 32 位无符号散列对日程色表长度取模。 */
-export function colorIndex(id: string) {
+function colorIndex(id: string) {
   let hash = 2166136261;
   for (const byte of new TextEncoder().encode(id.toLowerCase()))
     hash = Math.imul(hash ^ byte, 16777619);

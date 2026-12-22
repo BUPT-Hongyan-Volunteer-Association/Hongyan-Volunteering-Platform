@@ -3,7 +3,7 @@ import { dateWindow, localDate, localDateTime, shiftDate, units, validDate, vali
 import { pageSize as paginationSize, timelineColors } from '@hongyan/contracts/fields';
 import { serviceDateText } from '@hongyan/contracts/activity';
 import UiSelect from '../UiSelect.vue';
-import { onPageReturn } from '../onPageReturn';
+import { refreshInterval, onPageReturn } from '../onPageReturn';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -255,7 +255,7 @@ onPageReturn(refresh);
 onMounted(() => {
   media.addEventListener('change', resized);
   window.addEventListener('keydown', keydown);
-  timer = window.setInterval(refresh, 60000);
+  timer = window.setInterval(refresh, refreshInterval);
 });
 onUnmounted(() => {
   schedule.cancel();

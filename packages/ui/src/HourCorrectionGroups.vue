@@ -32,7 +32,7 @@ const labels: Record<HourCorrectionGroup['status'], string> = {
 };
 const { data: queue, error: listError, loading: listLoading, refresh: loadQueue, clear: clearQueue } = usePageRead(
   () => [activityId.value, page.value, mode.value], async (signal) => {
-    const query = { page: page.value, page_size: listSize.review, status: mode.value };
+    const query = { page: page.value, page_size: listSize.queue, status: mode.value };
     const options = { signal, query, throwOnError: true as const };
     return props.admin ? (await listHourCorrectionGroups(options)).data.data
       : (await listActivityHourCorrectionGroups({ ...options, path: { id: activityId.value! } })).data.data;

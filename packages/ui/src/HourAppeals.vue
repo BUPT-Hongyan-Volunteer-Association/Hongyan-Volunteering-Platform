@@ -33,7 +33,7 @@ const selfActivity = computed(() => props.mode === 'self' && route.query.activit
   ? String(route.query.activity_id) : undefined);
 const listQuery = computed(() => ({ activity_id: selfActivity.value, page: route.query.page, appeal_page: route.query.appeal_page, appeal_status: route.query.appeal_status }));
 async function read(signal: AbortSignal, requestedId?: string) {
-  const query = requestedId ? { appeal_id: requestedId } : { page: page.value, page_size: listSize.review, status: status.value };
+  const query = requestedId ? { appeal_id: requestedId } : { page: page.value, page_size: listSize.queue, status: status.value };
   const options = { signal, query, throwOnError: true as const };
   if (props.mode === 'self') return (await listMyAppeals({ ...options, query: { ...query, activity_id: selfActivity.value } })).data.data;
   if (props.mode === 'admin') return (await listAppeals(options)).data.data;

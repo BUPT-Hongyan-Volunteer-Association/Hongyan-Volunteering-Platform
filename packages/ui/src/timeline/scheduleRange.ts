@@ -7,14 +7,14 @@ type Page = TimelineActivityPage & { rangeKey: string };
 export type LoadMode = 'initial' | 'refresh' | 'more' | 'retry';
 type RoundIntent = { kind: Exclude<LoadMode, 'retry'> } | { kind: 'focus'; activityId: string };
 
-export type RangeOutcome =
+type RangeOutcome =
   | { status: 'ok' }
   | { status: 'aborted' }
   | { status: 'failed'; forbidden: true }
   | { status: 'failed'; forbidden: false; failedPage: number; message: string }
   | { status: 'unstable' };
 
-export interface RangeOptions {
+interface RangeOptions {
   /** 同时在途的日程请求上限，必填且无默认值。 */
   maxInFlight: number;
   /** 页大小，与服务端请求一致。 */

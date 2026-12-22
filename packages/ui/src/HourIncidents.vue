@@ -32,7 +32,7 @@ const status = computed(() => {
 });
 const { data, loading, error, refresh } = usePageRead(
   () => [props.mode, props.history, props.serviceDate, activityFilter.value, route.params.id, studentId.value, incidentId.value, sourceBatch.value, page.value, status.value], async (signal) => {
-    const query = { page: page.value, page_size: listSize.review };
+    const query = { page: page.value, page_size: listSize.queue };
     const options = { query, signal, throwOnError: true as const };
     if (props.mode === 'self') return (await listMyIncidents({ ...options, query: { ...query, view: props.history ? 'activity' : 'violations', activity_id: activityFilter.value, incident_id: incidentId.value, source_batch_id: sourceBatch.value } })).data.data;
     if (props.mode === 'organizer') return (await listActivityIncidents({

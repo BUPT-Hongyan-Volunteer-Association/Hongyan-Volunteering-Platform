@@ -7,7 +7,7 @@ import vue from '@vitejs/plugin-vue';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, preview, type ProxyOptions } from 'vite';
 
-export function apiProxy(target: string): Record<string, ProxyOptions> {
+function apiProxy(target: string): Record<string, ProxyOptions> {
   return {
     [apiPath]: {
       target,

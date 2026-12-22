@@ -7,6 +7,9 @@ export async function restoreFocus(opener: Ref<HTMLElement | undefined>) {
   if (opener.value?.getClientRects().length) opener.value.focus();
 }
 
+// 页面可见时按分钟校时，报名窗口等更近的业务边界会提前触发读取。
+export const refreshInterval = 60_000;
+
 type ListOrigin = { returnFocus: string; returnTop: number; returnLeft?: number };
 
 function listEntry(path: string) {
