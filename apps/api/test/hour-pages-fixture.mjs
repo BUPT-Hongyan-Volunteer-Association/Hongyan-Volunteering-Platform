@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { seedStudents } from './prepare-test-database.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chooseDate, fits, pickOption, holdResponse, loseUploadResponse, settleRender } from './page-environment.mjs';
@@ -133,10 +135,22 @@ export async function checkHourPages({ owner: page, web, db, first }) {
   await text('当前条件共 2 行').waitFor();
   assert.equal(await page.getByRole('cell', { name: '未提供', exact: true }).count(), 2);
   const day = '2020-11-18', submitted_at = new Date(day + 'T07:00:00+08:00');
-  const [, listed, missing] = await db.student.findMany({ orderBy: { student_no: 'asc' }, take: 3 });
-  for (const student of [listed, missing]) {
-    await db.registration.create({ data: { activity_id: fixture.activityId, student_id: student.id, status: 'accepted', submitted_at,
-      history: { create: { version: 1, status: 'accepted', submitted_at, changed_at: submitted_at } },
+  const activity_id = fixture.activityId;
+  const listed = await db.student.findUniqueOrThrow({ where: { account_id: fixture.ownerId } });
+  const name = '阿依努尔·阿卜杜热合曼·穆罕默德·阿布都拉';
+  const [missing] = await seedStudents(db, [{ username: '0000098123', display_name: name }]);
+  const jobs = ['东门无障碍通道引导与现场咨询服务', '国际交流中心参会人员签到及多语种资料发放'].map((role, i) => ({
+    id: randomUUID(), role, capacity: 3, waitlist_capacity: 0,
+    starts_at: day + (i ? 'T13:00' : 'T08:00') + ':00+08:00', ends_at: day + (i ? 'T16:00' : 'T11:00') + ':00+08:00',
+  }));
+  const where = { activity_id_revision: { activity_id, revision: 1 } };
+  const { content } = await db.activityRevision.findUniqueOrThrow({ where });
+  await db.activityRevision.update({ where, data: { content: { ...content, registration_mode: 'batch',
+    allow_multiple_roles: true, allow_multiple_slots: true, registration_items: jobs } } });
+  await db.registration.updateMany({ where: { activity_id }, data: { item_id: jobs[0].id, item_label: jobs[0].role } });
+  for (const [student, item] of [[listed, jobs[0]], ...jobs.map(job => [missing, job])]) {
+    await db.registration.create({ data: { activity_id, student_id: student.id, item_id: item.id, item_label: item.role,
+      status: 'accepted', submitted_at, history: { create: { version: 1, status: 'accepted', submitted_at, changed_at: submitted_at } },
     } });
   }
   await button('核对名单').click();
@@ -151,14 +165,28 @@ export async function checkHourPages({ owner: page, web, db, first }) {
   await button('重试核对').click();
   await button('仍需核对 1').waitFor();
   assert.match(await panel.locator('li').innerText(), new RegExp(missing.student_no));
-  await fits(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await panel.getByText('查看 2 个报名项').click();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await fits(page);
+    await panel.getByText(name).waitFor();
+    for (const job of jobs) await panel.getByText(job.role, { exact: false }).waitFor();
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (evidence) await panel.screenshot({ path: resolve(evidence, '时长核对-' + width + '.png') });
+  }
+  await page.route(endpoint, route => route.abort('failed'), { times: 1 });
+  await button('刷新名单').click();
+  await button('重试核对').waitFor();
+  assert.equal(await panel.locator('li, [aria-pressed], [role="status"]').count(), 0);
+  if (evidence) await panel.screenshot({ path: resolve(evidence, '时长核对-读取失败.png') });
+  await button('重试核对').click();
   await button('本批已列 1').click();
   await panel.locator('li').filter({ hasText: listed.student_no }).waitFor();
   assert.match(await panel.locator('li').innerText(), /获批版本 1[\s\S]*第 3 行/);
   await fits(page);
   await button('依据不足 1').click();
   await panel.getByText(/录取或退出历史不完整/).waitFor();
+  if (evidence) await panel.screenshot({ path: resolve(evidence, '时长核对-依据不足.png') });
   const slow = await holdResponse(page, endpoint);
   await button('刷新名单').click();
   await slow.received;

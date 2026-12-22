@@ -619,6 +619,25 @@ test('独立 PostgreSQL 时长账务、警告、并发与更正结案', { timeou
       await approveHours(teacher, request);
       assert.ok(!(await myDay(alice, day)).items.some(row => row.id === record.id));
       assert.deepEqual((await read(mixed, 'needs_check')).items.map(person => person.student_id), [a.id]);
+      const restored = await sendForReview(archived, [{ student: a, day }], 'correction');
+      await approveHours(teacher, restored);
+      assert.equal((await read(restored, 'listed')).total, 1);
+      const changed = await sendForReview(archived, [{ student: a, day, hours: '1.0' }], 'correction');
+      await approveHours(teacher, changed);
+      for (const old of [batch, restored, mixed]) {
+        const previous = await read(old, 'credited');
+        assert.deepEqual(previous.items.map(person => person.student_id), [a.id]);
+        assert.equal(previous.counts.listed, 0);
+        assert.match(previous.items[0].note, /其他批次已入账/);
+      }
+      // 该日整天没有原表行，只有第一版安排覆盖。其他学生和现行版本均不能替本人确定版本。
+      for (const target of [mixed, changed]) {
+        const omitted = await owner.read(reconciliation(archived, target) + ledgerDay(19) + '&status=uncertain');
+        assert.deepEqual(omitted.items.map(person => person.student_id), [a.id, b.id]);
+        assert.equal(omitted.counts.needs_check, 0);
+        assert.match(omitted.items[0].note, /获批版本 1/);
+        assert.match(omitted.items[1].assignments[0], /历史不完整/);
+      }
     });
 
     await t.test('无来源旧账保留原值，不参与查账、导出、当日警告和同键正式入账', async () => {
