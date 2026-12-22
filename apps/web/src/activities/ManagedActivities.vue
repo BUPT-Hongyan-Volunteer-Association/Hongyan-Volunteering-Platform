@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { activityBounds, lastServiceEnd, isUnpublishedDraft, serviceDateText } from '@hongyan/contracts/activity';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { isUnpublishedDraft, serviceDateText } from '@hongyan/contracts/activity';
+import { computed, ref, watch } from 'vue';
 import { ApiError, createCommand, deleteActivityDraft, listManagedActivities, type Activity, type Profile } from '@hongyan/contracts';
 import { useRoute, useRouter } from 'vue-router';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import { activityPrimaryStatus } from '@hongyan/ui/activityDisplay';
-import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
-import { onListReturn } from '@hongyan/ui/onPageReturn';
+import { noAccess, pageNumber } from '@hongyan/ui/usePageRead';
+import { useActivityRead } from './useActivityRead';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import Pager from '@hongyan/ui/Pager.vue';
 
@@ -23,18 +23,34 @@ watch(term, value => { search.value = value; });
 const sourceQuery = computed(() => ({ page: page.value > 1 ? page.value : undefined, managed_q: term.value || undefined }));
 function applySearch(q: string) {
   const target = { path: '/managed', query: { q: q.trim() || undefined } };
-  if (router.resolve(target).fullPath === route.fullPath) return load(false);
+  if (router.resolve(target).fullPath === route.fullPath) return load();
   return router.push(target);
 }
-const { data, loading, error, refresh: load } = usePageRead(() => [page.value, term.value], async signal => {
-  const q = term.value;
+const { list: data, changing, loading, error, load, clear } = useActivityRead(async signal => {
   const { data } = await listManagedActivities({
-    query: { scope: 'managed', q: q || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true,
+    query: { scope: 'managed', q: term.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true,
   });
-  return { ...data.data, term: q };
-}, undefined, { keepPrevious: true });
-onListReturn(data);
-onPageOverflow(data);
+  return data.data;
+});
+watch(data, page => {
+  const draft = selected.value;
+  if (!draft || page?.items.some(row => row.id === draft.id && isUnpublishedDraft(row) &&
+    row.owner_account_id === props.profile.account_id && row.version === draft.version)) return;
+  selected.value = undefined;
+  dialog.value?.close();
+}, { flush: 'sync' });
+const actions = {
+  edit: ['查看送审', 'EditPen'],
+  roster: ['报名名单', 'Tickets'],
+  incidents: ['异常登记', 'DocumentChecked'],
+  batches: ['时长批次', 'Document'],
+} as const;
+function entries(activity: Activity): (keyof typeof actions)[] {
+  if (activity.status === 'pending_review') return ['edit'];
+  if (activity.status === 'completed' || activity.status === 'archived') return ['batches', 'roster'];
+  if (activity.status === 'cancelled') return ['roster'];
+  return activity.is_ongoing ? ['incidents', 'roster'] : ['roster', 'incidents'];
+}
 function openDelete(activity: Activity) {
   selected.value = activity;
   failure.value = feedback.value = '';
@@ -52,30 +68,17 @@ async function confirmDelete() {
     command.confirmed();
     dialog.value?.close();
     feedback.value = '已删除草稿「' + draft.title + '」';
+    clear();
     await load();
   } catch (reason) {
-    if (reason instanceof ApiError && [401, 403, 404, 409].includes(reason.status ?? 0)) {
+    if (noAccess(reason) || (reason instanceof ApiError && reason.status === 409)) {
+      if (noAccess(reason)) clear();
       dialog.value?.close();
-      feedback.value = reason.status === 409 ? '草稿已变化，请核对最新状态' : reason.message;
+      feedback.value = '草稿或权限已变化，请核对最新状态';
       await load();
     } else failure.value = reason instanceof Error ? reason.message : '删除结果未确认，请重试';
   } finally { deleting.value = false; }
 }
-function refreshVisible() {
-  if (!document.hidden) void load(false);
-}
-watch(data, (rows, _previous, cleanup) => {
-  if (!rows?.items.length) return;
-  const evaluated = Date.parse(rows.items[0].state_evaluated_at ?? '');
-  const next = rows.items.flatMap(item => {
-    const bounds = activityBounds(item.schedule);
-    return [bounds?.start, bounds?.end, lastServiceEnd(item.schedule), Date.parse(item.registration_opens_at ?? ''), Date.parse(item.registration_closes_at ?? '')];
-  }).filter((time): time is number => typeof time === 'number' && time > evaluated);
-  const timer = window.setTimeout(refreshVisible, Math.min(60000, ...next.map(time => time - evaluated + 1)));
-  cleanup(() => window.clearTimeout(timer));
-});
-onMounted(() => document.addEventListener('visibilitychange', refreshVisible));
-onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisible));
 </script>
 
 <template>
@@ -83,7 +86,8 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
     <div class="page-heading">
       <div class="page-title">
         <h1>我的管理活动</h1>
-        <span v-if="data && !error" class="state-chip neutral">共 {{ data.total }} 项</span>
+        <span v-if="loading" role="status">正在读取活动…</span>
+        <span v-else-if="data && !error" class="state-chip neutral">共 {{ data.total }} 项</span>
       </div>
     </div>
     <form class="page-actions managed-search" role="search" @submit.prevent="applySearch(search)">
@@ -95,13 +99,12 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
       <button v-if="term" class="quiet" type="button" @click="applySearch('')">清除搜索</button>
     </form>
     <p v-if="feedback" role="status" class="notice">{{ feedback }}</p>
-    <p v-if="loading && !data?.items.length" class="notice" role="status">正在读取活动…</p>
-    <p v-else-if="error" role="alert">{{ error }} <button @click="load()">刷新</button></p>
-    <div v-else-if="!data?.items.length" class="empty-state">
+    <p v-if="error" role="alert">{{ error }} <button @click="load()">刷新</button></p>
+    <div v-else-if="!loading && !data?.items.length" class="empty-state">
       <UiIcon name="FolderOpened" />
       <p>{{ term ? '没有匹配的管理活动' : '暂无可管理的活动' }}</p>
     </div>
-    <ul v-else class="managed-list" :aria-busy="loading" :inert="data.page !== page || data.term !== term">
+    <ul v-else-if="data?.items.length" class="managed-list" :aria-busy="loading" :inert="changing">
       <li v-for="a in data.items" :key="a.id">
         <div class="managed-info">
           <div class="meta-line">{{ a.activity_code }}</div>
@@ -129,22 +132,17 @@ onUnmounted(() => document.removeEventListener('visibilitychange', refreshVisibl
           <button v-if="a.owner_account_id === props.profile.account_id" type="button" class="danger" @click="openDelete(a)">删除</button>
         </div>
         <div v-else class="page-actions">
-          <RouterLink :id="'incidents-' + a.id" class="button" :to="{ path: '/managed/' + a.id + '/incidents', query: sourceQuery }">
-            <UiIcon name="DocumentChecked" />异常登记
+          <RouterLink v-for="key in entries(a)" :key="key" :id="key + '-' + a.id" class="button compact"
+            :to="{ path: '/managed/' + a.id + '/' + key, query: sourceQuery }">
+            <UiIcon :name="actions[key][1]" />{{ actions[key][0] }}
           </RouterLink>
-          <RouterLink
-            :id="'roster-' + a.id"
-            class="button"
-            :to="{ path: '/managed/' + a.id + '/roster', query: sourceQuery }"
-            ><UiIcon name="Tickets" />报名名单</RouterLink
-          >
         </div>
       </li>
     </ul>
     <ConfirmAction ref="dialog" title="删除草稿" :description="`确定删除「${selected?.title}」？删除后无法恢复编辑。`"
-      confirm-label="确认删除" busy-label="正在删除…" :busy="deleting" :error="failure" @confirm="confirmDelete" />
+      confirm-label="确认删除" busy-label="正在删除…" :busy="deleting" :error="failure" @close="selected = undefined" @confirm="confirmDelete" />
     <Pager
-      v-if="data && data.total > data.page_size"
+      v-if="data && !error && data.total > data.page_size"
       :page="page"
       :size="data.page_size"
       :total="data.total"

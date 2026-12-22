@@ -5,9 +5,9 @@ import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';
 import ActivityDateField from '@hongyan/ui/ActivityDateField.vue';
 import RecruitmentEditor from './RecruitmentEditor.vue';
 import WeeklyExceptions from './WeeklyExceptions.vue';
-import { formValues, buildPatch, recruitmentValues, recruitmentPatch, changedRecruitmentFields, rebaseRecruitment, copyRecruitmentField, type RecruitmentField } from './activityForm';
+import { conflictSummary, useActivityForm } from './activityForm';
 import { campuses } from '@hongyan/contracts/activity';
-import { ref, computed, watch, nextTick, onScopeDispose } from 'vue';
+import { ref, shallowRef, computed, watch, nextTick, onScopeDispose } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   ApiError,
@@ -21,8 +21,6 @@ import {
   type ActivityInputWritable as ActivityInput,
   type ActivityDraftPatchWritable as ActivityDraftPatch,
   type ManagedActivityDetail,
-  type ActivityRevision,
-  type WeeklySchedule,
 } from '@hongyan/contracts';
 
 import UiIcon from '@hongyan/ui/UiIcon.vue';
@@ -30,30 +28,18 @@ import { useFormSession } from '@hongyan/ui/formSession';
 import { noAccess } from '@hongyan/ui/usePageRead';
 import ActivityHistory from './ActivityHistory.vue';
 import { fieldGroups, fieldLabel, fieldValue, activityFields as fields } from '@hongyan/ui/activityFields';
-import {
-  revisionLabels,
-} from '@hongyan/ui/activityDisplay';
+import { revisionLabels } from '@hongyan/ui/activityDisplay';
 
 const props = defineProps<{ writesPaused?: boolean; snapshot?: ManagedActivityDetail }>();
 const emit = defineEmits<{ loaded: [detail: ManagedActivityDetail]; denied: [] }>();
 const route = useRoute(),
   router = useRouter(),
   id = computed(() => String(route.params.id ?? ''));
-const detail = ref<ManagedActivityDetail>(),
-  form = ref<Record<string, string>>({}),
-  base = ref<Record<string, string>>({});
-const contactRows = ref<string[]>(['']);
-const savedContacts = computed(() => detail.value?.working_snapshot.content.contacts ?? []);
-const contacts = computed(() => contactRows.value.map((value) => value.trim()).filter(Boolean));
-const contactsChanged = computed(
-  () =>
-    contacts.value.length !== savedContacts.value.length ||
-    contacts.value.some((value, index) => value !== savedContacts.value[index]),
-);
-function resetContacts(item?: ActivityRevision['content']) {
-  const values = item?.contacts ?? [];
-  contactRows.value = values.length ? [...values] : [''];
-}
+const detail = shallowRef<ManagedActivityDetail>();
+const {
+  form, contactRows, contacts, recruitment, savedRecruitment, unresolved, resolveRecruitment,
+  weekly, editExceptions, displacedExceptions, restoreVersion, loadDraft, dirty, payload,
+} = useActivityForm();
 async function changeContactRows(remove?: number) {
   if (remove === undefined) contactRows.value.push('');
   else contactRows.value.splice(remove, 1);
@@ -61,25 +47,6 @@ async function changeContactRows(remove?: number) {
   await nextTick();
   const index = Math.min(remove ?? contactRows.value.length - 1, contactRows.value.length - 1);
   document.getElementById('activity-contact-' + index)?.focus();
-}
-const recruitment = ref(recruitmentValues());
-const savedRecruitment = computed(() => recruitmentValues(detail.value?.working_snapshot.content));
-const recruitmentEdits = computed(() => changedRecruitmentFields(savedRecruitment.value, recruitment.value));
-const unresolved = ref<RecruitmentField[]>([]);
-const batchFields = ['registration_mode','allow_multiple_roles','allow_multiple_slots','registration_items'] as const;
-function conflictSummary(key: RecruitmentField, data: ReturnType<typeof recruitmentValues>) {
-  const config = recruitmentPatch(data);
-  return key === 'registration_mode'
-    ? batchFields.map(field => fieldLabel(field) + '　' + fieldValue(field,config[field])).join('\n')
-    : fieldValue(key,config[key]);
-}
-function resolveRecruitment(key: RecruitmentField, useLatest: boolean) {
-  if (useLatest) {
-    const latest = recruitmentValues(detail.value?.working_snapshot.content);
-    const keys = key === 'registration_mode' ? batchFields : [key];
-    for (const field of keys) copyRecruitmentField(recruitment.value, latest, field);
-  }
-  unresolved.value = unresolved.value.filter(field => field !== key);
 }
 const quotaField = (key: string) => key === 'capacity' || key === 'waitlist_capacity';
 const reason = ref(''),
@@ -118,54 +85,27 @@ const readonly = computed(
 );
 const versionUnavailable = computed(() => loading.value || !!readError.value);
 const formDisabled = computed(() => readonly.value || busy.value || versionUnavailable.value);
-const restore = ref<ActivityRevision['content']>();
-type Exceptions = Pick<WeeklySchedule, 'excluded_dates' | 'additional_slots'>;
-const exceptionKeys = ['excluded_dates', 'additional_slots'] as const;
-const exceptionEdits = ref<Exceptions>({}), displacedExceptions = ref<Exceptions>({});
-const sameList = (a: unknown, b: unknown) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
-const originalSchedule = computed(() => (restore.value ?? detail.value?.working_snapshot.content)?.schedule);
-const weekly = computed(() => originalSchedule.value?.schedule_type === 'weekly' ? { ...originalSchedule.value, ...exceptionEdits.value } : undefined);
-function editExceptions(change: Exceptions) {
-  if (originalSchedule.value?.schedule_type !== 'weekly') return;
-  Object.assign(exceptionEdits.value, change);
-  for (const key of exceptionKeys) {
-    if (sameList(exceptionEdits.value[key], originalSchedule.value[key]))
-      delete exceptionEdits.value[key];
-  }
-}
-function rebaseExceptions(latest: ActivityRevision['content']['schedule']) {
-  const previous = detail.value?.working_snapshot.content.schedule;
-  const local = weekly.value;
-  if (!local || previous?.schedule_type !== 'weekly') return;
-  for (const key of exceptionKeys) {
-    const remote = latest?.schedule_type === 'weekly' ? latest[key] : undefined;
-    if (sameList(local[key], previous[key]) || (latest?.schedule_type === 'weekly' &&
-      (sameList(remote, previous[key]) || sameList(local[key], remote)))) continue;
-    displacedExceptions.value = { ...displacedExceptions.value, [key]: local[key] ?? [] };
-    if (restore.value && latest?.schedule_type === 'weekly')
-      exceptionEdits.value = { ...exceptionEdits.value, [key]: remote ?? [] };
-    else delete exceptionEdits.value[key];
-  }
-}
 const accessDenied = ref(false);
+let activeRead: AbortController | undefined;
+const image = shallowRef<FileReader>();
+const imageLoading = computed(() => !!image.value);
+function resetEditor() {
+  activeRead?.abort();
+  image.value?.abort();
+  loading.value = false;
+  detail.value = undefined;
+  loadDraft();
+  reason.value = '';
+  fieldErrors.value = {};
+  message.value = '';
+  conflict.value = false;
+}
 function revokeEditor() {
   accessDenied.value = true;
-  serial++;
-  imageRequest++;
-  imageLoading.value = false;
-  detail.value = restore.value = undefined;
-  base.value = form.value = {};
-  contactRows.value = [''];
-  recruitment.value = recruitmentValues();
-  reason.value = '';
-  unresolved.value = [];
-  exceptionEdits.value = displacedExceptions.value = {};
-  fieldErrors.value = {};
+  resetEditor();
   emit('denied');
   if (!id.value) window.dispatchEvent(new Event('hongyan-roles-changed'));
 }
-const imageLoading = ref(false);
-let imageRequest = 0;
 const options = [
   { value: '', label: '请选择校区' },
   ...campuses.map((value) => ({ value, label: value })),
@@ -180,87 +120,50 @@ function selectImage(event: Event) {
     file = input.files?.[0];
   input.value = '';
   if (!file) return;
-  const n = ++imageRequest;
-  imageLoading.value = false;
+  image.value?.abort();
   delete fieldErrors.value.group_qr_id;
   if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 5 * 1024 * 1024) {
     fieldErrors.value.group_qr_id = '请选择不超过 5 MB 的 PNG 或 JPEG 图片';
     return;
   }
-  imageLoading.value = true;
   const reader = new FileReader();
-  reader.onload = () => {
-    if (n === imageRequest) form.value.group_qr_id = String(reader.result);
-  };
-  reader.onerror = () => {
-    if (n === imageRequest) fieldErrors.value.group_qr_id = '读取失败，请重新选择图片';
-  };
-  reader.onloadend = () => {
-    if (n === imageRequest) imageLoading.value = false;
-  };
+  image.value = reader;
+  reader.onload = () => { form.value.group_qr_id = String(reader.result); };
+  reader.onerror = () => { fieldErrors.value.group_qr_id = '读取失败，请重新选择图片'; };
+  reader.onloadend = () => { image.value = undefined; };
   reader.readAsDataURL(file);
 }
-function restoreVersion(item: ActivityRevision['content']) {
-  restore.value = item;
-  displacedExceptions.value = {};
-  exceptionEdits.value = {};
-  resetContacts(item);
-  recruitment.value = recruitmentValues(item);
-  form.value = formValues(item);
-}
-let serial = 0;
 let mounted = true;
 onScopeDispose(() => {
   mounted = false;
-  serial++;
-  imageRequest++;
+  activeRead?.abort();
+  image.value?.abort();
 });
 async function load(preserve = false, snapshot?: ManagedActivityDetail) {
-  const keepContacts = preserve && contactsChanged.value;
-  const previousRecruitment = savedRecruitment.value;
-  const n = ++serial,
-    local = Object.entries(form.value).filter(([k, v]) => v !== base.value[k]);
+  activeRead?.abort();
+  activeRead = new AbortController();
+  const { signal } = activeRead;
   loading.value = true;
   readError.value = '';
   message.value = '';
   fieldErrors.value = {};
   conflict.value = false;
   try {
-    const data =
-      snapshot ??
-      (id.value
-        ? (await getManagedActivity({ path: { id: id.value }, throwOnError: true })).data.data
-        : undefined);
-    if (n !== serial) return;
-    if (preserve) rebaseExceptions(data?.working_snapshot.content.schedule);
-    else {
-      restore.value = undefined;
-      exceptionEdits.value = {};
-      displacedExceptions.value = {};
-    }
+    const data = snapshot ?? (id.value
+      ? (await getManagedActivity({ path: { id: id.value }, signal, throwOnError: true })).data.data
+      : undefined);
+    if (signal.aborted) return;
     detail.value = data;
+    loadDraft(data?.working_snapshot.content, preserve);
     if (data && !snapshot) emit('loaded', data);
-    if (!keepContacts) resetContacts(data?.working_snapshot.content);
-    const latest = recruitmentValues(data?.working_snapshot.content);
-    if (preserve) {
-      const { merged, conflicts } = rebaseRecruitment(previousRecruitment, recruitment.value, latest);
-      recruitment.value = merged;
-      unresolved.value = [...new Set([...unresolved.value, ...conflicts])];
-    } else {
-      recruitment.value = latest;
-      unresolved.value = [];
-    }
-    base.value = formValues(data?.working_snapshot.content);
-    form.value = { ...base.value, ...(preserve ? Object.fromEntries(local) : {}) };
   } catch (e) {
-    if (n === serial) {
-      if (preserve && detail.value && !noAccess(e)) conflict.value = true;
-      else detail.value = undefined;
-      readError.value = e instanceof Error ? e.message : '读取失败';
-      if (noAccess(e)) revokeEditor();
-    }
+    if (signal.aborted) return;
+    if (noAccess(e)) return revokeEditor();
+    if (preserve && detail.value) conflict.value = true;
+    else detail.value = undefined;
+    readError.value = e instanceof Error ? e.message : '读取失败';
   } finally {
-    if (n === serial) loading.value = false;
+    if (!signal.aborted) loading.value = false;
   }
 }
 function report(e: unknown) {
@@ -283,22 +186,6 @@ function report(e: unknown) {
       }),
     );
   }
-}
-function payload(partial: boolean) {
-  const patch = buildPatch(form.value, base.value, detail.value?.working_snapshot.content, restore.value,
-    contactsChanged.value ? contacts.value : undefined, partial);
-  if (weekly.value && Object.keys(exceptionEdits.value).length) {
-    const schedule = (patch.schedule as WeeklySchedule | undefined) ?? weekly.value;
-    patch.schedule = { ...schedule, ...exceptionEdits.value };
-  }
-  const config = recruitmentPatch(recruitment.value);
-  if (!partial || recruitmentEdits.value.includes('registration_mode')) Object.assign(patch, config);
-  else for (const field of recruitmentEdits.value) patch[field] = config[field];
-  if (recruitment.value.registration_mode === 'batch') {
-    delete patch.capacity;
-    delete patch.waitlist_capacity;
-  }
-  return patch;
 }
 const command = createCommand();
 const savedNew = ref(false);
@@ -327,8 +214,11 @@ async function checkEditorSession() {
   message.value = '会话或活动权限尚未核实，填写内容已保留。再次提交时将先重新核实。';
 }
 const withdrawDialog = ref<InstanceType<typeof ConfirmAction>>();
-const withdrawDisabled = computed(() => !pending.value || props.writesPaused || busy.value
-  || versionUnavailable.value || conflict.value || !reason.value.trim());
+const paused = computed(() => accessDenied.value || props.writesPaused || busy.value || imageLoading.value ||
+  versionUnavailable.value || conflict.value || unresolved.value.length > 0);
+const saveDisabled = computed(() => paused.value || readonly.value || (!!id.value && !dirty.value));
+const submitDisabled = computed(() => paused.value || readonly.value || dirty.value || detail.value?.working_snapshot.revision_state !== 'draft');
+const withdrawDisabled = computed(() => paused.value || !pending.value || !reason.value.trim());
 async function confirmWithdraw() {
   if (withdrawDisabled.value) return;
   const dialog = withdrawDialog.value;
@@ -338,88 +228,51 @@ async function confirmWithdraw() {
 watch(() => detail.value?.current_review?.id, () => { reason.value = ''; });
 
 async function run(action: 'save' | 'submit' | 'withdraw') {
-  if (
-    unresolved.value.length || imageLoading.value ||
-    busy.value || versionUnavailable.value ||
-    props.writesPaused ||
-    (action === 'save' && id.value && !dirty.value)
-  )
-    return;
+  if ({ save: saveDisabled, submit: submitDisabled, withdraw: withdrawDisabled }[action].value) return;
   busy.value = true;
   fieldErrors.value = {};
   confirmation.value = undefined;
   message.value = '';
   const target = id.value;
-  const path = { id: target };
   let nextId = target;
+  const current = () => mounted && id.value === target && !accessDenied.value;
+  const request = <T,>(body: T, resource = target) => ({
+    path: { id: resource }, body, throwOnError: true as const,
+    headers: command.headers(action, resource, body),
+  });
   try {
-    if (sessionNeedsCheck.value) { await checkEditorSession(); return; }
-    if (action === 'save' && !target) {
+    if (sessionNeedsCheck.value) return await checkEditorSession();
+    if (action === 'withdraw') {
+      const review = detail.value!.current_review!;
+      await withdrawActivityReview(request({ expected_version: review.version, reason: reason.value }, review.id));
+    } else if (!target) {
       const body = payload(false) as ActivityInput;
-      const result = await createActivity({
-        headers: command.headers('create', target, body),
-        body,
-        throwOnError: true,
-      });
-      nextId = result.data.data.id;
+      const { data } = await createActivity({ body, headers: command.headers('create', target, body), throwOnError: true });
+      nextId = data.data.id;
       savedNew.value = true;
     } else {
-      const d = detail.value!;
-      if (action === 'save') {
-        const body = {
-          ...payload(true),
-          expected_version: d.activity.version,
-        } as ActivityDraftPatch;
-        await updateActivityDraft({
-          path,
-          headers: command.headers(action, target, body),
-          body,
-          throwOnError: true,
-        });
-      } else if (action === 'submit') {
-        const body = { expected_version: d.activity.version };
-        await submitActivity({
-          path,
-          headers: command.headers(action, target, body),
-          body,
-          throwOnError: true,
-        });
-      } else {
-        const r = d.current_review!,
-          body = { expected_version: r.version, reason: reason.value };
-        await withdrawActivityReview({
-          path: { id: r.id },
-          headers: command.headers(action, r.id, body),
-          body,
-          throwOnError: true,
-        });
-      }
+      const expected_version = detail.value!.activity.version;
+      if (action === 'save')
+        await updateActivityDraft(request({ ...payload(true), expected_version } as ActivityDraftPatch));
+      else await submitActivity(request({ expected_version }));
     }
   } catch (e) {
-    if (mounted && id.value === target) {
-      if (isCsrfMismatch(e)) { await checkEditorSession(); return; }
-      report(e);
-      if (noAccess(e)) revokeEditor();
-      if (Object.keys(fieldErrors.value).length) {
-        await nextTick();
-        // The fieldset becomes interactive when the request finishes.
-        requestAnimationFrame(() => {
-          if (!mounted || id.value !== target) return;
-          document
-            .querySelector<HTMLElement>(
-              '.field-grid .invalid :is(input,textarea,button):not([disabled])',
-            )
-            ?.focus();
-        });
-      }
-      if (e instanceof ApiError && !e.body) message.value = '写入结果尚未确认，可用相同内容重试';
+    if (!current()) return;
+    if (isCsrfMismatch(e)) return await checkEditorSession();
+    if (noAccess(e)) return revokeEditor();
+    report(e);
+    if (e instanceof ApiError && !e.body) message.value = '写入结果尚未确认，可用相同内容重试';
+    if (Object.keys(fieldErrors.value).length) {
+      requestAnimationFrame(() => {
+        if (current()) document.querySelector<HTMLElement>('.field-grid .invalid :is(input,textarea,button):not([disabled])')?.focus();
+      });
     }
     return;
   } finally {
     busy.value = false;
   }
   command.confirmed();
-  if (!mounted || id.value !== target) return;
+  if (!current()) return;
   confirmation.value = {
     id: nextId,
     text: { save: '草稿已保存', submit: '已送审，内容已冻结', withdraw: '已撤回' }[action],
@@ -439,32 +292,21 @@ watch(
     accessDenied.value = false;
     savedNew.value = false;
     sessionNeedsCheck.value = false;
-    imageRequest++;
-    imageLoading.value = false;
-    detail.value = undefined;
-    base.value = {};
-    form.value = {};
-    reason.value = '';
-    return load(false, props.snapshot);
+    resetEditor();
+    return load(false, props.snapshot?.activity.id === id.value ? props.snapshot : undefined);
   },
   { immediate: true },
 );
-const dirty = computed(
-  () =>
-    !!restore.value || Object.keys(exceptionEdits.value).length > 0 ||
-    contactsChanged.value || recruitmentEdits.value.length > 0 ||
-    fields.some(([k]) => form.value[k] !== base.value[k]),
-);
 watch([() => props.snapshot, busy, loading], ([snapshot]) => {
   if (
-    !snapshot ||
+    !snapshot || snapshot.activity.id !== id.value ||
     !detail.value ||
     busy.value ||
     loading.value ||
     snapshot.activity.version <= detail.value.activity.version
   )
     return;
-  if (dirty.value) {
+  if (dirty.value || imageLoading.value) {
     conflict.value = true;
     message.value = '活动已更新，请刷新版本并复核修改';
   } else {
@@ -487,7 +329,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
   <p v-if="accessDenied" role="alert">当前账号无法编辑此活动</p>
   <p v-else-if="readError" role="alert">最新版本读取失败：{{ readError }}</p>
   <p v-if="message" role="status" class="notice">{{ message }}</p>
-  <button v-if="conflict || (id && !detail && !loading)" @click="load(conflict)">
+  <button v-if="!accessDenied && (conflict || (id && !detail && !loading))" @click="load(conflict)">
     <UiIcon name="Refresh" />刷新版本并复核
   </button>
   <template v-if="!accessDenied && (!id || detail)">
@@ -640,7 +482,7 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
                 v-if="form[key] && !readonly"
                 type="button"
                 class="quiet"
-                @click="form[key] = ''"
+                :disabled="imageLoading" @click="form[key] = ''"
               >
                 移除二维码
               </button>
@@ -681,16 +523,14 @@ watch([() => props.snapshot, busy, loading], ([snapshot]) => {
           type="submit"
           form="activity-form"
           :class="{ primary: !detail || dirty }"
-          :disabled="
-            formDisabled || imageLoading || writesPaused || conflict || unresolved.length > 0 || (!!id && !dirty)
-          "
+          :disabled="saveDisabled"
         >
           <UiIcon name="Document" />保存草稿
         </button>
         <button
           v-if="detail && !readonly && detail.working_snapshot.revision_state === 'draft'"
           class="primary"
-          :disabled="writesPaused || busy || versionUnavailable || dirty || conflict || unresolved.length > 0"
+          :disabled="submitDisabled"
           @click="run('submit')"
         >
           <UiIcon name="Position" />提交审核

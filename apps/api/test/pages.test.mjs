@@ -1125,6 +1125,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await button(owner, '搜索').click();
       await visible(link(owner, '分页样例20'));
       assert.equal(await owner.locator('.managed-list li').count(), 1);
+      assert.deepEqual(await owner.locator('.managed-list .page-actions a').allInnerTexts(), ['报名名单', '异常登记']);
       await link(owner, '报名名单').click();
       await link(owner, '返回我的管理活动').click();
       await visible(link(owner, '分页样例20'));
@@ -1220,7 +1221,10 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
         await owner.getByLabel('选择本页').check();
         await visible(owner.getByText('已选 20 人', { exact: true }));
         assert.ok(await button(owner, '录取所选').isDisabled());
-        await visible(owner.getByText('当前余量不足以录取全部所选人员'));
+        const balances = owner.getByLabel('所选报名项余量');
+        await visible(balances.getByText('录取名额不足'));
+        assert.match(await balances.innerText(), /已选 20 人 · 录取余 \d+ 人 · 候补余 \d+ 人/);
+        assert.ok(await button(owner, '不录取所选').isEnabled());
         await owner.getByLabel('选择本页').uncheck();
         await owner.getByLabel('选择名单测试1', { exact: true }).check();
         await owner.getByLabel('选择名单测试2', { exact: true }).check();
@@ -1328,6 +1332,7 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await submitWhileTurningPage('上一页', '名单测试1');
       await visible(owner.getByLabel('冲突记录').getByText(/名单测试1/));
       await visible(owner.getByText('已选 2 人', { exact: true }));
+      assert.match(await owner.getByLabel('所选报名项余量').innerText(), /已选 2 人 · 录取余/);
       await button(owner, '刷新名单复核').click();
       await button(owner, '移出选择').click();
       await submitWhileTurningPage('下一页', '名单测试48', true);
@@ -1394,6 +1399,9 @@ test('三端页面、真实发布与报名录取流程', { timeout: 10 * 60_000 
       await student.getByLabel('校区', { exact: true }).press('Tab');
       await pickOption(student, '报名阶段', '报名中');
       await student.getByLabel('服务日期', { exact: true }).fill(date);
+      const card = student.locator('.activity-list li').filter({ hasText: rev.content.title });
+      await visible(card.getByText('报名截止', { exact: false }));
+      assert.match(await card.locator('.meta-line').innerText(), /\d{2}:\d{2}–\d{2}:\d{2}/);
       await link(student, rev.content.title).click();
       await link(student, '返回活动列表').click();
       await visible(link(student, rev.content.title));

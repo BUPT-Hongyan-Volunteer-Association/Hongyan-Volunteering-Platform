@@ -21,7 +21,7 @@ import {
   type Registration,
   type ActivityRosterPage,
 } from '@hongyan/contracts';
-import { canChangeRegistration, registrationLabels } from '@hongyan/contracts/activity';
+import { canChangeRegistration, registrationCapacity, registrationLabels, selectedByItem } from '@hongyan/contracts/activity';
 import UiIcon from '@hongyan/ui/UiIcon.vue';
 import ExportButton from '@hongyan/ui/ExportButton.vue';
 import { onPageReturn } from '@hongyan/ui/onPageReturn';
@@ -58,7 +58,6 @@ const itemId = ref(restored?.item ?? ''), answerFilters = ref(''), searchInput =
 const pools = computed(() => result.value?.item_availability ?? []);
 const poolsById = computed(() => new Map(pools.value.map(pool => [pool.item_id, pool])));
 const hasItems = computed(() => pools.value.some(pool => pool.item_id));
-const chosenPool = computed(() => poolsById.value.get(itemId.value));
 const queryFilters = computed(() => ({
   item_id: itemId.value || undefined,
   answer_filters: answerFilters.value || undefined,
@@ -101,7 +100,6 @@ async function closeDetail() {
   await nextTick();
   opener?.focus();
 }
-let serial = 0;
 let filterVersion = 0;
 let mounted = true;
 let activeRead: AbortController | undefined;
@@ -113,7 +111,6 @@ async function load(background = false, paging = false) {
   activeRead = request;
   const needDefinitions = invalidated || !paging;
   invalidated = false;
-  const turn = ++serial;
   const activity = String(route.params.id);
   const previous = !needDefinitions && versionsActivity === activity ? result.value?.question_versions : undefined;
   if (!previous) versionsActivity = undefined;
@@ -135,7 +132,7 @@ async function load(background = false, paging = false) {
       },
       signal: request.signal, throwOnError: true,
     });
-    if (turn !== serial) return;
+    if (request.signal.aborted) return;
     const lastPage = pageCount(data.data);
     if (page.value > lastPage) {
       page.value = lastPage;
@@ -146,12 +143,12 @@ async function load(background = false, paging = false) {
     if (background && inspected.value) inspected.value = data.data.items.find(row => row.id === inspected.value?.id);
     if (reviewing && changingPage.value) refreshRequired.value = false;
   } catch (e) {
-    if (turn !== serial) return;
+    if (request.signal.aborted) return;
     readError.value = e instanceof Error ? e.message : '名单读取失败';
     if (noAccess(e)) discardRoster();
   } finally {
-    if (turn === serial) changingPage.value = false;
     if (activeRead === request) {
+      changingPage.value = false;
       activeRead = undefined;
       if (mounted && invalidated && !saving.value) sync();
     }
@@ -162,7 +159,6 @@ const conflicts = ref<{ id: string; text: string }[]>([]);
 const batchReason = ref(''), singleReason = ref('');
 function discardRoster() {
   invalidated = false; activeRead?.abort();
-  serial++;
   filterVersion++;
   result.value = undefined;
   changingPage.value = false;
@@ -182,9 +178,9 @@ watch(() => [...selected.value], ids => {
 }, { flush: 'sync' });
 type Decision = RegistrationDecision['decision'];
 const actions = { accepted: '录取', waitlisted: '设为候补', rejected: '不录取' } as const;
-const paused = computed(() => rowsUnavailable.value || saving.value || refreshRequired.value || props.writesPaused || !result.value?.can_decide);
 const transferring = ref(false);
 const handoffPaused = computed(() => transferring.value || rowsUnavailable.value || saving.value || refreshRequired.value || props.writesPaused || !result.value);
+const paused = computed(() => handoffPaused.value || !result.value?.can_decide);
 async function moveSelection(purpose: PeoplePurpose) {
   if (!handoff || handoffPaused.value) return;
   const ids = [...new Set(batch.value.map(row => row.student_id))];
@@ -202,37 +198,39 @@ async function moveSelection(purpose: PeoplePurpose) {
     }
   } finally { transferring.value = false; }
 }
-function allowed(decision: Decision, rows: Registration[]) {
-  if (!result.value || !rows.length || rows.length > 100 || rows.some(r => !canChangeRegistration(r.status, decision))) return false;
-  if (decision === 'rejected') return true;
-  const counts = new Map<string | undefined, { seats: number; newActive: number }>();
-  for (const row of rows) {
-    const count = counts.get(row.item_id) ?? { seats:0, newActive:0 };
-    count.seats++;
-    if (row.status === 'rejected') count.newActive++;
-    counts.set(row.item_id, count);
-  }
-  return [...counts].every(([id, count]) => {
-    const pool = poolsById.value.get(id);
-    if (!pool) return false;
-    const seats = decision === 'accepted' ? pool.capacity - pool.accepted_count : pool.waitlist_capacity - pool.waitlisted_count;
-    return seats >= count.seats && pool.remaining >= count.newActive;
-  });
-}
 const batch = computed(() => [...snapshots.values()]);
 function entryCount(rows: Registration[]) {
   return hasItems.value ? rows.length + ' 项（' + new Set(rows.map(row => row.student_id)).size + ' 人）'
     : rows.length + ' 人';
 }
-const batchActions = computed(() => result.value?.can_decide
-  ? (Object.keys(actions) as Decision[]).filter(decision => batch.value.length &&
-    batch.value.every(row => canChangeRegistration(row.status, decision)))
-  : []);
+function decisionPlan(rows: Registration[]) {
+  const choices = rows.length && result.value?.can_decide
+    ? (Object.keys(actions) as Decision[]).filter(key => rows.every(row => canChangeRegistration(row.status, key)))
+    : [];
+  const blocked = new Set<Decision>();
+  const items = Array.from(selectedByItem(rows), ([id, group]) => {
+    const pool = poolsById.value.get(id);
+    const seats = pool && registrationCapacity(pool, group);
+    const reasons = new Set<string>();
+    for (const key of choices) {
+      if (key === 'rejected') continue;
+      const reason = seats?.conflict(key) ?? '报名项已调整，请刷新名单';
+      if (reason) {
+        reasons.add(reason);
+        blocked.add(key);
+      }
+    }
+    return { id, label: pool?.item_label, count: group.count, seats, reason: [...reasons].join('、') };
+  });
+  const allowed = (key: Decision) => rows.length <= 100 && choices.includes(key) && !blocked.has(key);
+  return { choices, items, allowed };
+}
+const batchPlan = computed(() => decisionPlan(batch.value));
+const singlePlan = computed(() => decisionPlan(inspected.value ? [inspected.value] : []));
 
 async function decide(decision: Decision, single?: Registration) {
-  if (paused.value) return;
+  if (paused.value || !(single ? singlePlan : batchPlan).value.allowed(decision)) return;
   const rows = single ? [single] : batch.value;
-  if (!allowed(decision, rows)) return;
   const activityId = String(route.params.id);
   const filterKey = filterVersion;
   saving.value = true;
@@ -322,7 +320,7 @@ function sync() {
 onPageReturn(sync);
 watch([q, state, itemId, answerFilters, page], () => load(false, true));
 watch(() => route.params.id, (id, _, cleanup) => {
-  activeRead?.abort(); serial++; result.value = undefined; versionsActivity = undefined;
+  activeRead?.abort(); result.value = undefined; versionsActivity = undefined;
   let started = false;
   const initial = () => {
     if (started) return;
@@ -337,7 +335,6 @@ watch(() => route.params.id, (id, _, cleanup) => {
 onBeforeRouteLeave(() => { selectionClearedOnLeave = selected.value.size > 0; });
 onUnmounted(() => {
   mounted = false; activeRead?.abort();
-  serial++;
 });
 </script>
 <template>
@@ -347,8 +344,8 @@ onUnmounted(() => {
     </div>
     <p v-if="result" class="capacity">
       <UiIcon name="User" /> 已录取
-      <strong>{{ chosenPool?.accepted_count ?? result.accepted_count }} / {{ chosenPool?.capacity ?? result.capacity }}</strong>
-      {{ hasItems && !chosenPool ? '人次' : '人' }}
+      <strong>{{ result.accepted_count }} / {{ result.capacity }}</strong>
+      {{ hasItems && !itemId ? '人次' : '人' }}
     </p>
   </div>
   <div v-if="result" class="status-filters" aria-label="报名状态">
@@ -385,17 +382,23 @@ onUnmounted(() => {
     <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('notice')">通知所选学生</button>
     <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('incidents')">为所选学生登记异常</button>
     <span class="state-chip attention">已选 {{ entryCount(batch) }}</span>
-    <label v-if="batchActions.length">所选人员的处理说明（选填）<input v-model="batchReason" maxlength="1000" /></label>
-    <button v-for="key in batchActions" :key="key" :disabled="paused || !allowed(key, batch)"
+    <label v-if="batchPlan.choices.length">所选人员的处理说明（选填）<input v-model="batchReason" maxlength="1000" /></label>
+    <button v-for="key in batchPlan.choices" :key="key" :disabled="paused || !batchPlan.allowed(key)"
       @click="decide(key)">{{ key === 'waitlisted' ? '所选设为候补' : actions[key] + '所选' }}</button>
-  </div>
-  <p v-if="result && selected.size && selected.size <= 100">
-    <template v-if="!result.can_decide">本活动的报名决定已关闭</template>
-    <template v-else-if="batch.every(r => canChangeRegistration(r.status, 'accepted')) && !allowed('accepted', batch)">
-      当前余量不足以录取全部所选人员<button @click="load()">刷新余量</button>
+    <small v-if="!result?.can_decide">本活动的报名决定已关闭</small>
+    <small v-else-if="selected.size > 100">每批最多办理 100 {{ hasItems ? '项' : '人' }}</small>
+    <small v-else-if="!batchPlan.choices.length">所选状态无法统一办理，请调整选择或导出名单</small>
+    <template v-else>
+      <ul aria-label="所选报名项余量" class="balances">
+        <li v-for="item in batchPlan.items" :key="item.id">
+          {{ item.label }} · 已选 {{ item.count }} 人
+          <template v-if="item.seats"> · 录取余 {{ item.seats.accepted }} 人 · 候补余 {{ item.seats.waitlisted }} 人 · 可新增报名 {{ item.seats.active }} 人</template>
+          <strong v-if="item.reason">{{ item.reason }}</strong>
+        </li>
+      </ul>
+      <button v-if="batchPlan.items.some(item => item.reason)" class="compact" :disabled="changingPage" @click="load()">刷新余量</button>
     </template>
-    <template v-else-if="!batchActions.length">所选状态无法统一办理，请调整选择或导出名单</template>
-  </p>
+  </div>
   <p v-if="notice" role="status">{{ notice }}</p>
   <p v-if="writeError" role="alert">
     {{ writeError }}
@@ -475,8 +478,8 @@ onUnmounted(() => {
     </div>
     <div v-if="result.total" class="roster-pager">
       <div>
-        <small v-if="hasItems">本页 {{ result.items.length }} 项，共 {{ result.total }} 人次、{{ result.unique_student_count }} 人</small><small v-else>本页 {{ result.items.length }} 人，共 {{ result.total }} 人</small
-        ><small v-if="selected.size > 100">每批最多办理 100 {{ hasItems ? '项' : '人' }}</small>
+        <small v-if="hasItems">本页 {{ result.items.length }} 项，共 {{ result.total }} 人次、{{ result.unique_student_count }} 人</small>
+        <small v-else>本页 {{ result.items.length }} 人，共 {{ result.total }} 人</small>
       </div>
       <Pager
         v-if="result.total > result.page_size"
@@ -511,16 +514,13 @@ onUnmounted(() => {
       >
     </dl>
     <RegistrationAnswers :registration="inspected" />
-    <template v-if="['submitted', 'waitlisted', 'rejected'].includes(inspected.status)">
+    <template v-if="singlePlan.choices.length">
       <label class="single-note">给{{ inspected.student_name }}的处理说明（选填）<textarea v-model="singleReason" maxlength="1000" rows="2" /></label>
-      <button v-for="(label,key) in actions" :key="key"
-        :disabled="paused || !allowed(key, [inspected])"
-        @click="decide(key, inspected)">{{ key === 'accepted' && inspected.status === 'waitlisted' ? '手动补录' : label + '此人' }}</button>
+      <button v-for="key in singlePlan.choices" :key="key"
+        :disabled="paused || !singlePlan.allowed(key)"
+        @click="decide(key, inspected)">{{ key === 'accepted' && inspected.status === 'waitlisted' ? '手动补录' : actions[key] + '此人' }}</button>
+      <small v-if="singlePlan.items[0].reason">{{ singlePlan.items[0].reason }}</small>
     </template>
-    <small
-      v-if="inspected.status !== 'accepted' && pools.some(p => p.item_id === inspected?.item_id && p.accepted_count >= p.capacity)"
-      >名额已满</small
-    >
   </section>
 </template>
 <style scoped>
@@ -554,9 +554,16 @@ onUnmounted(() => {
 .record {
   margin-top: 10px;
 }
-#roster-note {
-  margin-left: 12px;
+.balances {
+  flex-basis: 100%;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
+.balances strong { color: var(--danger); margin-left: 8px; }
 @media (max-width: 700px) {
   .roster-tools .search-field { flex: 1 1 10rem; }
   .roster-tools .search-field input {

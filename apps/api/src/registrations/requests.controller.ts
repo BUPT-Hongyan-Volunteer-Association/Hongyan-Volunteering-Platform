@@ -179,7 +179,7 @@ export class RecruitmentRequests {
             await reauthorize();
             const check = createRequestCheck(activity!.status, approved);
             if (!enabled.size || !check('restoration', r.status, r.item_id)) wrongState();
-            await checkCapacity(tx,r.activity_id,approved!,[{item_id:r.item_id,id:r.id,status:'accepted',previous:'exited'}]);
+            await checkCapacity(tx, r.activity_id, approved!, [r], 'accepted');
             await checkReactivation(tx,r.activity_id,approved!,[r]);
           }
           const current = await tx.registration.update({
