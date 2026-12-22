@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import MemberCandidateSearch from '@hongyan/ui/MemberCandidateSearch.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { computed, onUnmounted, ref } from 'vue';
@@ -67,7 +68,7 @@ async function submit() {
       <p v-if="member?.member_role === 'owner'">该学生已是主负责人，请刷新查看最新资格</p>
       <form v-else @submit.prevent="submit">
         <p>{{ member ? '确认后，该协作者将接任主负责人，原主负责人保留为协作者' : '该学生尚未加入本活动，请先添加为协作者' }}</p>
-        <label>{{ member ? '交接原因' : '添加原因' }}<input v-model="reason" required maxlength="500" :disabled="saving" /></label>
+        <label>{{ member ? '交接原因' : '添加原因' }}<input v-model="reason" required :maxlength="maxLength.owner_transfer.reason" :disabled="saving" /></label>
         <button class="primary" :disabled="saving || !reason.trim()">{{ saving ? '正在提交…' : member ? '确认重新指定' : '确认添加协作者' }}</button>
       </form>
     </div>

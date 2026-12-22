@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import {
   ApiError, createCommand, createExitRequest, createRestorationRequest, listMyExitRequests,
@@ -97,7 +98,7 @@ async function act(row?: ExitRequest) {
       <h2>{{ requestKinds[formKind] }}</h2>
       <p v-if="formKind === 'restoration'">这条报名只能申请恢复一次，提交后即用掉机会。审批期间不占名额，负责人批准后恢复原录取。</p>
       <p v-else>退出获批前保留录取名额。{{ registration.restoration_request_used ? '这条报名已使用恢复机会，再次退出后无法申请恢复。' : '批准退出后可申请恢复一次。' }}</p>
-      <label>申请原因<textarea v-model="reason" rows="3" required maxlength="2000" /></label>
+      <label>申请原因<textarea v-model="reason" rows="3" required :maxlength="maxLength.exit_request_input.reason" /></label>
       <button class="primary" :disabled="paused || !reason.trim()">申请{{ formKind === 'exit' ? (registration.item_id ? '退出该报名项' : '退出整项活动') : '恢复报名' }}</button>
     </form>
     <p v-else-if="published && registration.pending_restoration_request_id">恢复申请正在等待负责人处理，审批期间不占名额。</p>

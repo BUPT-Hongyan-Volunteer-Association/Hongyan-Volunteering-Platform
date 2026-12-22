@@ -1,4 +1,4 @@
-import { maxFileBytes } from '@hongyan/contracts/uploads';
+import { maxFileBytes } from '@hongyan/contracts/fields';
 import { extname } from 'node:path';
 import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';

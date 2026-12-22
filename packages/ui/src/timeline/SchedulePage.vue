@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pageSize as paginationSize } from '@hongyan/contracts/fields';
 import { localDate, serviceDateText } from '@hongyan/contracts/activity';
 import UiSelect from '../UiSelect.vue';
 import { onPageReturn } from '../onPageReturn';
@@ -88,7 +89,7 @@ const query = computed<Query>(() => ({
   review_status: route.query.pending ? 'pending_review' : undefined,
 }));
 
-const pageSize = 20;
+const pageSize = paginationSize.default;
 const readPage = async (page: number, signal: AbortSignal) => {
   const { data, response } = await getTimeline({
     query: { ...query.value, page, page_size: pageSize },

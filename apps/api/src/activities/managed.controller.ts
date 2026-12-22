@@ -1,3 +1,4 @@
+import { studentNumber } from '@hongyan/contracts/fields';
 import { parseActivityFilters } from './filters.js';
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -97,7 +98,7 @@ export class ManagedController {
   @Header('Cache-Control', 'no-store')
   async candidate(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string,
     @Query('student_no') number: string) {
-    if (typeof number !== 'string' || !/^[0-9]{10}$/.test(number)) invalid('student_no', '请输入完整的十位学号');
+    if (typeof number !== 'string' || !studentNumber.test(number)) invalid('student_no', '请输入完整的十位学号');
     return this.db.$transaction(async tx => {
       if (!await tx.activity.count({ where: { id, ...teamManagerScope(req.actor) } })) invisible();
       const match = await tx.student.findFirst({

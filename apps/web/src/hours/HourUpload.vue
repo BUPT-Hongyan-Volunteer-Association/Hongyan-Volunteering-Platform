@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
+import { maxLength, pageSize } from '@hongyan/contracts/fields';
+import { workbookTemplate, uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
 import { message, noAccess, usePageRead } from '@hongyan/ui/usePageRead';
 import { computed, onScopeDispose, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import EvidenceUpload from '@hongyan/ui/EvidenceUpload.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { createCommand, listActivityRevisions, uploadHourBatch, type HourBatch } from '@hongyan/contracts';
-import templateUrl from '../../../../packages/contracts/templates/志愿时长录入模板_v1.5.xlsx?url';
 import { localDateTime } from '@hongyan/ui/activityDisplay';
 
 const props = defineProps<{ activityId:string; writesPaused:boolean; previous?:HourBatch }>();
@@ -26,11 +26,11 @@ const { data: revisions, error: revisionError, refresh } = usePageRead(() => his
   if (!historyRequested.value) return initialOptions;
   const options = [currentRevision];
   for (let page = 1; ; page++) {
-    const { data } = await listActivityRevisions({path:{id:props.activityId},query:{page,page_size:100},signal,throwOnError:true});
+    const { data } = await listActivityRevisions({path:{id:props.activityId},query:{page,page_size:pageSize.maximum},signal,throwOnError:true});
     for (const item of data.data.items) if (item.revision_state === 'approved') {
       options.push({ value:item.revision,label:'版本 '+item.revision+' · '+localDateTime(item.approved_at)+' 获批' });
     }
-    if (page * 100 >= data.data.total) return options;
+    if (page * data.data.page_size >= data.data.total) return options;
   }
 }, () => emit('denied'));
 const unavailable = computed(() => busy.value || !!created.value || props.writesPaused);
@@ -71,7 +71,7 @@ async function upload() {
 <template>
   <form class="hour-form" @submit.prevent="upload">
     <h3>{{ previous ? '修正后重新上传' : '上传时长表' }}</h3>
-    <p>使用“时长录入”工作表，{{ workbookHint }}<a class="button compact" :href="templateUrl" download="志愿时长录入模板_v1.5.xlsx">下载空白模板</a></p>
+    <p>使用“时长录入”工作表，{{ workbookHint }}<a class="button compact" v-bind="workbookTemplate('hours')">下载空白模板</a></p>
     <fieldset :disabled="unavailable">
       <label>工作簿<input type="file" accept=".xlsx" @change="select" required /></label>
       <div class="hour-controls">
@@ -80,7 +80,7 @@ async function upload() {
         <span v-else>更正绑定原记录的获批安排</span>
       </div>
       <p v-if="mode === 'new' && revisionError" role="alert">{{ revisionError }} <button type="button" @click="refresh()">重读安排</button></p>
-      <label>批次说明（选填）<input v-model="description" maxlength="2000" /></label>
+      <label>批次说明（选填）<input v-model="description" :maxlength="maxLength.upload_hour_batch.source_description" /></label>
       <EvidenceUpload v-model="evidence" purpose="hours_evidence" :activity-id="activityId" label="时长佐证（选填）"
         :disabled="unavailable" @pending="evidencePending = $event" @denied="emit('denied')" />
       <button class="primary" :disabled="unavailable || evidencePending || !file">{{ busy ? '正在上传…' : '上传并预览' }}</button>

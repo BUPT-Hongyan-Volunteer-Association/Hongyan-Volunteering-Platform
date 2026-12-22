@@ -1,3 +1,4 @@
+import { idempotency } from '@hongyan/contracts/fields';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { studentId, type Actor, type SessionRequest } from './auth/session.guard.js';
@@ -86,8 +87,8 @@ export class Workflow {
     commandInput: unknown = req.body ?? {},
   ) {
     const key = req.get('Idempotency-Key');
-    if (!key || key.length < 8 || key.length > 100)
-      invalid('Idempotency-Key', '幂等键长度须为 8 至 100');
+    if (!key || key.length < idempotency.minLength || key.length > idempotency.maxLength)
+      invalid('Idempotency-Key', '幂等键长度须为 ' + idempotency.minLength + ' 至 ' + idempotency.maxLength);
     const account_id = req.actor.account_id,
       method = req.method,
       path = req.path;

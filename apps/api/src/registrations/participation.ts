@@ -1,3 +1,4 @@
+import { maxItems } from '@hongyan/contracts/fields';
 import type { Participation } from '@hongyan/contracts/types';
 import { parseActivityFilters, publicActivityStatuses } from '../activities/filters.js';
 import { activityViews } from '../activities/list.js';
@@ -47,7 +48,7 @@ export async function participationPage(tx: Tx, student_id: string, query: Recor
       registrations: { where: own, orderBy: [{ submitted_at: 'desc' }, { id: 'asc' }], include: { exit_requests: pendingRequests } },
       notices: {
         where: { receipts: { some: own } },
-        orderBy: [{ published_at: 'desc' }, { id: 'asc' }], take: 3,
+        orderBy: [{ published_at: 'desc' }, { id: 'asc' }], take: maxItems.participation.recent_notices,
         select: { id: true, title: true, published_at: true,
           receipts: { where: own, select: { read_at: true, acknowledged_at: true } } },
       },

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pageSize } from '@hongyan/contracts/fields';
 import { onPageOverflow, pageNumber, usePageRead } from '@hongyan/ui/usePageRead';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -12,7 +13,7 @@ import { modes, statuses } from '@hongyan/ui/hourDisplay';
 defineProps<{ writesPaused:boolean }>();
 const emit = defineEmits<{ denied:[] }>();
 const route = useRoute(), router = useRouter();
-const activityId = String(route.params.id), size = 20;
+const activityId = String(route.params.id), size = pageSize.default;
 const page = computed(() => pageNumber(route.query.batch_page));
 const { data, loading, error, refresh } = usePageRead(page, async (signal) =>
   (await listHourImportSummaries({query:{scope:'activity',activity_id:activityId,page:page.value,page_size:size},signal,throwOnError:true})).data.data, () => emit('denied'));

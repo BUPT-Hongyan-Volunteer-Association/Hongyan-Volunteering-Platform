@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, nextTick, ref } from 'vue';
 import {
   ApiError, createCommand, isCsrfMismatch, resetPassword, setAccountStatus, updateStudent,
@@ -105,7 +106,7 @@ async function submit() {
         </template>
         <p v-else>确认后旧密码和所有登录会话立即失效，新凭证的发放渠道待学院确认{{ self ? '。你当前的会话也会退出' : '' }}</p>
         <label class="check"><input v-model="verified" type="checkbox" required />我已人工核验申请人本人，并核对上述账号</label>
-        <label>{{ issuing ? '签发原因' : '重置原因' }}<textarea v-model="reason" rows="2" maxlength="2000" required placeholder="填写办理原因，请勿录入密码或证件号码" /></label>
+        <label>{{ issuing ? '签发原因' : '重置原因' }}<textarea v-model="reason" rows="2" :maxlength="maxLength.credential_reset.reason" required placeholder="填写办理原因，请勿录入密码或证件号码" /></label>
       </template>
       <template v-else>
         <template v-if="disabling">
@@ -114,7 +115,7 @@ async function submit() {
         </template>
         <p v-else>{{ account.credential_pending ? '该账号仍待发放登录凭证，启用后暂不可登录' : '启用后需重新登录，原来的会话继续失效' }}</p>
         <label v-if="needsVerification" class="check"><input v-model="verified" type="checkbox" required />已核实该学生仍在学院核定试点范围内</label>
-        <label>办理原因<textarea v-model="reason" required rows="2" :maxlength="account.student_id ? 500 : 2000" /></label>
+        <label>办理原因<textarea v-model="reason" required rows="2" :maxlength="account.student_id ? maxLength.student_patch.reason : maxLength.account_status_patch.reason" /></label>
       </template>
       <div class="page-actions">
         <button class="primary" :disabled="!ready">{{ busy ? '正在办理…' : confirmLabel }}</button>

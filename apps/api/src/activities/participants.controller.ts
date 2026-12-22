@@ -1,3 +1,4 @@
+import { participantLimit } from '@hongyan/contracts/fields';
 import { activeRegistrationStatuses } from '@hongyan/contracts/activity';
 import { Controller, Get, Param, ParseUUIDPipe, Query, Req } from '@nestjs/common';
 import { workspaceScope } from './read.js';
@@ -20,9 +21,9 @@ export class ParticipantsController {
     const q = query.q?.trim();
     if (query.purpose !== undefined && query.purpose !== 'incident') invalid('purpose', '选人用途无效');
     const selected = typeof query.student_ids === 'string' ? query.student_ids.split(',') : undefined;
-    if (query.student_ids !== undefined && (!selected || selected.length > 100 ||
+    if (query.student_ids !== undefined && (!selected || selected.length > participantLimit ||
       selected.some(id => !isUuid(id))))
-      invalid('student_ids', '每次可核对最多 100 个有效学生编号');
+      invalid('student_ids', '每次可核对最多 ' + participantLimit + ' 个有效学生编号');
     const population = query.purpose === 'incident' ? incidentParticipants(activity_id) : { registrations: { some: { activity_id } } };
     return this.db.$transaction(async tx => {
       if (!await tx.activity.findFirst({ where: { id: activity_id, ...scope }, select: { id: true } })) invisible();

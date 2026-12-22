@@ -1,3 +1,4 @@
+import { maxLength, studentNumber } from '@hongyan/contracts/fields';
 import type { ActivitySchedule, FieldError, HourMisconductReview, HourRow, HourWarning } from '@hongyan/contracts/types';
 import { invalid } from '../http.js';
 import { dayKey, factKey, indexHistory, recordKey, tenths, type HourHistory } from './ledger-data.js';
@@ -44,7 +45,7 @@ function inspect({ row_number, errors = [], ...input }: HourInputRow, system: '1
     raw_values: Object.fromEntries(Object.entries(input)
       .map(([field, cell]) => [field, cell === 'not_provided' ? cell : cell?.value ?? ''])) };
   const studentNo = text(input.student_no), student = students.get(studentNo ?? '');
-  if (!studentNo || !/^\d{10}$/.test(studentNo)) fail(row, 'student_no', '学号必须是十位数字文本');
+  if (!studentNo || !studentNumber.test(studentNo)) fail(row, 'student_no', '学号必须是十位数字文本');
   else {
     row.student_no = studentNo;
     if (!student) fail(row, 'student_no', '找不到该学生档案');
@@ -65,8 +66,8 @@ function inspect({ row_number, errors = [], ...input }: HourInputRow, system: '1
     : text(rawFlag) === '无' ? 'none' : undefined;
   if (!row.misconduct_reported) fail(row,'misconduct_reported','七列表必须填写“无”或“有”');
   row.remark = text(input.remark);
-  if (input.remark && (row.remark === undefined || [...row.remark].length > 2000)) {
-    fail(row,'remark','备注须为不超过 2000 字的文本');
+  if (input.remark && (row.remark === undefined || [...row.remark].length > maxLength.hour_row.remark)) {
+    fail(row,'remark','备注须为不超过 ' + maxLength.hour_row.remark + ' 字的文本');
     row.remark = undefined;
   }
   const fact = normalizeFact(row.remark ?? '');

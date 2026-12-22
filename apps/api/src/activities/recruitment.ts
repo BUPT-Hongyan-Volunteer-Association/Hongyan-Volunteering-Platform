@@ -1,3 +1,4 @@
+import { maximum } from '@hongyan/contracts/fields';
 import type { ActivityInput, ActivityPublicationContent } from '@hongyan/contracts/types';
 import { activeRegistrationStatuses, activityBounds, registrationCapacity, sameRegistrationItem } from '@hongyan/contracts/activity';
 import type { Tx } from '../database.js';
@@ -39,8 +40,9 @@ export function prepareRecruitment(a: ActivityInput, publication: boolean) {
     }
   }
   if (a.registration_mode === 'whole') {
-    if ((a.capacity ?? 0) > 10000) invalid('capacity', '计划名额最多为 10000 人');
-    if (a.waitlist_capacity > 10000) invalid('waitlist_capacity', '候补人数最多为 10000 人');
+    const limit = maximum.registration_item;
+    if ((a.capacity ?? 0) > limit.capacity) invalid('capacity', '计划名额最多为 ' + limit.capacity + ' 人');
+    if (a.waitlist_capacity > limit.waitlist_capacity) invalid('waitlist_capacity', '候补人数最多为 ' + limit.waitlist_capacity + ' 人');
     delete a.registration_items;
     delete a.allow_multiple_roles;
     delete a.allow_multiple_slots;

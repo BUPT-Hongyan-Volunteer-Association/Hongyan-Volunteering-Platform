@@ -280,12 +280,7 @@ paths:
       - reviewer
       - tech_admin
       parameters:
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 100
+      - $ref: '#/components/parameters/search'
       - name: campus
         in: query
         required: false
@@ -426,12 +421,7 @@ paths:
           type: string
           enum: [summary, compact]
         description: 省略时返回完整管理列表。summary 保留活动标识、标题、版本、状态、报名阶段、负责人、校区、地点、服务安排及报名窗口。compact 供活动选择和团队列表使用，进一步省略校区、地点、服务安排和报名窗口。两种摘要均不返回问卷、报名项、联系方式或入群信息，权限、筛选与分页规则不变。
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 100
+      - $ref: '#/components/parameters/search'
       - name: campus
         in: query
         required: false
@@ -1342,12 +1332,7 @@ paths:
           enum:
           - published
           - working
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 100
+      - $ref: '#/components/parameters/search'
       - name: campus
         in: query
         required: false
@@ -1580,10 +1565,7 @@ paths:
         in: query
         description: unregistered 限无本人报名的活动。
         schema: {type: string, enum: [submitted, waitlisted, accepted, rejected, withdrawn, exited, unregistered]}
-      - name: q
-        in: query
-        description: 搜索获批活动名称或编号。
-        schema: {type: string, maxLength: 100}
+      - $ref: '#/components/parameters/search'
       - name: activity_id
         in: query
         schema: {type: string, format: uuid}
@@ -1735,6 +1717,7 @@ paths:
         schema: {type: string, format: uuid}
       - name: student_ids
         in: query
+        x-max-items: 100
         description: 以逗号分隔的最多 100 个学生 UUID，将名单所选对象与本活动现有参与范围取交集。
         schema: {type: string, maxLength: 3699}
       - name: purpose
@@ -2296,12 +2279,7 @@ paths:
       - student
       - organizer
       parameters:
-      - name: q
-        in: query
-        description: 在本人通知的标题和正文中搜索。
-        schema:
-          type: string
-          maxLength: 100
+      - $ref: '#/components/parameters/search'
       - name: unread_only
         in: query
         schema:
@@ -3671,11 +3649,7 @@ paths:
       - reviewer
       - tech_admin
       parameters:
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
+      - $ref: '#/components/parameters/search'
       - name: grade
         in: query
         required: false
@@ -4467,9 +4441,7 @@ paths:
         in: query
         description: 精确复核本人可反馈的指定活动。此时未传 status 表示查全部可反馈状态。
         schema: {type: string, format: uuid}
-      - name: q
-        in: query
-        schema: {type: string, maxLength: 100}
+      - $ref: '#/components/parameters/search'
       - name: status
         in: query
         schema: {type: string, enum: [published, completed, cancelled, archived], default: published}
@@ -6563,12 +6535,7 @@ paths:
       parameters:
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/page_size'
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-          maxLength: 100
+      - $ref: '#/components/parameters/search'
       - name: username
         in: query
         description: 完整登录账号精确匹配，保留学号前导零。查询范围仍按办理人角色限定。
@@ -11839,6 +11806,11 @@ components:
           registration_closes_at: {type: string, format: date-time}
           capacity: {type: integer, minimum: 1}
   parameters:
+    search:
+      name: q
+      in: query
+      description: 在已授权范围内搜索，活动按获批或工作版本的名称和编号、通知按标题和正文、人员按相应姓名和编号匹配。
+      schema: {type: string, maxLength: 100}
     appeal_id:
       name: appeal_id
       in: query
@@ -11903,6 +11875,7 @@ x-confirmed-capacity:
   planning_basis: 首期预计录入 4,000–5,000 人，平台承载按第 17 章在实际部署条件下验证。
 x-max-upload-bytes: &maxUploadBytes 5242880
 x-template:
+  filename: 志愿时长录入模板_v1.5.xlsx
   version: v1.5
   worksheet: 时长录入
   columns:
@@ -11944,6 +11917,7 @@ x-naming-convention: snake_case for application-owned identifiers. Preserve Open
   library APIs and protocol values.
 x-auth-future-integration: 后续联系学校信息化部门对接统一身份认证。
 x-student-template:
+  filename: 学生建档导入模板_v1.5.xlsx
   version: v1.5
   worksheet: 学生建档
   columns:

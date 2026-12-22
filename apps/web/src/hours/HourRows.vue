@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pageSize } from '@hongyan/contracts/fields';
 import { usePageRead } from '@hongyan/ui/usePageRead';
 import { ref } from 'vue';
 import { getHourBatchRows, type GetHourBatchRowsData } from '@hongyan/contracts';
@@ -12,7 +13,7 @@ type Action = NonNullable<GetHourBatchRowsData['query']>['action'];
 const filter = ref<{ action: NonNullable<Action> | 'all'; needsReview: boolean; page: number }>({
   action: 'all', needsReview: false, page: 1,
 });
-const size = 20;
+const size = pageSize.default;
 const heading = ref<HTMLHeadingElement>();
 function showErrors() {
   if (filter.value.page !== 1 || filter.value.needsReview || filter.value.action !== 'error')

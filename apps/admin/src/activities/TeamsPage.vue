@@ -16,7 +16,7 @@ const owner = computed(() => typeof route.query.owner_account_id === 'string' ? 
 const { data: result, error, refresh: load } = usePageRead(() => route.fullPath, async signal => {
   const { data } = await listManagedActivities({ query: {
     scope: 'all', projection: 'compact', q: filter.value, owner_account_id: owner.value, owner_unavailable: pendingOnly.value || undefined,
-    page: pageNumber(route.query.page), page_size: 20,
+    page: pageNumber(route.query.page),
   }, signal, throwOnError: true });
   return data.data;
 });

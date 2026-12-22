@@ -1,3 +1,4 @@
+import { maxLength } from '@hongyan/contracts/fields';
 import { reconcileHours } from './reconciliation.js';
 import { approvedOrigin } from './read-ledger.js';
 import { Body, CanActivate, Controller, ExecutionContext, Get, HttpCode, Injectable, Param, ParseUUIDPipe,
@@ -35,7 +36,7 @@ function options(body: Record<string,unknown>) {
     || !validScheduleRevision(Number(revision)))) invalid('schedule_revision','仅新增模式可指定正整数安排版本');
   const previous = body.previous_batch_id, description = body.source_description;
   if (previous !== undefined && !isUuid(previous)) return invalid('previous_batch_id','批次 ID 无效');
-  if (description !== undefined && (typeof description !== 'string' || !description.trim() || [...description].length > 2000)) return invalid('source_description','说明须为 1 至 2000 字');
+  if (description !== undefined && (typeof description !== 'string' || !description.trim() || [...description].length > maxLength.upload_hour_batch.source_description)) return invalid('source_description','说明须为 1 至 ' + maxLength.upload_hour_batch.source_description + ' 字');
   const evidence = body.evidence_file_ids === undefined ? [] : [body.evidence_file_ids].flat();
   if (!evidence.every(isUuid)) return invalid('evidence_file_ids','附件 ID 无效');
   return { mode, ...(revision && { schedule_revision: Number(revision) }), ...(previous && { previous_batch_id: previous }),

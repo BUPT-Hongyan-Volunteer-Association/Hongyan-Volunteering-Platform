@@ -19,7 +19,7 @@ function filter(key: 'role' | 'status', value: string) {
 const { data: rows, error, loading, refresh } = usePageRead(
   () => [role.value, status.value, page.value],
   async signal => (await listAccounts({ query: { role: role.value || undefined,
-    status: status.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true })).data.data,
+    status: status.value || undefined, page: page.value }, signal, throwOnError: true })).data.data,
 );
 onPageOverflow(rows);
 onListReturn(rows);

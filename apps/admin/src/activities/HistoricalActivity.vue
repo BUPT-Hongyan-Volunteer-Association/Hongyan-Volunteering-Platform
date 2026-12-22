@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { ref, watch } from 'vue';
 import { ApiError, createCommand, createHistoricalActivity, findHistoricalActivityOwner, type Activity } from '@hongyan/contracts';
 import { beijingISO } from '@hongyan/ui/activityDisplay';
@@ -47,15 +48,15 @@ async function submit() {
       <p>填写实际服务时间和档案来源。建档后，主负责人可在「我的管理活动」中按该档案导入时长。</p>
       <form class="archive-form" @submit.prevent="submit">
         <fieldset :disabled="saving">
-          <label>活动名称<input v-model="title" required maxlength="100"></label>
+          <label>活动名称<input v-model="title" required :maxlength="maxLength.historical_activity_input.title"></label>
           <div class="times">
             <label>实际开始（北京时间）<input v-model="start" type="datetime-local" required></label>
             <label>实际结束（北京时间）<input v-model="end" type="datetime-local" required></label>
           </div>
-          <label>活动地点<input v-model="location" required maxlength="500"></label>
-          <label>来源说明<textarea v-model="source" rows="3" required maxlength="2000"></textarea></label>
+          <label>活动地点<input v-model="location" required :maxlength="maxLength.historical_activity_input.location"></label>
+          <label>来源说明<textarea v-model="source" rows="3" required :maxlength="maxLength.historical_activity_input.source_description"></textarea></label>
           <div class="page-actions owner">
-            <label>主负责人登录账号<input v-model="username" maxlength="64" autocomplete="off" @keydown.enter.prevent="lookup"></label>
+            <label>主负责人登录账号<input v-model="username" :maxlength="maxLength.staff_account_input.username" autocomplete="off" @keydown.enter.prevent="lookup"></label>
             <button type="button" :disabled="looking || !username.trim()" @click="lookup">{{ looking ? '正在核对…' : '核对主负责人' }}</button>
           </div>
           <p v-if="owner" role="status">已核对主负责人　<strong>{{ owner.display_name }}</strong> · {{ owner.student_no || username }}</p>

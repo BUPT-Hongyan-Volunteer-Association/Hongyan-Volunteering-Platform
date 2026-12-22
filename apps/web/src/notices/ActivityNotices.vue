@@ -127,7 +127,7 @@ const {
     const [rows, count] = await Promise.all([
       listNoticeReceipts({
         path,
-        query: { page: receiptIndex.value, page_size: 20, follow_up_only: pending },
+        query: { page: receiptIndex.value, follow_up_only: pending },
         signal,
         throwOnError: true,
       }),

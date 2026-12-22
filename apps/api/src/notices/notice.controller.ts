@@ -16,7 +16,7 @@ import { Database, type Tx, readSnapshot } from '../database.js';
 import { publicActivityStatuses } from '../activities/filters.js';
 import { approvedOrigin, approvedTitles, ledgerSource } from '../hours/read-ledger.js';
 import { audit } from '../audit.js';
-import { BusinessError, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, pagination } from '../http.js';
+import { checkSearch, BusinessError, denied, envelope, invalid, isUuid, invisible, checkVersion, wrongState, pagination } from '../http.js';
 import { managedScope } from '../activities/read.js';
 import { validate } from '../validation.js';
 import { Workflow } from '../workflow.js';
@@ -102,8 +102,7 @@ export class NoticeController {
     const unread = flag(q, 'unread_only');
     const withCounts = flag(q, 'with_counts');
     const countsOnly = flag(q, 'counts_only');
-    if (q.q !== undefined && (typeof q.q !== 'string' || q.q.length > 100))
-      invalid('q', '搜索词最多 100 个字符');
+    checkSearch(q.q);
     const text = q.q?.trim().replace(/[\\%_]/g, '\\$&');
     const scope: Prisma.NoticeReceiptWhereInput = {
       student_id,

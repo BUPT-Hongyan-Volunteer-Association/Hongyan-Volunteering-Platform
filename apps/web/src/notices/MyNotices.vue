@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { searchLength } from '@hongyan/contracts/fields';
 import './notices.css';
 import { computed, inject, ref, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -168,7 +169,7 @@ function revokeInbox() {
           </nav>
           <label class="search-field"
             ><UiIcon name="Search" /><span class="sr-only">搜索通知</span>
-            <input v-model="search" type="search" maxlength="100" placeholder="搜索标题或正文" />
+            <input v-model="search" type="search" :maxlength="searchLength" placeholder="搜索标题或正文" />
           </label>
         </div>
         <p v-if="listError" role="alert">

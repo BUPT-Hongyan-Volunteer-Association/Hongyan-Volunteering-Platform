@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { searchLength } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listMyParticipations, type CustomSchedule, type Participation, type Registration, type WeeklySchedule } from '@hongyan/contracts';
@@ -70,7 +71,7 @@ onInboxEvents(reload, () => {
     <h1>我的参与</h1>
     <RouterLink v-if="activityId" class="back-link" to="/registrations">查看全部参与</RouterLink>
     <form v-else class="filters" @submit.prevent="filter(status)">
-      <input type="search" aria-label="查找参与活动" placeholder="活动名称或编号" maxlength="100" v-model="search" />
+      <input type="search" aria-label="查找参与活动" placeholder="活动名称或编号" :maxlength="searchLength" v-model="search" />
       <UiSelect label="报名状态" :model-value="status" :options="options" @update:model-value="filter" />
       <button class="primary">搜索</button>
     </form>

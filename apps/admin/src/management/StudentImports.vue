@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { canRetryUpload, uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
+import { pageSize } from '@hongyan/contracts/fields';
+import { workbookTemplate, canRetryUpload, uploadSignature, workbookError, workbookHint } from '@hongyan/ui/files';
 import { useJobPoll } from '@hongyan/ui/useJobPoll';
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { message, noAccess, pageNumber } from '@hongyan/ui/usePageRead';
@@ -20,7 +21,6 @@ import {
   type StudentImportRow,
   type StudentImportRowPage,
 } from '@hongyan/contracts';
-import templateUrl from '../../../../packages/contracts/templates/学生建档导入模板_v1.5.xlsx?url';
 
 const route = useRoute(),
   router = useRouter(),
@@ -131,7 +131,7 @@ async function loadRows(page: number, serial = loadSerial) {
   try {
     const { data } = await getStudentImportRows({
       path: { id: current.id },
-      query: { page, page_size: 100, errors_only: errorsOnly.value || undefined, locate_row: locatedRow.value },
+      query: { page, page_size: pageSize.maximum, errors_only: errorsOnly.value || undefined, locate_row: locatedRow.value },
       throwOnError: true,
     });
     if (!isCurrent()) return;
@@ -314,7 +314,7 @@ watch(
         neutral: batch.status === 'validating',
       }">{{ statusText }}</span>
     </div>
-    <a class="button" :href="templateUrl" download="学生建档导入模板_v1.5.xlsx">下载空白模板</a>
+    <a class="button" v-bind="workbookTemplate('students')">下载空白模板</a>
   </div>
   <input
     ref="picker"

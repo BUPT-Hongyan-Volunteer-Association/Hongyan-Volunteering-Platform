@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, inject, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { noAccess } from '@hongyan/ui/usePageRead';
@@ -193,7 +194,7 @@ async function submit() {
       <fieldset v-else v-for="(question, index) in questions" :key="question.id" :id="'question-' + question.id" tabindex="-1" :disabled="saving || !!retry" class="signup-group">
         <legend>{{ index + 1 }}. {{ question.title }} <small>{{ question.required ? '必答' : '选答' }}</small></legend>
         <p v-if="question.description">{{ question.description }}</p>
-        <textarea v-if="question.type === 'text'" v-model="texts[question.id]" maxlength="6000" rows="3" :aria-label="question.title" />
+        <textarea v-if="question.type === 'text'" v-model="texts[question.id]" :maxlength="maxLength.answer_input.text" rows="3" :aria-label="question.title" />
         <label v-else v-for="option in question.options" :key="option.id" class="answer-option">
           <input v-if="question.type === 'single'" type="radio" :name="question.id" :checked="choices[question.id]?.includes(option.id)"
             @change="choices[question.id] = [option.id]" />

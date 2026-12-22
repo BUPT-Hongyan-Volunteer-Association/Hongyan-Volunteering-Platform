@@ -6,7 +6,7 @@
     ".": "./src/index.ts",
     "./activity": "./src/activity.ts",
     "./types": "./src/generated/types.gen.ts",
-    "./uploads": "./src/generated/uploads.gen.ts",
+    "./fields": "./src/generated/fields.gen.ts",
     "./validation": "./src/generated/validation.gen.ts"
   },
   "scripts": {

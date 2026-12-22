@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { localDate } from '@hongyan/contracts/activity';
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
@@ -140,7 +141,7 @@ async function submit() {
           <label>申报时长（小时，选填）<input type="text" inputmode="decimal" v-model="hours" pattern="(0\.[1-9]|[1-9][0-9]{0,2}(\.[0-9])?)" /></label>
         </template>
         <label>情况说明
-          <textarea v-model="description" rows="4" maxlength="6000" required
+          <textarea v-model="description" rows="4" :maxlength="maxLength.appeal_input.description" required
             :placeholder="type === 'missing_hours' ? '请说明实际服务内容。未报名者请注明参加方式与当日情况' : '请说明需要老师核实的情况'" />
         </label>
         <EvidenceUpload v-model="evidence" purpose="appeal_evidence" label="反馈材料（选填）"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -173,7 +174,7 @@ async function decide(decision: 'approved' | 'rejected') {
           </dl>
           <form v-if="detail.row.status === 'pending'" @submit.prevent="decide('approved')">
             <p>{{ detail.kind === 'exit' ? '批准后释放该生名额' : '批准时重新核对余量，成功后占用一个名额' }}</p>
-            <label>处理说明（驳回必填）<textarea v-model="reason" maxlength="2000" rows="2" /></label>
+            <label>处理说明（驳回必填）<textarea v-model="reason" :maxlength="maxLength.review_decision.reason" rows="2" /></label>
             <div class="page-actions">
               <button class="primary" :disabled="busy || writesPaused || conflict">批准{{ detail.kind === 'exit' ? '退出' : '恢复' }}</button>
               <button type="button" :disabled="busy || writesPaused || conflict || !reason.trim()" @click="decide('rejected')">驳回{{ detail.kind === 'exit' ? '退出' : '恢复' }}</button>

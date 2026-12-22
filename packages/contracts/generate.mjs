@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import { createClient, toCase } from '@hey-api/openapi-ts';
 import { parse } from 'yaml';
 
@@ -7,9 +7,14 @@ const output = 'src/generated';
 
 // 从实际请求取 body 类型，保留生成器对只读、只写字段的区分。
 const bodies = new Map();
+const { schemas, parameters } = spec.components;
+const sources = { ...schemas };
 for (const path of Object.values(spec.paths)) {
   for (const operation of Object.values(path)) {
-    const ref = operation.requestBody?.content?.['application/json']?.schema?.$ref;
+    const content = operation.requestBody?.content;
+    const upload = content?.['multipart/form-data']?.schema;
+    if (upload) sources[operation.operationId] = upload;
+    const ref = content?.['application/json']?.schema?.$ref;
     if (!ref) continue;
     const name = ref.split('/').at(-1);
     bodies.set(name, toCase(operation.operationId, 'PascalCase') + 'Data');
@@ -27,16 +32,38 @@ const server = [
 await createClient({ input: spec, output });
 await writeFile(output + '/validation.gen.ts', server.join('\n'));
 
-// 客户端和工作线程只需要上传限制、工作表名与表头。
+// 只把表单用得上的字段约束发到浏览器，完整的 JSON Schema 留在服务端。
+function bounds(keyword) {
+  const groups = {};
+  for (const [name, schema] of Object.entries(sources)) {
+    for (const [key, field] of Object.entries(schema.properties ?? {})) {
+      if (field[keyword] !== undefined) (groups[name] ??= {})[key] = field[keyword];
+    }
+  }
+  return groups;
+}
+
 const hours = spec['x-template'];
 const students = spec['x-student-template'];
-const labels = Object.fromEntries(students.field_mapping.map((key, i) => [key, students.columns[i]]));
-await writeFile(output + '/uploads.gen.ts', [
-  `export const maxFileBytes = ${spec['x-max-upload-bytes']};`,
-  `export const maxImportRows = ${hours.capacity.max_data_rows};`,
-  `export const hourSheet = ${JSON.stringify(hours.worksheet)};`,
-  `export const hourColumns = ${JSON.stringify(hours.columns)} as const;`,
-  `export const studentSheet = ${JSON.stringify(students.worksheet)};`,
-  `export const studentLabels = ${JSON.stringify(labels)} as const;`,
-  '',
-].join('\n'));
+for (const template of [hours, students]) await access('templates/' + template.filename);
+const fields = {
+  maxLength: bounds('maxLength'), maxItems: bounds('maxItems'), maximum: bounds('maximum'),
+  pageSize: parameters.page_size.schema,
+  searchLength: parameters.search.schema.maxLength,
+  idempotency: parameters.idempotency.schema,
+  participantLimit: spec.paths['/organizer/activities/{id}/participants'].get.parameters
+    .find(p => p.name === 'student_ids')['x-max-items'],
+  maxFileBytes: spec['x-max-upload-bytes'], maxImportRows: hours.capacity.max_data_rows,
+  hourSheet: hours.worksheet, hourColumns: hours.columns, legacyColumns: hours.legacy_columns,
+  hourIndex: Object.fromEntries(hours.field_mapping.map((key, i) => [key, i])),
+  studentSheet: students.worksheet,
+  studentLabels: Object.fromEntries(students.field_mapping.map((key, i) => [key, students.columns[i]])),
+  templateFiles: { students: students.filename, hours: hours.filename },
+};
+const constants = Object.entries(fields).map(([key, value]) =>
+  `export const ${key} = ${JSON.stringify(value)} as const;\n`);
+constants.push(
+  `export const studentNumber = new RegExp(${JSON.stringify(schemas.student.properties.student_no.pattern)});\n`,
+  `export const classNumber = new RegExp(${JSON.stringify(schemas.student_patch.properties.class_name.pattern)});\n`,
+);
+await writeFile(output + '/fields.gen.ts', constants.join(''));

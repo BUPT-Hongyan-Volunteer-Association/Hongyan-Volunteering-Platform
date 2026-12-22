@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, onScopeDispose, ref } from 'vue';
 import { ApiError, createCommand, publishSanitisedIncidentEvidence, type Incident } from '@hongyan/contracts';
 import DiscardFormButton from './DiscardFormButton.vue';
@@ -50,7 +51,7 @@ async function publish() {
         label="已遮蔽的副本" :disabled="busy" @pending="uploading = $event" @denied="emit('refresh', '请重新核对材料权限')" />
       <p v-if="!files.length">当前清单为空，保存后本人将只看到材料说明</p>
       <label>材料说明（向本人展示）
-        <textarea v-model="note" rows="2" maxlength="2000" required
+        <textarea v-model="note" rows="2" :maxlength="maxLength.student_evidence_publication.reason" required
           placeholder="说明展示或不展示材料的原因，请隐去其他人的身份信息" />
       </label>
       <p v-if="error" role="alert">{{ error }}</p>

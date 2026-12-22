@@ -1,4 +1,4 @@
-import { maxFileBytes } from '@hongyan/contracts/uploads';
+import { maxFileBytes, pageSize, searchLength } from '@hongyan/contracts/fields';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { HttpException, StreamableFile } from '@nestjs/common';
@@ -24,12 +24,17 @@ export function invalid(field: string, message: string): never {
   ]);
 }
 
+export function checkSearch(q: unknown) {
+  if (q !== undefined && (typeof q !== 'string' || q.length > searchLength))
+    invalid('q', '搜索词最多 ' + searchLength + ' 个字符');
+}
+
 export function pagination(query: Record<string, string>) {
   const page = Number(query.page ?? 1),
-    page_size = Number(query.page_size ?? 20);
+    page_size = Number(query.page_size ?? pageSize.default);
   if (!Number.isSafeInteger(page) || page < 1) invalid('page', '页码必须为正整数');
-  if (!Number.isInteger(page_size) || page_size < 1 || page_size > 100)
-    invalid('page_size', '每页显示 1 至 100 条');
+  if (!Number.isInteger(page_size) || page_size < pageSize.minimum || page_size > pageSize.maximum)
+    invalid('page_size', '每页显示 ' + pageSize.minimum + ' 至 ' + pageSize.maximum + ' 条');
   return { page, page_size, skip: (page - 1) * page_size };
 }
 

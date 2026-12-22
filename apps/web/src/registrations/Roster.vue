@@ -1,4 +1,5 @@
 <script lang="ts">
+import { maxItems, maxLength } from '@hongyan/contracts/fields';
 // 仅携带离开名单的提示，不跨活动保存个人数据。
 let selectionClearedOnLeave = false;
 </script>
@@ -128,7 +129,6 @@ async function load(background = false, paging = false) {
         q: q.value.trim() || undefined,
         status: state.value || undefined,
         page: page.value,
-        page_size: 20,
       },
       signal: request.signal, throwOnError: true,
     });
@@ -222,7 +222,7 @@ function decisionPlan(rows: Registration[]) {
     }
     return { id, label: pool?.item_label, count: group.count, seats, reason: [...reasons].join('、') };
   });
-  const allowed = (key: Decision) => rows.length <= 100 && choices.includes(key) && !blocked.has(key);
+  const allowed = (key: Decision) => rows.length <= maxItems.bulk_registration_decision.items && choices.includes(key) && !blocked.has(key);
   return { choices, items, allowed };
 }
 const batchPlan = computed(() => decisionPlan(batch.value));
@@ -382,11 +382,11 @@ onUnmounted(() => {
     <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('notice')">通知所选学生</button>
     <button class="quiet compact" :disabled="handoffPaused" @click="moveSelection('incidents')">为所选学生登记异常</button>
     <span class="state-chip attention">已选 {{ entryCount(batch) }}</span>
-    <label v-if="batchPlan.choices.length">所选人员的处理说明（选填）<input v-model="batchReason" maxlength="1000" /></label>
+    <label v-if="batchPlan.choices.length">所选人员的处理说明（选填）<input v-model="batchReason" :maxlength="maxLength.bulk_registration_decision.reason" /></label>
     <button v-for="key in batchPlan.choices" :key="key" :disabled="paused || !batchPlan.allowed(key)"
       @click="decide(key)">{{ key === 'waitlisted' ? '所选设为候补' : actions[key] + '所选' }}</button>
     <small v-if="!result?.can_decide">本活动的报名决定已关闭</small>
-    <small v-else-if="selected.size > 100">每批最多办理 100 {{ hasItems ? '项' : '人' }}</small>
+    <small v-else-if="selected.size > maxItems.bulk_registration_decision.items">每批最多办理 {{ maxItems.bulk_registration_decision.items }} {{ hasItems ? '项' : '人' }}</small>
     <small v-else-if="!batchPlan.choices.length">所选状态无法统一办理，请调整选择或导出名单</small>
     <template v-else>
       <ul aria-label="所选报名项余量" class="balances">
@@ -515,7 +515,7 @@ onUnmounted(() => {
     </dl>
     <RegistrationAnswers :registration="inspected" />
     <template v-if="singlePlan.choices.length">
-      <label class="single-note">给{{ inspected.student_name }}的处理说明（选填）<textarea v-model="singleReason" maxlength="1000" rows="2" /></label>
+      <label class="single-note">给{{ inspected.student_name }}的处理说明（选填）<textarea v-model="singleReason" :maxlength="maxLength.registration_decision.reason" rows="2" /></label>
       <button v-for="key in singlePlan.choices" :key="key"
         :disabled="paused || !singlePlan.allowed(key)"
         @click="decide(key, inspected)">{{ key === 'accepted' && inspected.status === 'waitlisted' ? '手动补录' : actions[key] + '此人' }}</button>

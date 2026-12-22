@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { maxFileBytes } from '@hongyan/contracts/uploads';
+import { maxFileBytes } from '@hongyan/contracts/fields';
 import FormLeaveGuard from '../FormLeaveGuard.vue';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import ConfirmAction from '@hongyan/ui/ConfirmAction.vue';

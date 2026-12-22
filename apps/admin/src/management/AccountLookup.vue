@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { studentNumber } from '@hongyan/contracts/fields';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, getAccount, listAccounts, type AccountSummary, type AccountRoles, type Profile, type RoleGrant, type Student } from '@hongyan/contracts';
@@ -54,7 +55,7 @@ const studentsReturn = computed(() => {
 async function lookup(notice = '') {
   reset();
   const username = number.value.trim();
-  if (!detailId.value && (!username || (!technical.value && !/^\d{10}$/.test(username)))) {
+  if (!detailId.value && (!username || (!technical.value && !studentNumber.test(username)))) {
     message.value = technical.value ? '请输入完整登录账号' : '请输入完整的十位学号，保留开头的 0';
     return;
   }

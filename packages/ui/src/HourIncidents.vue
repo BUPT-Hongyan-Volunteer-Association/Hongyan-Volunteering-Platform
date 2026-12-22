@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -177,9 +178,9 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
           @done="closePublication(true)" @cancel="closePublication()" @refresh="closePublication(false, $event)" />
         <fieldset v-if="selected?.id === row.id && row.status === 'pending'" :disabled="busy || loading">
           <legend>核实意见</legend>
-          <label>异常处理原因<textarea v-model="reason" rows="2" maxlength="2000" /></label>
+          <label>异常处理原因<textarea v-model="reason" rows="2" :maxlength="maxLength.incident_decision.reason" /></label>
           <label>给学生的核实说明（选填）
-            <textarea v-model="studentSummary" rows="2" maxlength="2000" placeholder="审核后向当事人展示，请仅填写本人可见的事实" />
+            <textarea v-model="studentSummary" rows="2" :maxlength="maxLength.incident_decision.student_summary" placeholder="审核后向当事人展示，请仅填写本人可见的事实" />
           </label>
           <div class="page-actions">
             <button class="primary" :disabled="!reason.trim()" @click="decide('confirmed')">认定违规</button>
@@ -193,7 +194,7 @@ async function decide(kind: 'confirmed' | 'rejected' | 'revoked') {
           @close="selected = undefined" @confirm="decide('revoked')">
           <p>{{ row.student_name ?? row.student_no }} · {{ row.activity_title }} · {{ row.service_date }}</p>
           <p v-if="row.facts">{{ row.facts }}</p>
-          <label class="revoke-reason">撤销原因<textarea v-model="reason" rows="2" maxlength="2000" required :disabled="busy || loading" /></label>
+          <label class="revoke-reason">撤销原因<textarea v-model="reason" rows="2" :maxlength="maxLength.reason_action.reason" required :disabled="busy || loading" /></label>
         </ConfirmAction>
       </li>
     </ul>

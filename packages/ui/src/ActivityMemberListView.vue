@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import ConfirmAction from './ConfirmAction.vue';
 import { nextTick, ref } from 'vue';
 import { ApiError, createCommand, removeActivityMember, type Activity, type ActivityMemberList } from '@hongyan/contracts';
@@ -60,7 +61,7 @@ async function remove() {
   <ConfirmAction ref="dialog" title="移除协作者" confirm-label="确认移除" busy-label="正在移除…"
     :description="`从「${activity.title}」移除 ${selected?.display_name ?? ''}${selected?.student_no ? '（' + selected.student_no + '）' : ''}？移除后，对方将失去本活动的管理权限。`"
     :busy="saving" :disabled="paused || !canManage || !reason.trim()" :discard-changes="!!reason" :error="failure" @confirm="remove">
-    <label>移除原因<input v-model="reason" required maxlength="2000" :disabled="saving" /></label>
+    <label>移除原因<input v-model="reason" required :maxlength="maxLength.reason_action.reason" :disabled="saving" /></label>
   </ConfirmAction>
 </template>
 

@@ -1,4 +1,4 @@
-import { hourColumns, hourSheet } from '@hongyan/contracts/uploads';
+import { hourColumns, hourSheet } from '@hongyan/contracts/fields';
 import { randomUUID } from 'node:crypto';
 import { demoPeople } from './demo-accounts.mjs';
 import { demoActivities } from './demo-scenarios.mjs';

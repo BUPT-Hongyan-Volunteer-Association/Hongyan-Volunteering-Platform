@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { maxFileBytes } from '@hongyan/contracts/uploads';
+import { maxFileBytes } from '@hongyan/contracts/fields';
 import { onScopeDispose, ref, watch } from 'vue';
 import { createCommand, uploadEvidence, type FileResource, type UploadEvidenceData } from '@hongyan/contracts';
 import ConfirmAction from './ConfirmAction.vue';

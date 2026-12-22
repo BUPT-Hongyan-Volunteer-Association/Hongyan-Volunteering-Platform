@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import UiSelect from '@hongyan/ui/UiSelect.vue';
 import { computed, ref } from 'vue';
 import { ApiError, createCommand, transferActivityOwner, type Activity, type ActivityMemberList } from '@hongyan/contracts';
@@ -47,7 +48,7 @@ async function submit() {
         :options="[{ value: '', label: '请选择协作者', disabled: true }, ...collaborators.map(person => ({ value: person.account_id, label: [person.display_name, person.student_no].filter(Boolean).join(' · ') }))]" /></label>
       <template v-if="selected">
         <p>{{ selected.display_name }} 将成为「{{ activity.title }}」的主负责人。你将保留协作者身份，成员管理权限将移交给对方</p>
-        <label>交接原因<input v-model="reason" required maxlength="500" :disabled="saving || retrying" /></label>
+        <label>交接原因<input v-model="reason" required :maxlength="maxLength.owner_transfer.reason" :disabled="saving || retrying" /></label>
         <button class="primary" :disabled="paused || saving || !reason.trim()">{{ saving ? '正在交接…' : retrying ? '重试交接' : '确认交接' }}</button>
       </template>
       <p v-if="notice" role="alert">{{ notice }}</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pageSize, participantLimit } from '@hongyan/contracts/fields';
 import { isUnpublishedDraft, serviceDateText } from '@hongyan/contracts/activity';
 import ActivityLifecycle from '@hongyan/ui/ActivityLifecycle.vue';
 import { onPageReturn, useListOrigin } from '@hongyan/ui/onPageReturn';
@@ -68,9 +69,10 @@ provide(peopleHandoff, {
     if (!activityId || !current()) return;
     const ids = [...new Set(studentIds)];
     const people: PeopleSelection['people'] = [];
-    for (let i = 0; i < ids.length; i += 100) {
+    const size = Math.min(participantLimit, pageSize.maximum);
+    for (let i = 0; i < ids.length; i += size) {
       const { data } = await listActivityParticipants({ path: { id: activityId },
-        query: { student_ids: ids.slice(i, i + 100).join(','), page_size: 100,
+        query: { student_ids: ids.slice(i, i + size).join(','), page_size: size,
           purpose: purpose === 'incidents' ? 'incident' : undefined }, throwOnError: true });
       if (!current()) return;
       people.push(...data.data.items.filter(person => purpose === 'incidents' || person.has_active_registration));

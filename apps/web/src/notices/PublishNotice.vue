@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { peopleHandoff } from '../registrations/people-handoff';
 import { inject, computed, onScopeDispose, ref, watch } from 'vue';
 import { ApiError, createCommand, isCsrfMismatch, publishNotice, type Notice, type NoticeInput } from '@hongyan/contracts';
@@ -92,8 +93,8 @@ async function submit() {
     </p>
     <fieldset v-if="!gathering || source !== undefined" :disabled="sending || writesPaused">
       <p v-if="gathering" class="meta-line">已录取人员<span v-if="source">· 正在更新第 {{ source.information_version }} 版</span></p>
-      <label>通知标题<input required maxlength="150" v-model="title" /></label>
-      <label>通知正文<textarea required maxlength="6000" rows="5" v-model="body" /></label>
+      <label>通知标题<input required :maxlength="maxLength.notice_input.title" v-model="title" /></label>
+      <label>通知正文<textarea required :maxlength="maxLength.notice_input.body" rows="5" v-model="body" /></label>
       <label v-if="!gathering">接收范围
         <UiSelect label="接收范围" v-model="mode" :disabled="sending || writesPaused" :options="[
           { value: 'accepted', label: '已录取人员' },

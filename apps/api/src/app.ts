@@ -1,5 +1,5 @@
+import { maxFileBytes } from '@hongyan/contracts/fields';
 import 'reflect-metadata';
-import { maxFileBytes } from '@hongyan/contracts/uploads';
 import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import {

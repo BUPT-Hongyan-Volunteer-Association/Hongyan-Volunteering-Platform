@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxItems, maxLength, pageSize, studentNumber } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
@@ -16,7 +17,7 @@ const sourceActivity = ref(props.activityId ?? ''), targetActivity = ref(props.a
 const sourceDay = ref(typeof route.query.source_date === 'string' ? route.query.source_date : '');
 const sourceRecord = ref(typeof route.query.source_record === 'string' ? route.query.source_record : '');
 const targetDay = ref(sourceDay.value), sourcePage = ref(1), revisionPage = ref(1);
-const size = 20;
+const size = pageSize.default;
 const { data: source, error: sourceError, refresh: refreshSource } = usePageRead(
   () => [sourceActivity.value, sourceDay.value, sourcePage.value],
   async (signal) => sourceActivity.value ? (await listActivityHours({
@@ -96,7 +97,7 @@ async function submit() {
   <section class="correction-write">
     <h2>提交错账修复</h2>
     <form class="pair-form" @submit.prevent="add">
-      <fieldset :disabled="busy || disabled || items.length >= 100">
+      <fieldset :disabled="busy || disabled || items.length >= maxItems.hour_correction_group_input.items">
         <legend>添加一对源账与目标</legend>
         <div class="pair-grid">
           <div>
@@ -127,27 +128,27 @@ async function submit() {
             <p v-if="revisionError" role="alert">{{ revisionError }} <button type="button" @click="refreshRevisions()">重读获批安排</button></p>
             <Pager v-if="revisions && revisions.total > revisions.page_size" :page="revisionPage" :size="revisions.page_size" :total="revisions.total" @change="revisionPage = $event" />
             <div class="target-fields">
-              <label>目标学号<input v-model="studentNo" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required /></label>
-              <label>目标姓名<input v-model="studentName" maxlength="100" required /></label>
+              <label>目标学号<input v-model="studentNo" inputmode="numeric" :pattern="studentNumber.source" :maxlength="maxLength.hour_rekey_item_input.target_student_no" required /></label>
+              <label>目标姓名<input v-model="studentName" :maxlength="maxLength.hour_rekey_item_input.target_student_name" required /></label>
               <label>目标服务日期<input v-model="targetDay" type="date" required /></label>
               <label>目标时长（小时）<input v-model="value" type="text" inputmode="decimal" pattern="(0\.[1-9]|[1-9][0-9]{0,2}(\.[0-9])?)" required /></label>
             </div>
           </div>
         </div>
-        <label>该笔修复原因<textarea v-model="itemReason" rows="2" maxlength="2000" required /></label>
+        <label>该笔修复原因<textarea v-model="itemReason" rows="2" :maxlength="maxLength.hour_rekey_item_input.reason" required /></label>
         <p v-if="draftError" role="alert">{{ draftError }}</p>
         <button type="submit" :disabled="!sourceRow || !targetSelected">加入修复组</button>
       </fieldset>
     </form>
     <form @submit.prevent="submit">
-      <h3>已添加 {{ items.length }} / 100 对</h3>
+      <h3>已添加 {{ items.length }} / {{ maxItems.hour_correction_group_input.items }} 对</h3>
       <ol class="pairs" v-if="items.length">
         <li v-for="{ item, label } in items" :key="item.source_record_id">
           <span>{{ label }} → {{ item.target_student_name }} · {{ item.target_student_no }} · {{ item.target_service_date }} · {{ item.credited_hours }} 小时</span>
           <button type="button" :disabled="busy || disabled" @click="items = items.filter(row => row.item.source_record_id !== item.source_record_id)">移除</button>
         </li>
       </ol>
-      <label>整组修复原因<textarea v-model="reason" rows="2" maxlength="2000" :disabled="busy || disabled" required /></label>
+      <label>整组修复原因<textarea v-model="reason" rows="2" :maxlength="maxLength.hour_correction_group_input.reason" :disabled="busy || disabled" required /></label>
       <p v-if="issue" role="alert">{{ issue }}</p>
       <button class="primary" type="submit" :disabled="!items.length || busy || disabled || !reason.trim()">提交修复组审核</button>
     </form>

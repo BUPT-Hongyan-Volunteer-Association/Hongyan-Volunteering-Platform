@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pageSize } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { onListReturn } from '@hongyan/ui/onPageReturn';
 import { useRoute, useRouter } from 'vue-router';
@@ -12,7 +13,7 @@ import { listStudents } from '@hongyan/contracts';
 
 const route = useRoute(),
   router = useRouter();
-const size = 20;
+const size = pageSize.default;
 const search = ref('');
 const appliedSearch = computed(() => typeof route.query.q === 'string' ? route.query.q.trim() : '');
 const searchChanged = computed(() => search.value.trim() !== appliedSearch.value);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength, pageSize } from '@hongyan/contracts/fields';
 import EvidenceFiles from '@hongyan/ui/EvidenceFiles.vue';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import RecordWorkspace from '@hongyan/ui/RecordWorkspace.vue';
@@ -63,7 +64,7 @@ const { data: matches, error: matchesError, loading: matchesLoading, refresh: lo
     const row = active.value, current = batch.value;
     if (!canDecide.value || selected.value?.decision !== 'confirmed' || !row?.student_id || !current) return [];
     return (await listIncidentsForReview({ query: {
-      status: 'confirmed', student_id: row.student_id, activity_id: current.activity_id, service_date: row.service_date, page_size: 100,
+      status: 'confirmed', student_id: row.student_id, activity_id: current.activity_id, service_date: row.service_date, page_size: pageSize.maximum,
     }, signal, throwOnError: true })).data.data.items;
   }, error => denied(error),
 );
@@ -138,8 +139,8 @@ async function decide(decision: 'approved' | 'rejected') {
   }
   const decisionReason = decision === 'approved'
     ? [basis.value.trim(), reason.value.trim()].filter(Boolean).join('\n') : reason.value.trim();
-  if ([...decisionReason].length > 2000) {
-    problem.value = '审批意见合计须在 2000 字以内';
+  if ([...decisionReason].length > maxLength.hour_batch_review_decision.reason) {
+    problem.value = '审批意见合计须在 ' + maxLength.hour_batch_review_decision.reason + ' 字以内';
     return;
   }
   const body: HourBatchReviewDecision = decision === 'rejected'
@@ -243,7 +244,7 @@ async function decide(decision: 'approved' | 'rejected') {
                     <label><input type="radio" name="decision" value="rejected" v-model="selected.decision" />不成立</label>
                   </fieldset>
                   <label class="review-field">核实意见
-                    <textarea :aria-label="'第' + active.row_number + '行意见'" v-model="selected.reason" maxlength="2000" :disabled="paused" rows="2" />
+                    <textarea :aria-label="'第' + active.row_number + '行意见'" v-model="selected.reason" :maxlength="maxLength.hour_misconduct_review_input.reason" :disabled="paused" rows="2" />
                   </label>
                   <label v-if="selected.decision === 'confirmed' && (matches?.length || selected.incident)" class="review-field">关联已确认的同一事实
                     <select :value="selected.incident?.id ?? ''" :disabled="paused" @change="linkIncident">
@@ -268,10 +269,10 @@ async function decide(decision: 'approved' | 'rejected') {
           <footer v-if="canDecide">
             <p>已填写 {{ checked }} / {{ batch.misconduct_review_required_count ?? 0 }} 条核实意见</p>
             <label v-if="warnings.length" class="review-field">警告接受依据
-              <textarea v-model="basis" maxlength="2000" rows="2" :disabled="paused" />
+              <textarea v-model="basis" :maxlength="maxLength.hour_batch_review_decision.reason" rows="2" :disabled="paused" />
             </label>
             <label class="review-field">整批意见
-              <textarea v-model="reason" maxlength="2000" rows="2" :disabled="paused" placeholder="驳回时填写原因" />
+              <textarea v-model="reason" :maxlength="maxLength.hour_batch_review_decision.reason" rows="2" :disabled="paused" placeholder="驳回时填写原因" />
             </label>
             <div class="page-actions">
               <button class="primary" :disabled="paused" @click="decide('approved')">批准整批</button>

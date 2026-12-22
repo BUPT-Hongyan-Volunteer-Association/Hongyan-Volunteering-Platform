@@ -1,7 +1,8 @@
+import { maxLength, studentNumber } from '@hongyan/contracts/fields';
 import { hashPassword } from './password.js';
 import { guardPermanentAdminLoss, managedAccountScope, validRoleAt } from './account-access.js';
 import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { checkVersion, BusinessError, denied, envelope, invalid, invisible, pagination } from '../http.js';
+import { checkSearch, checkVersion, BusinessError, denied, envelope, invalid, invisible, pagination } from '../http.js';
 import { Workflow } from '../workflow.js';
 import { type Tx, Database, readSnapshot } from '../database.js';
 import { validate } from '../validation.js';
@@ -40,15 +41,15 @@ export class AdminAccountsController {
   async list(@Req() req: SessionRequest, @Query() query: Record<string, string>) {
     const { page, page_size, skip } = pagination(query);
     const { q, status, role, username } = query;
-    if (q !== undefined && (typeof q !== 'string' || q.length > 100)) invalid('q', '查询条件最多 100 字');
+    checkSearch(q);
     if (status !== undefined && !['active', 'inactive'].includes(status)) invalid('status', '账号状态无效');
     if (role !== undefined && (typeof role !== 'string' || !Object.hasOwn(Role, role))) invalid('role', '角色无效');
-    if (username !== undefined && (typeof username !== 'string' || !username || username.length > 64))
-      invalid('username', '请输入完整登录账号，最多 64 字');
+    if (username !== undefined && (typeof username !== 'string' || !username || username.length > maxLength.login_request.username))
+      invalid('username', '请输入完整登录账号，最多 ' + maxLength.login_request.username + ' 字');
     const where: Prisma.AccountWhereInput = { AND: [
       managedAccountScope(req.actor),
       username ? { username } : {},
-      q && /^\d{10}$/.test(q) ? { student: { student_no: q } } : q ? {
+      q && studentNumber.test(q) ? { student: { student_no: q } } : q ? {
         OR: [{ username: { contains: q } }, { display_name: { contains: q } }],
       } : {},
       status ? { active: status === 'active' } : {},

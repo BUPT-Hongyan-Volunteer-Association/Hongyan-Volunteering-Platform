@@ -1,4 +1,4 @@
-import { maxFileBytes } from '@hongyan/contracts/uploads';
+import { maxFileBytes } from '@hongyan/contracts/fields';
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Param, ParseUUIDPipe, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';

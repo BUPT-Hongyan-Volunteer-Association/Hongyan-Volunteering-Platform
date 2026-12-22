@@ -1,5 +1,10 @@
+import { maxFileBytes, maxImportRows, templateFiles } from '@hongyan/contracts/fields';
 import { ApiError, type FileResource } from '@hongyan/contracts';
-import { maxFileBytes, maxImportRows } from '@hongyan/contracts/uploads';
+
+export function workbookTemplate(kind: keyof typeof templateFiles) {
+  const download = templateFiles[kind];
+  return { download, href: new URL(`../../contracts/templates/${download}`, import.meta.url).href };
+}
 
 export const fileLimit = maxFileBytes / 1024 / 1024 + ' MB';
 export const workbookHint = '.xlsx，最多 ' + fileLimit + '、' + maxImportRows.toLocaleString('en-US') + ' 条非空记录';

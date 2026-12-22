@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength, studentNumber } from '@hongyan/contracts/fields';
 import { computed, inject, onScopeDispose, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError, createCommand, reportIncident, editIncident, withdrawIncident, type Incident,
@@ -144,7 +145,7 @@ async function save(withdraw = false) {
         <fieldset v-else-if="!editing" class="person-fieldset">
           <legend>未报名人员</legend>
           <div v-for="(person, i) in identities" :key="person.key" class="identity-row">
-            <label>学号<input v-model.trim="person.student_no" required inputmode="numeric" maxlength="10" pattern="[0-9]{10}" /></label>
+            <label>学号<input v-model.trim="person.student_no" required inputmode="numeric" :maxlength="maxLength.student.student_no" :pattern="studentNumber.source" /></label>
             <label>姓名<input v-model.trim="person.student_name" required /></label>
             <button v-if="identities.length > 1" type="button" class="quiet"
               :aria-label="`移除第 ${i + 1} 位人员`" @click="identities.splice(i, 1)">移除</button>
@@ -152,7 +153,7 @@ async function save(withdraw = false) {
           <button type="button" @click="identities.push(identity())">添加人员</button>
         </fieldset>
         <label class="reason-field">情况说明
-          <textarea v-model="reason" required maxlength="6000" rows="2" />
+          <textarea v-model="reason" required :maxlength="maxLength.incident_input.facts" rows="2" />
         </label>
         <template v-if="!editing">
           <div v-for="person in people" :key="person.key">

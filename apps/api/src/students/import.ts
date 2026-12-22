@@ -1,4 +1,4 @@
-import { maxImportRows, studentSheet, studentLabels as fieldLabels } from '@hongyan/contracts/uploads';
+import { classNumber, maxImportRows, maxLength, studentLabels as fieldLabels, studentNumber, studentSheet } from '@hongyan/contracts/fields';
 import { BusinessError } from '../http.js';
 import { readXlsxSheet, type SheetCell, type SheetRow } from '../ooxml.js';
 
@@ -85,7 +85,7 @@ function gradeFromStudentNo(student_no: string) {
   return /^((?:19|20)\d{2})/.exec(student_no)?.[1];
 }
 
-const text = (cell: SheetCell, field: ImportField, errors: FieldIssue[], max = 100) => {
+const text = (cell: SheetCell, field: ImportField, errors: FieldIssue[], max: number = maxLength.student.name) => {
   if (cell.type === 'formula') {
     errors.push({ field, code: 'formula_not_allowed', message: fieldLabels[field] + '不能使用公式' });
     return undefined;
@@ -137,7 +137,7 @@ function parseRow(row: SheetRow, columns: Map<ImportField, number>): ParsedRow {
     const cell = column === undefined ? undefined : cells.get(column);
     // 保留列存在但单元格留空的情况，便于和省略学院列的旧模板区分。
     if (column !== undefined) raw_values[field] = cell?.text ?? '';
-    const max = field === 'grade' ? 50 : 100;
+    const max = field === 'class_name' ? maxLength.student.name : maxLength.student[field];
     if (field === 'student_no') {
       if (!cell) {
         errors.push({ field, code: 'required', message: '请填写学号' });
@@ -145,7 +145,7 @@ function parseRow(row: SheetRow, columns: Map<ImportField, number>): ParsedRow {
       }
       const value = text(cell, field, errors);
       if (value === undefined) continue;
-      if (!/^\d{10}$/.test(value))
+      if (!studentNumber.test(value))
         errors.push({ field, code: 'format', message: '学号须为十位数字，按文本保存并保留前导零' });
       else values.student_no = value;
       continue;
@@ -182,7 +182,7 @@ function parseRow(row: SheetRow, columns: Map<ImportField, number>): ParsedRow {
     }
     signature[field] = value;
     if (field === 'class_name') {
-      if (value && !/^\d{10}$/.test(value))
+      if (value && !classNumber.test(value))
         errors.push({ field, code: 'format', message: '班级须为十位数字，按文本保存并保留前导零' });
       else if (value) values.class_name = value;
       continue;

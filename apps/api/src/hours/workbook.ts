@@ -1,4 +1,4 @@
-import { hourSheet, hourColumns as headers, maxFileBytes, maxImportRows } from '@hongyan/contracts/uploads';
+import { hourColumns as headers, hourIndex, hourSheet, legacyColumns, maxFileBytes, maxImportRows } from '@hongyan/contracts/fields';
 import type { FieldError } from '@hongyan/contracts/types';
 import { BusinessError, invalid } from '../http.js';
 import { exportWorkbook } from '../workbook.js';
@@ -65,7 +65,8 @@ export async function parseHourWorkbook(filename: string, bytes: Buffer) {
     endRow(rowNumber) {
       if (rowNumber === 1) {
         width = cells.length;
-        if (![6, 7].includes(width) || headers.slice(0, width).some((name, index) =>
+        const columns = width === legacyColumns.length ? legacyColumns : headers;
+        if (width !== columns.length || columns.some((name, index) =>
           cells[index]?.type !== 'text' || cells[index]?.value !== name)) bad('第 1 行', '不符合七列或旧六列表头');
         if (issues.length) rejectIssues(issues);
       } else if (nonempty) {
@@ -73,15 +74,15 @@ export async function parseHourWorkbook(filename: string, bytes: Buffer) {
         if (['合计', '总计'].includes(cells[0]?.value.trim() ?? '')) report('第 ' + rowNumber + ' 行', '不接受合计行');
         rows.push({
           row_number: rowNumber, ...(issues.length > rowIssueStart && { errors: issues.slice(rowIssueStart) }),
-          student_no: cells[0] ?? null, student_name: cells[1] ?? null,
-          activity_code: cells[2] ?? null, service_date: cells[3] ?? null, credited_hours: cells[4] ?? null,
-          remark: cells[5] ?? null, misconduct_reported: width === 6 ? 'not_provided' : cells[6] ?? null,
+          student_no: cells[hourIndex.student_no] ?? null, student_name: cells[hourIndex.student_name] ?? null,
+          activity_code: cells[hourIndex.activity_code] ?? null, service_date: cells[hourIndex.service_date] ?? null, credited_hours: cells[hourIndex.credited_hours] ?? null,
+          remark: cells[hourIndex.remark] ?? null, misconduct_reported: width === legacyColumns.length ? 'not_provided' : cells[hourIndex.misconduct_reported] ?? null,
         });
       }
     },
   });
   if (!width) bad('第 1 行', '缺少时长录入表头');
-  const template_structure: Structure = width === 6 ? 'legacy_hours_6' : 'hours_misconduct_7';
+  const template_structure: Structure = width === legacyColumns.length ? 'legacy_hours_6' : 'hours_misconduct_7';
   return { template_structure, date_system: parts.date_system, rows };
 }
 

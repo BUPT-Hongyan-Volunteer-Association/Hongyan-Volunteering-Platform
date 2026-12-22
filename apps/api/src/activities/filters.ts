@@ -1,5 +1,5 @@
 import type { Prisma } from '../generated/prisma/client.js';
-import { denied, invalid, isUuid } from '../http.js';
+import { checkSearch, denied, invalid, isUuid } from '../http.js';
 import { parseCalendarDate } from '@hongyan/contracts/activity';
 
 type Query = Record<string, string>;
@@ -31,7 +31,7 @@ export function parseActivityFilters(q: Query, management: boolean, requiredWind
 export function parseActivityFilters(q: Query, management: boolean, requiredWindow?: false): ActivityWindow | undefined;
 export function parseActivityFilters(q: Query, management: boolean, requiredWindow = false) {
   if (!management && (q.review_status !== undefined || q.owner_account_id !== undefined || q.revision_scope === 'working')) denied();
-  if (q.q !== undefined && (typeof q.q !== 'string' || q.q.length > 100)) invalid('q', '搜索词过长或格式无效');
+  checkSearch(q.q);
   if (q.campus !== undefined && typeof q.campus !== 'string') invalid('campus', '校区筛选值无效');
   if (q.status !== undefined && !(management ? statuses : publicActivityStatuses).includes(q.status)) invalid('status', '活动状态筛选值无效');
   if (q.registration_phase !== undefined && !phases.includes(q.registration_phase)) invalid('registration_phase', '报名阶段筛选值无效');

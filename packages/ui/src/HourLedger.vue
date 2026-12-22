@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pageSize } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { listActivityHours, listMyHours, listStudentHours, type HourRecord } from '@hongyan/contracts';
@@ -14,7 +15,7 @@ const props = defineProps<{ scope: { type: 'my_hours' } | { type: 'activity_hour
   | { type: 'admin_student_hours'; student_id: string }; title: string; batchBase?: string; groupBase?: string; exportsPaused?: boolean }>();
 const emit = defineEmits<{ denied: [] }>();
 const route = useRoute(), router = useRouter();
-const size = 20;
+const size = pageSize.default;
 const activityId = computed(() => props.scope.type === 'activity_hours' ? props.scope.activity_id : '');
 const studentId = computed(() => props.scope.type === 'admin_student_hours' ? props.scope.student_id : '');
 const record = computed(() => typeof route.query.record === 'string' ? route.query.record : undefined);

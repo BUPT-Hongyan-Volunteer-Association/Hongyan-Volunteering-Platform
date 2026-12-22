@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pageSize } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Pager from '@hongyan/ui/Pager.vue';
@@ -9,7 +10,7 @@ import { listAuditEvents } from '@hongyan/contracts';
 
 const route = useRoute(),
   router = useRouter();
-const size = 20;
+const size = pageSize.default;
 const actionLabels: Record<string, string> = {
   upload: '上传', publish_student_evidence: '设置本人可见材料',
   submit: '提交', withdraw: '撤回', approve: '批准', reject: '驳回', approved: '批准', rejected: '驳回',

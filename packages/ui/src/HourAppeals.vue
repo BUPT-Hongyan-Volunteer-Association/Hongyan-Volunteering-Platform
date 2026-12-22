@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxLength } from '@hongyan/contracts/fields';
 import { computed, ref, watch } from 'vue';
 import { onListReturn, useListEntry } from './onPageReturn';
 import { useReviewAction } from './useReviewAction';
@@ -208,7 +209,7 @@ async function decide(decision: AppealDecision['decision']) {
           <p v-else-if="origin && origins && !origins.items.length">没有可用于本次结案的已批准结果</p>
           <Pager v-if="origin && origins && origins.total > originSize" :page="originPage" :size="originSize" :total="origins.total" @change="originPage = $event" />
           <label>处理意见
-            <textarea v-model="reason" rows="2" maxlength="3000" :placeholder="selected.target_type === 'incident' ? '处理意见向申诉人展示，请仅填写本人可见的信息' : '受理、驳回的说明将向学生展示'" />
+            <textarea v-model="reason" rows="2" :maxlength="maxLength.appeal_decision.reason" :placeholder="selected.target_type === 'incident' ? '处理意见向申诉人展示，请仅填写本人可见的信息' : '受理、驳回的说明将向学生展示'" />
           </label>
           <div class="page-actions">
             <button v-if="selected.status === 'pending'" :disabled="!reason.trim()" @click="decide('in_review')">受理反馈</button>

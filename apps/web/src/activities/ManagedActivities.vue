@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { searchLength } from '@hongyan/contracts/fields';
 import { isUnpublishedDraft, serviceDateText } from '@hongyan/contracts/activity';
 import { computed, ref, watch } from 'vue';
 import { ApiError, createCommand, deleteActivityDraft, listManagedActivities, type Activity, type Profile } from '@hongyan/contracts';
@@ -28,7 +29,7 @@ function applySearch(q: string) {
 }
 const { list: data, changing, loading, error, load, clear } = useActivityRead(async signal => {
   const { data } = await listManagedActivities({
-    query: { scope: 'managed', projection: 'summary', q: term.value || undefined, page: page.value, page_size: 20 }, signal, throwOnError: true,
+    query: { scope: 'managed', projection: 'summary', q: term.value || undefined, page: page.value }, signal, throwOnError: true,
   });
   return data.data;
 });
@@ -93,7 +94,7 @@ async function confirmDelete() {
     <form class="page-actions managed-search" role="search" @submit.prevent="applySearch(search)">
       <label class="search-field">
         <UiIcon name="Search" />
-        <input v-model="search" type="search" aria-label="搜索管理活动" placeholder="活动名称或编号" maxlength="100" />
+        <input v-model="search" type="search" aria-label="搜索管理活动" placeholder="活动名称或编号" :maxlength="searchLength" />
       </label>
       <button class="primary">搜索</button>
       <button v-if="term" class="quiet" type="button" @click="applySearch('')">清除搜索</button>
