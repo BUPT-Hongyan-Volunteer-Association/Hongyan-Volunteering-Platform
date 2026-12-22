@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { NoticeWorker } from '../dist/notices/notice.worker.js';
 import { demoActivities } from '../scripts/demo-scenarios.mjs';
 import {
   atTime, createScheduleDataset, createScheduleDemo, createRevisionPair, createWeeklyRevisionPair, dailySchedule, presetRegistration,
@@ -42,7 +43,7 @@ async function publicSchedulePage(browserPage, date, q, page) {
 }
 
 test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
-  await withPages(t, async ({ web, admin, browser, student, owner, joined, teacher, db, first, firstDate }) => {
+  await withPages(t, async ({ web, admin, api, browser, student, owner, joined, teacher, db, first, firstDate }) => {
     function dataset(t, codePrefix, titlePrefix, date, count = 41, extra) {
       t.after(() => db.activity.deleteMany({ where: { activity_code: { startsWith: codePrefix } } }));
       return createScheduleDataset(db, { codePrefix, titlePrefix, date, count, extra });
@@ -577,6 +578,8 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       assert.equal(await teacher.locator('.schedule-list li').count(), 0);
       assert.equal(await teacher.locator('svg[aria-label="时间刻度"]').count(), 0);
 
+      // 改期获批会异步投递通知。先完成投递，避免归档提示取决于后台轮询时机。
+      await api.get(NoticeWorker).drain();
       // 保留旧录取的历史档案允许本人从日程和「我的参与」进入获批详情。
       await db.activity.update({ where: { id: pair.activity.id }, data: { status: 'archived' } });
       await student.setViewportSize({ width: 1440, height: 900 });
@@ -589,7 +592,11 @@ test('日程范围、一致性与权限', { timeout: 10 * 60_000 }, async t => {
       assert.equal(await button(student, '申请报名').count(), 0);
       await link(student.locator('.activity-detail'), '我的参与').click();
       const participation = student.getByRole('article').filter({ hasText: title });
-      await visible(participation.getByText('已归档 · 查看记录'));
+      await visible(participation.getByText('已归档 · 1 条通知待确认', { exact: true }));
+      await button(participation, '展开通知').click();
+      await visible(participation.getByRole('heading', { name: title + '安排有调整', exact: true }));
+      await button(participation, '确认收到').click();
+      await visible(participation.getByText('已归档 · 查看记录', { exact: true }));
       await visible(participation.getByRole('link', {name: /查看报名记录/}));
       assert.equal(await participation.getByRole('link', {name: /办理与进度/}).count(), 0);
       await link(participation, '查看活动详情').click();
